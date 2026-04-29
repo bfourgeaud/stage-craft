@@ -23,7 +23,7 @@ import {
 import { Slider } from "@/components/ui/slider"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useDMXStore } from "@/lib/stores/dmx-store"
-import { useProjectStore } from "@/lib/stores/project-store"
+import { useFixtureStore, useProjectStore } from "@/lib/stores/project-store"
 import {
   FIXTURE_TEMPLATES,
   type DMXFixture,
@@ -62,8 +62,8 @@ const CHANNEL_TYPES: {
 ]
 
 export function FixtureConfig() {
-  const { project, addFixture, updateFixture, removeFixture } =
-    useProjectStore()
+  const { project } = useProjectStore()
+  const { add, remove, update } = useFixtureStore()
   const { universe, setChannel, setChannels } = useDMXStore()
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false)
   const [selectedFixture, setSelectedFixture] = useState<DMXFixture | null>(
@@ -83,7 +83,7 @@ export function FixtureConfig() {
     if (!newFixtureName.trim()) return
 
     if (newFixtureType === "custom") {
-      addFixture({
+      add({
         name: newFixtureName.trim(),
         type: "custom",
         startChannel: newFixtureStartChannel,
@@ -93,7 +93,7 @@ export function FixtureConfig() {
       })
     } else {
       const template = FIXTURE_TEMPLATES[newFixtureType]
-      addFixture({
+      add({
         name: newFixtureName.trim(),
         type: newFixtureType,
         startChannel: newFixtureStartChannel,
@@ -463,7 +463,7 @@ export function FixtureConfig() {
                           size="icon"
                           className="h-7 w-7 text-destructive hover:text-destructive"
                           onClick={() => {
-                            removeFixture(selectedFixture.id)
+                            remove(selectedFixture.id)
                             setSelectedFixture(null)
                           }}
                         >

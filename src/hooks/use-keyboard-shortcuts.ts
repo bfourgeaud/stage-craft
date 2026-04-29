@@ -1,6 +1,6 @@
 import { useDMXStore } from "@/lib/stores/dmx-store"
 import { usePlaybackStore } from "@/lib/stores/playback-store"
-import { useProjectStore } from "@/lib/stores/project-store"
+import { useProjectHistory, useProjectStore } from "@/lib/stores/project-store"
 import { useCallback, useEffect } from "react"
 
 interface KeyboardShortcutsOptions {
@@ -12,7 +12,8 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
   const { blackout } = useDMXStore()
   const { isPlaying, isPaused, stop, pause, resume, triggerNext, waitingFor } =
     usePlaybackStore()
-  const { project, exportProject } = useProjectStore()
+  const { project, save } = useProjectStore()
+  const { undo, redo } = useProjectHistory()
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
@@ -32,17 +33,19 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
         project
       ) {
         event.preventDefault()
-        const json = exportProject()
-        if (json) {
-          const blob = new Blob([json], { type: "application/json" })
-          const url = URL.createObjectURL(blob)
-          const a = document.createElement("a")
-          a.href = url
-          a.download = `${project.name}.theatre`
-          a.click()
-          URL.revokeObjectURL(url)
-        }
-        return
+        save()
+      }
+
+      // Ctrl+Z: Undo - always available
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
+        event.preventDefault()
+        undo()
+      }
+
+      // Ctrl+Y: Redo - always available
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "y") {
+        event.preventDefault()
+        redo()
       }
 
       // Playback shortcuts - only available when live mode is active and playing
@@ -125,8 +128,10 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
       triggerNext,
       waitingFor,
       project,
-      exportProject,
       isLiveMode,
+      save,
+      undo,
+      redo,
     ],
   )
 

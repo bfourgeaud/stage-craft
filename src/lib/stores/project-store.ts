@@ -11,7 +11,9 @@ import {
   save as saveDialog,
 } from "@tauri-apps/plugin-dialog"
 import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs"
+import { Draft } from "immer"
 import { v4 as uuid } from "uuid"
+import { temporal } from "zundo"
 import { create, StateCreator } from "zustand"
 import { immer } from "zustand/middleware/immer"
 
@@ -26,7 +28,7 @@ interface ProjectState {
 
   // Le "Generic Updater" : La clé pour éviter la duplication
   // On passe une fonction qui reçoit le projet et le modifie directement (via Immer)
-  dispatch: (recipe: (project: Project) => void) => void
+  dispatch: (next: (project: Draft<Project>) => void) => void
 
   // Actions de fichiers
   save: () => Promise<void>
@@ -35,13 +37,16 @@ interface ProjectState {
   autoLoadLast: () => Promise<void>
 }
 
-const storeLogic: StateCreator<ProjectState> = (set, get) => ({
+const storeLogic: StateCreator<ProjectState, [["zustand/immer", never]], []> = (
+  set,
+  get,
+) => ({
   project: null,
   currentPath: null,
   isDirty: false,
 
   setProject: (project, path) => {
-    set((state) => {
+    set((state: Draft<ProjectState>) => {
       state.project = project
       state.currentPath = path ?? null
       state.isDirty = false
@@ -49,7 +54,7 @@ const storeLogic: StateCreator<ProjectState> = (set, get) => ({
   },
 
   dispatch: (recipe) => {
-    set((state) => {
+    set((state: Draft<ProjectState>) => {
       if (state.project) {
         recipe(state.project)
         state.project.updatedAt = new Date().toISOString()
@@ -110,12 +115,14 @@ const storeLogic: StateCreator<ProjectState> = (set, get) => ({
   },
 })
 
-export const useProjectStore = create<ProjectState>()(immer(storeLogic))
+export const useProjectStore = create<ProjectState>()(
+  temporal(immer(storeLogic)),
+)
 
 // Helper pour accéder au Undo/Redo facilement
 export const useProjectHistory = () => useProjectStore.temporal.getState()
 
-export function useFixtureActions() {
+export function useFixtureStore() {
   const dispatch = useProjectStore((s) => s.dispatch)
 
   return {
@@ -135,31 +142,34 @@ export function useFixtureActions() {
   }
 }
 
-export function useSceneActions() {
+export function useSceneStore() {
   const dispatch = useProjectStore((s) => s.dispatch)
 
   return {
-    add: (name: string) =>
-      dispatch((p) => {
-        p.scenes.push({
-          id: uuid(),
-          name,
-          nodes: [
-            {
-              id: uuid(),
+    add: (name: string) => {
+      const newScene: Draft<Scene> = {
+        id: uuid(),
+        name,
+        nodes: [
+          {
+            id: uuid(),
+            type: "start",
+            position: { x: 100, y: 200 },
+            data: {
               type: "start",
-              position: { x: 100, y: 200 },
-              data: {
-                type: "start",
-                label: "Start",
-                autoFollow: true,
-                stopMedia: true,
-              },
+              label: "Start",
+              autoFollow: true,
+              stopMedia: true,
             },
-          ],
-          edges: [],
-        })
-      }),
+          },
+        ],
+        edges: [],
+      }
+      dispatch((p) => {
+        p.scenes.push(newScene)
+      })
+      return newScene.id
+    },
     remove: (id: string) =>
       dispatch((p) => {
         p.scenes = p.scenes.filter((s) => s.id !== id)
@@ -172,17 +182,20 @@ export function useSceneActions() {
   }
 }
 
-export function useSceneNodeActions(sceneId: string) {
+export function useSceneNodeStore(sceneId: string) {
   const dispatch = useProjectStore((s) => s.dispatch)
 
   return {
-    add: (node: Omit<SceneNode, "id">) =>
+    add: (node: Omit<SceneNode, "id">) => {
+      const id = uuid()
       dispatch((p) => {
         const scene = p.scenes.find((s) => s.id === sceneId)
         if (scene) {
-          scene.nodes.push({ ...node, id: uuid() })
+          scene.nodes.push({ ...node, id })
         }
-      }),
+      })
+      return id
+    },
     update: (nodeId: string, updates: Partial<SceneNode>) =>
       dispatch((p) => {
         const scene = p.scenes.find((s) => s.id === sceneId)
@@ -201,13 +214,16 @@ export function useSceneNodeActions(sceneId: string) {
           )
         }
       }),
-    addEdge: (edge: Omit<SceneEdge, "id">) =>
+    addEdge: (edge: Omit<SceneEdge, "id">) => {
+      const id = uuid()
       dispatch((p) => {
         const scene = p.scenes.find((s) => s.id === sceneId)
         if (scene) {
-          scene.edges.push({ ...edge, id: uuid() })
+          scene.edges.push({ ...edge, id })
         }
-      }),
+      })
+      return id
+    },
     removeEdge: (edgeId: string) =>
       dispatch((p) => {
         const scene = p.scenes.find((s) => s.id === sceneId)
@@ -218,12 +234,14 @@ export function useSceneNodeActions(sceneId: string) {
   }
 }
 
-export function useMediaAssetActions() {
+export function useMediaAssetStore() {
   const dispatch = useProjectStore((s) => s.dispatch)
 
   return {
     add: (asset: Omit<MediaAsset, "id">) =>
       dispatch((p) => {
+        const isDuplicate = p.mediaAssets.some((a) => a.url === asset.url)
+        if (isDuplicate) return
         p.mediaAssets.push({ ...asset, id: uuid() })
       }),
     remove: (id: string) =>

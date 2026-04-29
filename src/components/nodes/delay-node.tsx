@@ -10,27 +10,26 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { useProjectStore } from "@/lib/stores/project-store"
+import { useCurrentSceneId } from "@/lib/contexts/scene-context"
+import { useSceneNodeStore } from "@/lib/stores/project-store"
 import type { DelayData } from "@/lib/types"
 import { cn } from "@/lib/utils"
-import { Handle, Position, type NodeProps } from "@xyflow/react"
+import { Handle, Node, Position, type NodeProps } from "@xyflow/react"
 import { Clock, Settings } from "lucide-react"
 import { useState } from "react"
 
-export function DelayNode({ data, id, selected }: NodeProps) {
-  const nodeData = data as DelayData
-  const { project, updateNode } = useProjectStore()
+export function DelayNode({
+  data,
+  id,
+  selected,
+}: NodeProps<Node & { data: DelayData }>) {
+  const sceneId = useCurrentSceneId()
+  const { update } = useSceneNodeStore(sceneId)
   const [isOpen, setIsOpen] = useState(false)
-  const [localData, setLocalData] = useState(nodeData)
-
-  const currentScene = project?.scenes.find((s) =>
-    s.nodes.some((n) => n.id === id),
-  )
+  const [localData, setLocalData] = useState(data)
 
   const handleSave = () => {
-    if (currentScene) {
-      updateNode(currentScene.id, id, { data: localData })
-    }
+    update(id, { data: localData })
     setIsOpen(false)
   }
 
@@ -54,10 +53,10 @@ export function DelayNode({ data, id, selected }: NodeProps) {
             </div>
             <div>
               <span className="text-sm font-medium text-foreground block">
-                {nodeData.label}
+                {data.label}
               </span>
               <span className="text-xs text-muted-foreground">
-                {nodeData.duration}s
+                {data.duration}s
               </span>
             </div>
           </div>
@@ -67,7 +66,7 @@ export function DelayNode({ data, id, selected }: NodeProps) {
                 variant="ghost"
                 size="icon"
                 className="h-6 w-6"
-                onClick={() => setLocalData(nodeData)}
+                onClick={() => setLocalData(data)}
               >
                 <Settings className="h-3 w-3" />
               </Button>

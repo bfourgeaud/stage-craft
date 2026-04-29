@@ -1,13 +1,11 @@
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { useProjectStore } from "@/lib/stores/project-store"
-import type {
-  NodeData,
-  NodeType,
-  Scene,
-  SceneEdge,
-  SceneNode,
-} from "@/lib/types"
+import {
+  useProjectStore,
+  useSceneNodeStore,
+  useSceneStore,
+} from "@/lib/stores/project-store"
+import type { NodeData, NodeType, Scene, SceneNode } from "@/lib/types"
 import {
   addEdge,
   Background,
@@ -53,6 +51,7 @@ import { LightPresetNode } from "@/components/nodes/light-preset-node"
 import { StartNode } from "@/components/nodes/start-node"
 import { TransitionNode } from "@/components/nodes/transition-node"
 import { VideoNode } from "@/components/nodes/video-node"
+import { SceneProvider } from "@/lib/contexts/scene-context"
 
 const nodeTypes = {
   "light-preset": LightPresetNode,
@@ -106,19 +105,18 @@ const nodeTypeConfig: Record<
 }
 
 export function SceneEditor() {
+  const { project } = useProjectStore()
+
   const {
-    project,
-    addScene,
-    updateScene,
-    removeScene,
-    addNode,
-    removeNode,
-    addEdge: addSceneEdge,
-    removeEdge,
-  } = useProjectStore()
+    add: addScene,
+    remove: removeScene,
+    update: updateScene,
+  } = useSceneStore()
+
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(
     project?.scenes[0]?.id || null,
   )
+
   const [newSceneName, setNewSceneName] = useState("")
 
   const selectedScene =
@@ -192,14 +190,13 @@ export function SceneEditor() {
               value={newSceneName}
               onChange={(e) => setNewSceneName(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleCreateScene()}
-              className="h-9"
             />
             <Button
-              size="sm"
+              size="icon"
               onClick={handleCreateScene}
               disabled={!newSceneName.trim()}
             >
-              <Plus className="h-4 w-4" />
+              <Plus />
             </Button>
           </div>
         </div>
@@ -208,15 +205,7 @@ export function SceneEditor() {
       {/* Flow Editor */}
       <div className="flex-1">
         {selectedScene ? (
-          <FlowEditor
-            key={selectedSceneId}
-            scene={selectedScene}
-            updateScene={(updates) => updateScene(selectedScene.id, updates)}
-            addNode={(node) => addNode(selectedScene.id, node)}
-            removeNode={(nodeId) => removeNode(selectedScene.id, nodeId)}
-            addEdge={(edge) => addSceneEdge(selectedScene.id, edge)}
-            removeEdge={(edgeId) => removeEdge(selectedScene.id, edgeId)}
-          />
+          <FlowEditor key={selectedSceneId} scene={selectedScene} />
         ) : (
           <div className="h-full flex items-center justify-center bg-background">
             <Card className="max-w-sm">
@@ -237,23 +226,15 @@ export function SceneEditor() {
   )
 }
 
-interface FlowEditorProps {
-  scene: Scene
-  updateScene: (updates: Partial<Scene>) => void
-  addNode: (node: Omit<SceneNode, "id">) => string
-  removeNode: (nodeId: string) => void
-  addEdge: (edge: Omit<SceneEdge, "id">) => void
-  removeEdge: (edgeId: string) => void
-}
+function FlowEditor({ scene }: { scene: Scene }) {
+  const {
+    add: addNode,
+    remove: removeNode,
+    update: updateNode,
+    addEdge: addNodeEdge,
+    removeEdge: removeNodeEdge,
+  } = useSceneNodeStore(scene.id)
 
-function FlowEditor({
-  scene,
-  updateScene,
-  addNode,
-  removeNode,
-  addEdge: addSceneEdgeToStore,
-  removeEdge,
-}: FlowEditorProps) {
   // Convert scene nodes/edges to React Flow format
   const initialNodes: Node<NodeData & { [key: string]: any }>[] =
     scene.nodes.map((node) => ({
@@ -309,28 +290,24 @@ function FlowEditor({
       setEdges((eds) => addEdge(connection, eds))
 
       if (connection.source && connection.target) {
-        startTransition(() =>
-          addSceneEdgeToStore({
+        startTransition(() => {
+          addNodeEdge({
             source: connection.source,
             target: connection.target,
             sourceHandle: connection.sourceHandle || undefined,
             targetHandle: connection.targetHandle || undefined,
-          }),
-        )
+          })
+        })
       }
     },
-    [setEdges, addSceneEdgeToStore],
+    [setEdges, addNodeEdge],
   )
 
   const onNodeDragStop = useCallback(
     (_event: React.MouseEvent, node: Node) => {
-      updateScene({
-        nodes: scene.nodes.map((n) =>
-          n.id === node.id ? { ...n, position: node.position } : n,
-        ),
-      })
+      updateNode(node.id, { position: node.position })
     },
-    [scene, updateScene],
+    [scene, updateNode],
   )
 
   const handleAddNode = (type: NodeType) => {
@@ -394,9 +371,9 @@ function FlowEditor({
   const handleEdgeDelete = useCallback(
     (edgeId: string) => {
       setEdges((eds) => eds.filter((e) => e.id !== edgeId))
-      removeEdge(edgeId)
+      removeNodeEdge(edgeId)
     },
-    [setEdges, removeEdge],
+    [setEdges, removeNodeEdge],
   )
 
   const onSelectionChange = useCallback(
@@ -425,78 +402,80 @@ function FlowEditor({
   )
 
   return (
-    <div className="h-full w-full">
-      <ReactFlow
-        nodes={nodesWithHandlers}
-        edges={edges}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        onConnect={onConnect}
-        onNodeDragStop={onNodeDragStop}
-        onSelectionChange={onSelectionChange}
-        onEdgeDoubleClick={(_, edge) => handleEdgeDelete(edge.id)}
-        nodeTypes={nodeTypes}
-        fitView
-        className="bg-background"
-        defaultEdgeOptions={{
-          animated: true,
-          style: { stroke: "var(--primary)", strokeWidth: 2 },
-        }}
-      >
-        <Background
-          variant={BackgroundVariant.Dots}
-          gap={16}
-          size={1}
-          color="var(--border)"
-        />
-        <Controls className="bg-card! border-border! [&>button]:bg-card! [&>button]:border-border! [&>button]:text-foreground! [&>button:hover]:bg-muted!" />
+    <SceneProvider sceneId={scene.id}>
+      <div className="h-full w-full">
+        <ReactFlow
+          nodes={nodesWithHandlers}
+          edges={edges}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onConnect={onConnect}
+          onNodeDragStop={onNodeDragStop}
+          onSelectionChange={onSelectionChange}
+          onEdgeDoubleClick={(_, edge) => handleEdgeDelete(edge.id)}
+          nodeTypes={nodeTypes}
+          fitView
+          className="bg-background"
+          defaultEdgeOptions={{
+            animated: true,
+            style: { stroke: "var(--primary)", strokeWidth: 2 },
+          }}
+        >
+          <Background
+            variant={BackgroundVariant.Dots}
+            gap={16}
+            size={1}
+            color="var(--border)"
+          />
+          <Controls className="bg-card! border-border! [&>button]:bg-card! [&>button]:border-border! [&>button]:text-foreground! [&>button:hover]:bg-muted!" />
 
-        {/* Add Node Panel */}
-        <Panel position="top-left" className="m-4!">
-          <Card className="w-auto">
-            <CardHeader className="p-3 pb-2">
-              <CardTitle className="text-sm">Add Node</CardTitle>
-            </CardHeader>
-            <CardContent className="p-3 pt-0">
-              <div className="flex flex-wrap gap-2">
-                {Object.entries(nodeTypeConfig)
-                  .filter(([type]) => type !== "start")
-                  .map(([type, config]) => (
-                    <Button
-                      key={type}
-                      variant="outline"
-                      size="sm"
-                      className={cn("text-xs gap-1.5")}
-                      style={{
-                        borderColor: `var(--${config.color})`,
-                        color: `var(--${config.color})`,
-                      }}
-                      onClick={() => handleAddNode(type as NodeType)}
-                    >
-                      {config.icon}
-                      {config.label}
-                    </Button>
-                  ))}
-              </div>
-            </CardContent>
-          </Card>
-        </Panel>
+          {/* Add Node Panel */}
+          <Panel position="top-left" className="m-4!">
+            <Card className="w-auto">
+              <CardHeader className="p-3 pb-2">
+                <CardTitle className="text-sm">Add Node</CardTitle>
+              </CardHeader>
+              <CardContent className="p-3 pt-0">
+                <div className="flex flex-wrap gap-2">
+                  {Object.entries(nodeTypeConfig)
+                    .filter(([type]) => type !== "start")
+                    .map(([type, config]) => (
+                      <Button
+                        key={type}
+                        variant="outline"
+                        size="sm"
+                        className={cn("text-xs gap-1.5")}
+                        style={{
+                          borderColor: `var(--${config.color})`,
+                          color: `var(--${config.color})`,
+                        }}
+                        onClick={() => handleAddNode(type as NodeType)}
+                      >
+                        {config.icon}
+                        {config.label}
+                      </Button>
+                    ))}
+                </div>
+              </CardContent>
+            </Card>
+          </Panel>
 
-        {/* Scene Info */}
-        <Panel position="top-right" className="m-4!">
-          <Card className="w-48">
-            <CardContent className="p-3">
-              <p className="text-sm font-medium text-foreground">
-                {scene.name}
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">
-                {nodes.length} nodes / {edges.length} connections
-              </p>
-            </CardContent>
-          </Card>
-        </Panel>
-      </ReactFlow>
-    </div>
+          {/* Scene Info */}
+          <Panel position="top-right" className="m-4!">
+            <Card className="w-48">
+              <CardContent className="p-3">
+                <p className="text-sm font-medium text-foreground">
+                  {scene.name}
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  {nodes.length} nodes / {edges.length} connections
+                </p>
+              </CardContent>
+            </Card>
+          </Panel>
+        </ReactFlow>
+      </div>
+    </SceneProvider>
   )
 }
 

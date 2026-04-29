@@ -15,27 +15,27 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { useProjectStore } from "@/lib/stores/project-store"
+import { useCurrentSceneId } from "@/lib/contexts/scene-context"
+import { useSceneNodeStore } from "@/lib/stores/project-store"
 import type { TransitionData } from "@/lib/types"
 import { cn } from "@/lib/utils"
-import { Handle, Position, type NodeProps } from "@xyflow/react"
+import { Handle, Node, Position, type NodeProps } from "@xyflow/react"
 import { ArrowRight, Settings } from "lucide-react"
 import { useState } from "react"
 
-export function TransitionNode({ data, id, selected }: NodeProps) {
-  const nodeData = data as TransitionData
-  const { project, updateNode } = useProjectStore()
-  const [isOpen, setIsOpen] = useState(false)
-  const [localData, setLocalData] = useState(nodeData)
+export function TransitionNode({
+  data,
+  id,
+  selected,
+}: NodeProps<Node & { data: TransitionData }>) {
+  const sceneId = useCurrentSceneId()
+  const { update } = useSceneNodeStore(sceneId)
 
-  const currentScene = project?.scenes.find((s) =>
-    s.nodes.some((n) => n.id === id),
-  )
+  const [isOpen, setIsOpen] = useState(false)
+  const [localData, setLocalData] = useState(data)
 
   const handleSave = () => {
-    if (currentScene) {
-      updateNode(currentScene.id, id, { data: localData })
-    }
+    update(id, { data: localData })
     setIsOpen(false)
   }
 
@@ -59,10 +59,10 @@ export function TransitionNode({ data, id, selected }: NodeProps) {
             </div>
             <div>
               <span className="text-sm font-medium text-foreground block">
-                {nodeData.label}
+                {data.label}
               </span>
               <span className="text-xs text-muted-foreground">
-                {nodeData.duration}s
+                {data.duration}s
               </span>
             </div>
           </div>
@@ -72,7 +72,7 @@ export function TransitionNode({ data, id, selected }: NodeProps) {
                 variant="ghost"
                 size="icon"
                 className="h-6 w-6"
-                onClick={() => setLocalData(nodeData)}
+                onClick={() => setLocalData(data)}
               >
                 <Settings className="h-3 w-3" />
               </Button>

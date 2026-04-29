@@ -10,28 +10,27 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Slider } from "@/components/ui/slider"
-import { useProjectStore } from "@/lib/stores/project-store"
+import { useCurrentSceneId } from "@/lib/contexts/scene-context"
+import { useProjectStore, useSceneNodeStore } from "@/lib/stores/project-store"
 import type { LightPresetData } from "@/lib/types"
 import { cn } from "@/lib/utils"
-import { Handle, Position, type NodeProps } from "@xyflow/react"
+import { Handle, Node, Position, type NodeProps } from "@xyflow/react"
 import { Lightbulb, Settings } from "lucide-react"
 import { useState } from "react"
 
-export function LightPresetNode({ data, id, selected }: NodeProps) {
-  const nodeData = data as LightPresetData
-  const { project, updateNode } = useProjectStore()
+export function LightPresetNode({
+  data,
+  id,
+  selected,
+}: NodeProps<Node & { data: LightPresetData }>) {
+  const sceneId = useCurrentSceneId()
+  const { update } = useSceneNodeStore(sceneId)
+  const { project } = useProjectStore()
   const [isOpen, setIsOpen] = useState(false)
-  const [localData, setLocalData] = useState(nodeData)
-
-  // Find current scene
-  const currentScene = project?.scenes.find((s) =>
-    s.nodes.some((n) => n.id === id),
-  )
+  const [localData, setLocalData] = useState(data)
 
   const handleSave = () => {
-    if (currentScene) {
-      updateNode(currentScene.id, id, { data: localData })
-    }
+    update(id, { data: localData })
     setIsOpen(false)
   }
 
@@ -103,11 +102,11 @@ export function LightPresetNode({ data, id, selected }: NodeProps) {
             </div>
             <div>
               <span className="text-sm font-medium text-foreground block">
-                {nodeData.label}
+                {data.label}
               </span>
               <span className="text-xs text-muted-foreground">
-                {nodeData.fixtures.length} fixture
-                {nodeData.fixtures.length !== 1 ? "s" : ""}
+                {data.fixtures.length} fixture
+                {data.fixtures.length !== 1 ? "s" : ""}
               </span>
             </div>
           </div>
@@ -117,7 +116,7 @@ export function LightPresetNode({ data, id, selected }: NodeProps) {
                 variant="ghost"
                 size="icon"
                 className="h-6 w-6"
-                onClick={() => setLocalData(nodeData)}
+                onClick={() => setLocalData(data)}
               >
                 <Settings className="h-3 w-3" />
               </Button>

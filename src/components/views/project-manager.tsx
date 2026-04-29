@@ -18,79 +18,54 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { useProjectHistory, useProjectStore } from "@/lib/stores/project-store"
-import { Download, FolderOpen, Plus, Trash2, Upload } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { useProjectStore } from "@/lib/stores/project-store"
+import { FolderOpen, Plus, Save, Trash2, Upload } from "lucide-react"
+import { useState } from "react"
 
 interface ProjectManagerProps {
   onProjectLoaded: () => void
 }
 
 export function ProjectManager({ onProjectLoaded }: ProjectManagerProps) {
-  const { project, isDirty, open, createProject, autoLoadLast } =
+  const { project, isDirty, open, save, setProject, autoLoadLast } =
     useProjectStore()
-
-  // UI Undo/Redo
-  const { undo, redo, canUndo, canRedo } = useProjectHistory()
 
   const [newProjectName, setNewProjectName] = useState("")
   const [newProjectDescription, setNewProjectDescription] = useState("")
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
-  const [importError, setImportError] = useState<string | null>(null)
-  const fileInputRef = useRef<HTMLInputElement>(null)
 
-  // Auto-load au démarrage
-  useEffect(() => {
-    autoLoadLast().then(() => {
-      if (useProjectStore.getState().project) onProjectLoaded()
-    })
-  }, [])
+  const [importError, setImportError] = useState<string | null>(null)
 
   const handleCreateProject = () => {
     if (!newProjectName.trim()) return
-    createProject(newProjectName.trim(), newProjectDescription.trim())
+
+    // Initialisation d'un projet vide structuré
+    const newProject = {
+      id: crypto.randomUUID(),
+      name: newProjectName.trim(),
+      description: newProjectDescription.trim(),
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      fixtures: [],
+      scenes: [],
+      mediaAssets: [],
+    }
+
+    setProject(newProject) // Pas de path au début (demandera "Save As")
     setNewProjectName("")
     setNewProjectDescription("")
     setIsCreateDialogOpen(false)
     onProjectLoaded()
   }
 
-  const handleExportProject = () => {
-    const json = exportProject()
-    if (!json) return
-
-    const blob = new Blob([json], { type: "application/json" })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement("a")
-    a.href = url
-    a.download = `${project?.name || "project"}.theatre`
-    a.click()
-    URL.revokeObjectURL(url)
-  }
-
-  const handleImportProject = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-
-    const reader = new FileReader()
-    reader.onload = (e) => {
-      const content = e.target?.result as string
-      try {
-        const projectData = JSON.parse(content)
-        loadProject(projectData)
-        setImportError(null)
+  const handleOpenProject = async () => {
+    try {
+      await open() // Utilise le plugin-dialog de Tauri via le store
+      if (useProjectStore.getState().project) {
         onProjectLoaded()
-      } catch {
-        setImportError(
-          "Invalid project file. Please select a valid .theatre file.",
-        )
       }
-    }
-    reader.readAsText(file)
-
-    // Reset input
-    if (fileInputRef.current) {
-      fileInputRef.current.value = ""
+    } catch (error) {
+      console.error("Failed to open project:", error)
     }
   }
 
@@ -126,18 +101,14 @@ export function ProjectManager({ onProjectLoaded }: ProjectManagerProps) {
                   </CardDescription>
                 </div>
                 <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleExportProject}
-                  >
-                    <Download className="h-4 w-4 mr-2" />
-                    Export
+                  <Button variant="outline" size="sm" onClick={save}>
+                    <Save className="h-4 w-4 mr-2" />
+                    Save
                   </Button>
                   <Button
                     variant="destructive"
                     size="sm"
-                    onClick={clearProject}
+                    onClick={() => setProject(null)}
                   >
                     <Trash2 className="h-4 w-4 mr-2" />
                     Close
@@ -180,7 +151,7 @@ export function ProjectManager({ onProjectLoaded }: ProjectManagerProps) {
           >
             <DialogTrigger asChild>
               <Card className="cursor-pointer hover:border-primary/50 transition-colors group">
-                <CardContent className="p-6 flex flex-col items-center justify-center text-center min-h-[180px]">
+                <CardContent className="p-6 flex flex-col items-center justify-center text-center min-h-45">
                   <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center mb-4 group-hover:bg-primary/20 transition-colors">
                     <Plus className="h-6 w-6 text-primary" />
                   </div>
@@ -243,13 +214,13 @@ export function ProjectManager({ onProjectLoaded }: ProjectManagerProps) {
           {/* Import Project */}
           <Card
             className="cursor-pointer hover:border-primary/50 transition-colors group"
-            onClick={() => fileInputRef.current?.click()}
+            onClick={handleOpenProject}
           >
-            <CardContent className="p-6 flex flex-col items-center justify-center text-center min-h-[180px]">
+            <CardContent className="p-6 flex flex-col items-center justify-center text-center min-h-45">
               <div className="w-12 h-12 rounded-full bg-accent/10 flex items-center justify-center mb-4 group-hover:bg-accent/20 transition-colors">
                 <Upload className="h-6 w-6 text-accent" />
               </div>
-              <h3 className="font-semibold text-foreground">Import Project</h3>
+              <h3 className="font-semibold text-foreground">Open Project</h3>
               <p className="text-sm text-muted-foreground mt-1">
                 Load a .theatre file
               </p>
@@ -258,13 +229,6 @@ export function ProjectManager({ onProjectLoaded }: ProjectManagerProps) {
               )}
             </CardContent>
           </Card>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".theatre,.json"
-            className="hidden"
-            onChange={handleImportProject}
-          />
         </div>
       </div>
     </div>

@@ -145,6 +145,18 @@ function App() {
                         Ctrl+S
                       </kbd>
                     </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Undo</span>
+                      <kbd className="px-1.5 py-0.5 bg-muted rounded text-[10px]">
+                        Ctrl+Z
+                      </kbd>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Redo</span>
+                      <kbd className="px-1.5 py-0.5 bg-muted rounded text-[10px]">
+                        Ctrl+Y
+                      </kbd>
+                    </div>
                   </div>
                 </div>
                 <div>

@@ -1,5 +1,5 @@
 import { useDMXStore } from "@/lib/stores/dmx-store"
-import { useProjectStore } from "@/lib/stores/project-store"
+import { useFixtureStore, useProjectStore } from "@/lib/stores/project-store"
 import type { DMXFixture } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { Lightbulb, Move } from "lucide-react"
@@ -16,7 +16,8 @@ export function StageOverview({
   onFixtureSelect,
   selectedFixtureId,
 }: StageOverviewProps) {
-  const { project, updateFixture } = useProjectStore()
+  const { project } = useProjectStore()
+  const { update } = useFixtureStore()
   const { universe } = useDMXStore()
   const stageRef = useRef<HTMLDivElement>(null)
   const [draggingFixture, setDraggingFixture] = useState<string | null>(null)
@@ -40,11 +41,11 @@ export function StageOverview({
       const clampedX = Math.max(0, Math.min(100, x))
       const clampedY = Math.max(0, Math.min(100, y))
 
-      updateFixture(draggingFixture, {
+      update(draggingFixture, {
         stagePosition: { x: clampedX, y: clampedY },
       })
     },
-    [draggingFixture, updateFixture],
+    [draggingFixture, update],
   )
 
   const handleMouseUp = useCallback(() => {

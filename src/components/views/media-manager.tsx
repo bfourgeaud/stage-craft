@@ -1,23 +1,6 @@
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import { Slider } from "@/components/ui/slider"
 import {
   Table,
@@ -27,18 +10,19 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { useProjectStore } from "@/lib/stores/project-store"
+import { useMediaAssetStore, useProjectStore } from "@/lib/stores/project-store"
 import type { MediaAsset } from "@/lib/types"
+import { convertFileSrc } from "@tauri-apps/api/core"
+import { basename, extname } from "@tauri-apps/api/path"
+import { open as openDialog } from "@tauri-apps/plugin-dialog"
 import {
   FolderOpen,
   Image as ImageIcon,
-  Link,
   Music,
   Pause,
   Play,
   Plus,
   Trash2,
-  Upload,
   Video,
   Volume2,
 } from "lucide-react"
@@ -47,60 +31,66 @@ import { useRef, useState } from "react"
 type MediaType = "audio" | "video" | "image"
 
 export function MediaManager() {
-  const { project, addMediaAsset, removeMediaAsset } = useProjectStore()
-  const [isAddDialogOpen, setIsAddDialogOpen] = useState(false)
-  const [newMediaName, setNewMediaName] = useState("")
-  const [newMediaType, setNewMediaType] = useState<MediaType>("audio")
-  const [newMediaSource, setNewMediaSource] = useState<"local" | "url">("url")
-  const [newMediaUrl, setNewMediaUrl] = useState("")
+  const { project } = useProjectStore()
+  const { add, remove } = useMediaAssetStore()
+
+  // Local state for the "Add Media" dialog
   const [previewingId, setPreviewingId] = useState<string | null>(null)
   const [previewVolume, setPreviewVolume] = useState(1)
 
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  // Refs for file input and media elements
   const audioRef = useRef<HTMLAudioElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
 
-  const handleAddMedia = () => {
-    if (!newMediaName.trim() || !newMediaUrl.trim()) return
+  const imageExtensions = ["png", "jpg", "jpeg", "webp"]
+  const audioExtensions = ["mp3", "wav", "ogg"]
+  const videoExtensions = ["mp4", "mkv"]
 
-    addMediaAsset({
-      name: newMediaName.trim(),
-      type: newMediaType === "image" ? "video" : newMediaType, // Images stored as video type for now
-      source: newMediaSource,
-      url: newMediaUrl.trim(),
+  const assertFileType = (ext: string): MediaType => {
+    ext = ext.toLowerCase()
+
+    if (audioExtensions.includes(ext)) return "audio"
+    if (videoExtensions.includes(ext)) return "video"
+    if (imageExtensions.includes(ext)) return "image"
+
+    throw new Error(`Unsupported file type: ${ext}`)
+  }
+
+  const onAddMedia = async () => {
+    const selected = await openDialog({
+      multiple: true,
+      directory: false,
+      filters: [
+        {
+          name: "Media",
+          extensions: [
+            ...audioExtensions,
+            ...videoExtensions,
+            ...imageExtensions,
+          ],
+        },
+      ],
     })
 
-    resetForm()
-    setIsAddDialogOpen(false)
-  }
+    if (!selected) return
 
-  const resetForm = () => {
-    setNewMediaName("")
-    setNewMediaUrl("")
-    setNewMediaType("audio")
-    setNewMediaSource("url")
-  }
+    selected.forEach(async (path) => {
+      const ext = await extname(path)
+      const name = await basename(path, `.${ext}`)
+      const type = assertFileType(ext)
 
-  const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-
-    const url = URL.createObjectURL(file)
-    setNewMediaUrl(url)
-    setNewMediaName(file.name.replace(/\.[^/.]+$/, ""))
-    setNewMediaSource("local")
-
-    // Auto-detect type from file
-    if (file.type.startsWith("audio/")) {
-      setNewMediaType("audio")
-    } else if (file.type.startsWith("video/")) {
-      setNewMediaType("video")
-    } else if (file.type.startsWith("image/")) {
-      setNewMediaType("image")
-    }
+      add({
+        name,
+        type,
+        source: "local",
+        url: path.trim(),
+      })
+    })
   }
 
   const handlePreview = (asset: MediaAsset) => {
+    const displayUrl = convertFileSrc(asset.url)
+
     if (previewingId === asset.id) {
       // Stop preview
       if (asset.type === "audio" && audioRef.current) {
@@ -115,11 +105,11 @@ export function MediaManager() {
       // Start preview
       setPreviewingId(asset.id)
       if (asset.type === "audio" && audioRef.current) {
-        audioRef.current.src = asset.url
+        audioRef.current.src = displayUrl
         audioRef.current.volume = previewVolume
         audioRef.current.play()
       } else if (asset.type === "video" && videoRef.current) {
-        videoRef.current.src = asset.url
+        videoRef.current.src = displayUrl
         videoRef.current.volume = previewVolume
         videoRef.current.play()
       }
@@ -155,136 +145,10 @@ export function MediaManager() {
             </p>
           </div>
 
-          <Dialog
-            open={isAddDialogOpen}
-            onOpenChange={(open) => {
-              setIsAddDialogOpen(open)
-              if (!open) resetForm()
-            }}
-          >
-            <DialogTrigger asChild>
-              <Button>
-                <Plus className="h-4 w-4 mr-2" />
-                Add Media
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="sm:max-w-lg">
-              <DialogHeader>
-                <DialogTitle>Add Media Asset</DialogTitle>
-              </DialogHeader>
-              <div className="space-y-4 py-4">
-                <div className="space-y-2">
-                  <Label>Name</Label>
-                  <Input
-                    value={newMediaName}
-                    onChange={(e) => setNewMediaName(e.target.value)}
-                    placeholder="Background Music"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label>Type</Label>
-                  <Select
-                    value={newMediaType}
-                    onValueChange={(v) => setNewMediaType(v as MediaType)}
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="audio">
-                        <div className="flex items-center gap-2">
-                          <Music className="h-4 w-4" />
-                          Audio
-                        </div>
-                      </SelectItem>
-                      <SelectItem value="video">
-                        <div className="flex items-center gap-2">
-                          <Video className="h-4 w-4" />
-                          Video
-                        </div>
-                      </SelectItem>
-                      <SelectItem value="image">
-                        <div className="flex items-center gap-2">
-                          <ImageIcon className="h-4 w-4" />
-                          Image
-                        </div>
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-2">
-                  <Label>Source</Label>
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      variant={newMediaSource === "url" ? "default" : "outline"}
-                      size="sm"
-                      className="flex-1"
-                      onClick={() => setNewMediaSource("url")}
-                    >
-                      <Link className="h-4 w-4 mr-2" />
-                      URL
-                    </Button>
-                    <Button
-                      type="button"
-                      variant={
-                        newMediaSource === "local" ? "default" : "outline"
-                      }
-                      size="sm"
-                      className="flex-1"
-                      onClick={() => fileInputRef.current?.click()}
-                    >
-                      <Upload className="h-4 w-4 mr-2" />
-                      Local File
-                    </Button>
-                  </div>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="audio/*,video/*,image/*"
-                    className="hidden"
-                    onChange={handleFileSelect}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label>URL / Path</Label>
-                  <Input
-                    value={newMediaUrl}
-                    onChange={(e) => setNewMediaUrl(e.target.value)}
-                    placeholder="https://example.com/audio.mp3"
-                  />
-                </div>
-
-                {/* Preview */}
-                {newMediaUrl && newMediaType === "image" && (
-                  <div className="border rounded-lg p-2">
-                    <img
-                      src={newMediaUrl}
-                      alt="Preview"
-                      className="max-h-32 mx-auto rounded"
-                    />
-                  </div>
-                )}
-              </div>
-              <DialogFooter>
-                <Button
-                  variant="outline"
-                  onClick={() => setIsAddDialogOpen(false)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  onClick={handleAddMedia}
-                  disabled={!newMediaName.trim() || !newMediaUrl.trim()}
-                >
-                  Add Media
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
+          <Button onClick={onAddMedia}>
+            <Plus className="h-4 w-4 mr-2" />
+            Add Media
+          </Button>
         </div>
 
         {project?.mediaAssets.length === 0 ? (
@@ -297,7 +161,7 @@ export function MediaManager() {
               <p className="text-muted-foreground mt-1 mb-4">
                 Add audio, video, or image files for your production
               </p>
-              <Button onClick={() => setIsAddDialogOpen(true)}>
+              <Button onClick={onAddMedia}>
                 <Plus className="h-4 w-4 mr-2" />
                 Add Media
               </Button>
@@ -325,7 +189,7 @@ export function MediaManager() {
                         <TableHead>Name</TableHead>
                         <TableHead>Source</TableHead>
                         <TableHead>Preview</TableHead>
-                        <TableHead className="w-[100px]">Actions</TableHead>
+                        <TableHead className="w-25">Actions</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -376,7 +240,7 @@ export function MediaManager() {
                               variant="ghost"
                               size="icon"
                               className="h-8 w-8 text-destructive hover:text-destructive"
-                              onClick={() => removeMediaAsset(asset.id)}
+                              onClick={() => remove(asset.id)}
                             >
                               <Trash2 className="h-4 w-4" />
                             </Button>
@@ -413,7 +277,8 @@ export function MediaManager() {
                           {previewingId === asset.id ? (
                             <video
                               ref={videoRef}
-                              src={asset.url}
+                              src={convertFileSrc(asset.url)}
+                              autoPlay
                               className="w-full h-full object-contain"
                               onEnded={() => setPreviewingId(null)}
                             />
@@ -448,7 +313,7 @@ export function MediaManager() {
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8 text-destructive hover:text-destructive"
-                            onClick={() => removeMediaAsset(asset.id)}
+                            onClick={() => remove(asset.id)}
                           >
                             <Trash2 className="h-4 w-4" />
                           </Button>
