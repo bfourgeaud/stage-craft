@@ -1,4 +1,3 @@
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
@@ -20,8 +19,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Slider } from "@/components/ui/slider"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { CHANNEL_TYPES } from "@/lib/constants"
 import { useDMXStore } from "@/lib/stores/dmx-store"
 import { useFixtureStore, useProjectStore } from "@/lib/stores/project-store"
 import {
@@ -37,39 +36,26 @@ import {
   GripVertical,
   Lightbulb,
   Plus,
+  Save,
+  Settings2,
   Theater,
   Trash2,
 } from "lucide-react"
 import { useState } from "react"
+import { Badge } from "../ui/badge"
+import { DmxUniverseOverview } from "./dmx-universe"
+import { FixtureControls } from "./fixture-controls"
+import { LightPresets } from "./lightening-presets"
 import { StageOverview } from "./stage-overview"
-
-// Available channel types for custom fixtures
-const CHANNEL_TYPES: {
-  value: FixtureChannel["type"]
-  label: string
-  color: string
-}[] = [
-  { value: "intensity", label: "Intensity", color: "bg-node-light" },
-  { value: "red", label: "Red", color: "bg-red-500" },
-  { value: "green", label: "Green", color: "bg-green-500" },
-  { value: "blue", label: "Blue", color: "bg-blue-500" },
-  { value: "white", label: "White", color: "bg-white" },
-  { value: "pan", label: "Pan", color: "bg-purple-500" },
-  { value: "tilt", label: "Tilt", color: "bg-violet-500" },
-  { value: "strobe", label: "Strobe", color: "bg-yellow-500" },
-  { value: "mode", label: "Mode", color: "bg-slate-500" },
-  { value: "custom", label: "Custom", color: "bg-muted-foreground" },
-]
 
 export function FixtureConfig() {
   const { project } = useProjectStore()
   const { add, remove, update } = useFixtureStore()
-  const { universe, setChannel, setChannels } = useDMXStore()
+  const { universe, setChannels } = useDMXStore()
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false)
   const [selectedFixture, setSelectedFixture] = useState<DMXFixture | null>(
     null,
   )
-  const [activeTab, setActiveTab] = useState<"stage" | "dmx">("stage")
 
   // New fixture form state
   const [newFixtureName, setNewFixtureName] = useState("")
@@ -159,29 +145,12 @@ export function FixtureConfig() {
     return Math.min(channel, 512)
   }
 
-  const handleChannelChange = (
-    fixture: DMXFixture,
-    channelOffset: number,
-    value: number,
-  ) => {
-    const absoluteChannel = fixture.startChannel + channelOffset
-    setChannel(absoluteChannel, value)
-  }
-
   const handleSetAllChannels = (fixture: DMXFixture, value: number) => {
     const channels = fixture.channels.map((ch) => ({
       channel: fixture.startChannel + ch.offset,
       value,
     }))
     setChannels(channels)
-  }
-
-  const getChannelValue = (
-    fixture: DMXFixture,
-    channelOffset: number,
-  ): number => {
-    const absoluteChannel = fixture.startChannel + channelOffset
-    return universe[absoluteChannel - 1] || 0
   }
 
   const fixtureTypeLabels: Record<FixtureType, string> = {
@@ -196,19 +165,80 @@ export function FixtureConfig() {
   return (
     <div className="h-full flex">
       {/* Compact Fixture List Sidebar */}
-      <div className="w-64 border-r border-border flex flex-col bg-card">
+      <Tabs
+        defaultValue="fixtures"
+        className="w-64 border-r border-border flex flex-col bg-card gap-2"
+      >
         <div className="p-3 border-b border-border flex items-center justify-between">
-          <h3 className="text-sm font-semibold">Fixtures</h3>
+          <TabsList className="w-full">
+            <TabsTrigger value="fixtures">
+              <Lightbulb className="size-4" /> Fixtures
+            </TabsTrigger>
+            <TabsTrigger value="presets">
+              <Settings2 className="size-4" />
+              Presets
+            </TabsTrigger>
+          </TabsList>
+        </div>
+
+        <TabsContent
+          value="fixtures"
+          className="flex flex-col gap-4 justify-between"
+        >
+          <ScrollArea className="flex-1 grow">
+            {project?.fixtures.length === 0 ? (
+              <div className="p-4 text-center">
+                <Lightbulb className="h-8 w-8 mx-auto text-muted-foreground/30 mb-2" />
+                <p className="text-xs text-muted-foreground">No fixtures</p>
+              </div>
+            ) : (
+              <div className="p-1">
+                {project?.fixtures.map((fixture) => (
+                  <button
+                    key={fixture.id}
+                    onClick={() =>
+                      setSelectedFixture(
+                        selectedFixture?.id === fixture.id ? null : fixture,
+                      )
+                    }
+                    className={cn(
+                      "w-full flex items-center gap-2 p-2 rounded-md text-left text-sm transition-colors",
+                      selectedFixture?.id === fixture.id
+                        ? "bg-primary/10 text-primary"
+                        : "hover:bg-muted",
+                    )}
+                  >
+                    <Lightbulb className="h-4 w-4 shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium truncate">{fixture.name}</p>
+                      <p className="text-[10px] text-muted-foreground">
+                        {fixtureTypeLabels[fixture.type]} · Ch{" "}
+                        {fixture.startChannel}
+                      </p>
+                    </div>
+                    <ChevronRight
+                      className={cn(
+                        "h-4 w-4 text-muted-foreground transition-transform",
+                        selectedFixture?.id === fixture.id && "rotate-90",
+                      )}
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
+          </ScrollArea>
           <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
             <DialogTrigger asChild>
               <Button
-                size="sm"
-                variant="ghost"
+                size={"lg"}
+                variant="secondary"
                 onClick={() =>
                   setNewFixtureStartChannel(getNextAvailableChannel())
                 }
+                className="m-4"
               >
                 <Plus className="h-4 w-4" />
+                Add new Fixture
               </Button>
             </DialogTrigger>
             <DialogContent>
@@ -361,51 +391,26 @@ export function FixtureConfig() {
               </DialogFooter>
             </DialogContent>
           </Dialog>
-        </div>
+        </TabsContent>
 
-        <ScrollArea className="flex-1 grow">
-          {project?.fixtures.length === 0 ? (
-            <div className="p-4 text-center">
-              <Lightbulb className="h-8 w-8 mx-auto text-muted-foreground/30 mb-2" />
-              <p className="text-xs text-muted-foreground">No fixtures</p>
-            </div>
-          ) : (
-            <div className="p-1">
-              {project?.fixtures.map((fixture) => (
-                <button
-                  key={fixture.id}
-                  onClick={() =>
-                    setSelectedFixture(
-                      selectedFixture?.id === fixture.id ? null : fixture,
-                    )
-                  }
-                  className={cn(
-                    "w-full flex items-center gap-2 p-2 rounded-md text-left text-sm transition-colors",
-                    selectedFixture?.id === fixture.id
-                      ? "bg-primary/10 text-primary"
-                      : "hover:bg-muted",
-                  )}
-                >
-                  <Lightbulb className="h-4 w-4 shrink-0" />
-                  <div className="flex-1 min-w-0">
-                    <p className="font-medium truncate">{fixture.name}</p>
-                    <p className="text-[10px] text-muted-foreground">
-                      {fixtureTypeLabels[fixture.type]} · Ch{" "}
-                      {fixture.startChannel}
-                    </p>
-                  </div>
-                  <ChevronRight
-                    className={cn(
-                      "h-4 w-4 text-muted-foreground transition-transform",
-                      selectedFixture?.id === fixture.id && "rotate-90",
-                    )}
-                  />
-                </button>
-              ))}
-            </div>
-          )}
-        </ScrollArea>
-      </div>
+        <TabsContent
+          value="presets"
+          className="flex flex-col gap-4 justify-between"
+        >
+          <ScrollArea className="flex-1 grow">
+            <LightPresets />
+          </ScrollArea>
+          <Button
+            size={"lg"}
+            variant="secondary"
+            onClick={() => setNewFixtureStartChannel(getNextAvailableChannel())}
+            className="m-4"
+          >
+            <Save className="h-4 w-4" />
+            Save current lights
+          </Button>
+        </TabsContent>
+      </Tabs>
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col">
@@ -419,250 +424,141 @@ export function FixtureConfig() {
           </div>
         </div>
 
-        {/* Tabs */}
-        <Tabs
-          value={activeTab}
-          onValueChange={(v) => setActiveTab(v as "stage" | "dmx")}
-          className="flex-1 flex flex-col"
-        >
-          <div className="px-4 pt-2 border-b border-border">
-            <TabsList>
-              <TabsTrigger value="stage" className="gap-2">
-                <Theater className="h-4 w-4" />
-                Stage View
-              </TabsTrigger>
-              <TabsTrigger value="dmx" className="gap-2">
-                <Grid3X3 className="h-4 w-4" />
-                DMX Universe
-              </TabsTrigger>
-            </TabsList>
-          </div>
+        <div className="flex gap-4">
+          <Tabs defaultValue="stage" className="flex-1 flex flex-col">
+            <div className="px-4 py-2 border-b border-border">
+              <TabsList>
+                <TabsTrigger value="stage" className="gap-2">
+                  <Theater className="h-4 w-4" />
+                  Stage View
+                </TabsTrigger>
+                <TabsTrigger value="dmx" className="gap-2">
+                  <Grid3X3 className="h-4 w-4" />
+                  DMX Universe
+                </TabsTrigger>
+              </TabsList>
+            </div>
 
-          <TabsContent value="stage" className="flex-1 p-4 mt-0">
-            <div className="h-full flex gap-4">
-              {/* Stage Overview */}
-              <div className="flex-1">
-                <StageOverview
-                  selectedFixtureId={selectedFixture?.id}
-                  onFixtureSelect={(f) => setSelectedFixture(f)}
-                />
-              </div>
+            <div className="flex">
+              {/* Stage View */}
+              <TabsContent value="stage" className="flex-1 p-4 mt-0">
+                <div className="h-full flex gap-4">
+                  {/* Stage Overview */}
+                  <div className="flex-1">
+                    <StageOverview
+                      selectedFixtureId={selectedFixture?.id}
+                      onFixtureSelect={(f) => setSelectedFixture(f)}
+                      className="shrink-0"
+                    />
+                  </div>
+                </div>
+              </TabsContent>
 
-              {/* Selected Fixture Controls */}
-              {selectedFixture ? (
-                <Card className="w-80 shrink-0">
-                  <CardHeader className="pb-3">
-                    <div className="flex items-center justify-between">
-                      <CardTitle className="text-base flex items-center gap-2">
-                        <Lightbulb className="h-4 w-4" />
-                        {selectedFixture.name}
-                      </CardTitle>
-                      <div className="flex items-center gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7 text-destructive hover:text-destructive"
-                          onClick={() => {
-                            remove(selectedFixture.id)
-                            setSelectedFixture(null)
-                          }}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Badge variant="secondary" className="text-xs">
-                        {fixtureTypeLabels[selectedFixture.type]}
-                      </Badge>
-                      <span className="text-xs text-muted-foreground">
-                        Ch {selectedFixture.startChannel}-
-                        {selectedFixture.startChannel +
-                          selectedFixture.channelCount -
-                          1}
-                      </span>
-                    </div>
+              {/* DMX Universe */}
+              <TabsContent
+                value="dmx"
+                className="flex-1 p-4 mt-0 overflow-auto"
+              >
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">
+                      DMX Universe Overview
+                    </CardTitle>
                   </CardHeader>
                   <CardContent>
-                    {/* Quick actions */}
-                    <div className="flex gap-2 mb-4">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="flex-1"
-                        onClick={() =>
-                          handleSetAllChannels(selectedFixture, 255)
-                        }
-                      >
-                        Full
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="flex-1"
-                        onClick={() => handleSetAllChannels(selectedFixture, 0)}
-                      >
-                        Off
-                      </Button>
-                    </div>
+                    <DmxUniverseOverview
+                      selectedFixture={selectedFixture}
+                      setSelectedFixture={setSelectedFixture}
+                      universe={universe}
+                      fixtures={project?.fixtures ?? []}
+                    />
+                    <p className="text-xs text-muted-foreground mt-2">
+                      Each cell represents a DMX channel (1-512). Highlighted
+                      channels belong to configured fixtures. Click to select.
+                    </p>
+                  </CardContent>
+                </Card>
+              </TabsContent>
 
-                    {/* Channel sliders */}
-                    <ScrollArea className="flex-1 pr-3">
-                      <div className="space-y-3">
-                        {selectedFixture.channels.map((channel) => (
-                          <ChannelSlider
-                            key={channel.offset}
-                            channel={channel}
-                            value={getChannelValue(
-                              selectedFixture,
-                              channel.offset,
-                            )}
-                            onChange={(value) =>
-                              handleChannelChange(
-                                selectedFixture,
-                                channel.offset,
-                                value,
-                              )
-                            }
-                            absoluteChannel={
-                              selectedFixture.startChannel + channel.offset
-                            }
-                          />
-                        ))}
+              {/* Selected Fixture Controls */}
+              <div className="p-4">
+                {selectedFixture ? (
+                  <Card className="w-80 shrink-0">
+                    <CardHeader className="pb-3">
+                      <div className="flex items-center justify-between">
+                        <CardTitle className="text-base flex items-center gap-2">
+                          <Lightbulb className="h-4 w-4" />
+                          {selectedFixture.name}
+                        </CardTitle>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 text-destructive hover:text-destructive"
+                            onClick={() => {
+                              remove(selectedFixture.id)
+                              setSelectedFixture(null)
+                            }}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
                       </div>
-                    </ScrollArea>
-                  </CardContent>
-                </Card>
-              ) : (
-                <Card className="w-80 shrink-0">
-                  <CardContent className="text-center text-muted-foreground">
-                    No fixture selected
-                  </CardContent>
-                </Card>
-              )}
-            </div>
-          </TabsContent>
+                      <div className="flex items-center gap-2">
+                        <Badge variant="secondary" className="text-xs">
+                          {fixtureTypeLabels[selectedFixture.type]}
+                        </Badge>
+                        <span className="text-xs text-muted-foreground">
+                          Ch {selectedFixture.startChannel}-
+                          {selectedFixture.startChannel +
+                            selectedFixture.channelCount -
+                            1}
+                        </span>
+                      </div>
+                    </CardHeader>
+                    <CardContent>
+                      {/* Quick actions */}
+                      <div className="flex gap-2 mb-4">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="flex-1"
+                          onClick={() =>
+                            handleSetAllChannels(selectedFixture, 255)
+                          }
+                        >
+                          Full
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="flex-1"
+                          onClick={() =>
+                            handleSetAllChannels(selectedFixture, 0)
+                          }
+                        >
+                          Off
+                        </Button>
+                      </div>
 
-          <TabsContent value="dmx" className="flex-1 p-4 mt-0 overflow-auto">
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">
-                  DMX Universe Overview
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="grid grid-cols-32 gap-px">
-                  {Array.from({ length: 512 }, (_, i) => {
-                    const value = universe[i]
-                    const fixture = project?.fixtures.find(
-                      (f) =>
-                        i + 1 >= f.startChannel &&
-                        i + 1 < f.startChannel + f.channelCount,
-                    )
-                    return (
-                      <div
-                        key={i}
-                        className={cn(
-                          "aspect-square rounded-sm transition-colors cursor-pointer",
-                          fixture ? "ring-1 ring-primary/30" : "",
-                          fixture &&
-                            selectedFixture?.id === fixture.id &&
-                            "ring-2 ring-primary",
-                        )}
-                        style={{
-                          backgroundColor:
-                            value > 0
-                              ? `oklch(0.7 0.18 45 / ${value / 255})`
-                              : "var(--dmx-inactive)",
-                        }}
-                        title={`Ch ${i + 1}: ${value}${fixture ? ` (${fixture.name})` : ""}`}
-                        onClick={() => fixture && setSelectedFixture(fixture)}
+                      {/* Channel sliders */}
+                      <FixtureControls
+                        fixture={selectedFixture}
+                        //orientation={"vertical"}
                       />
-                    )
-                  })}
-                </div>
-                <p className="text-xs text-muted-foreground mt-2">
-                  Each cell represents a DMX channel (1-512). Highlighted
-                  channels belong to configured fixtures. Click to select.
-                </p>
-              </CardContent>
-            </Card>
-          </TabsContent>
-        </Tabs>
-      </div>
-    </div>
-  )
-}
-
-interface ChannelSliderProps {
-  channel: FixtureChannel
-  value: number
-  onChange: (value: number) => void
-  absoluteChannel: number
-}
-
-function ChannelSlider({
-  channel,
-  value,
-  onChange,
-  absoluteChannel,
-}: ChannelSliderProps) {
-  const getChannelColor = (type: FixtureChannel["type"]) => {
-    switch (type) {
-      case "red":
-        return "bg-red-500"
-      case "green":
-        return "bg-green-500"
-      case "blue":
-        return "bg-blue-500"
-      case "white":
-        return "bg-white border border-muted"
-      case "intensity":
-        return "bg-node-light"
-      case "pan":
-        return "bg-purple-500"
-      case "tilt":
-        return "bg-violet-500"
-      case "strobe":
-        return "bg-yellow-500"
-      default:
-        return "bg-muted-foreground"
-    }
-  }
-
-  return (
-    <div className="space-y-1.5">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <div
-            className={cn(
-              "w-2.5 h-2.5 rounded-full",
-              getChannelColor(channel.type),
-            )}
-          />
-          <span className="text-xs font-medium">{channel.label}</span>
+                    </CardContent>
+                  </Card>
+                ) : (
+                  <Card className="w-80 shrink-0">
+                    <CardContent className="text-center text-muted-foreground">
+                      No fixture selected
+                    </CardContent>
+                  </Card>
+                )}
+              </div>
+            </div>
+          </Tabs>
         </div>
-        <span className="text-[10px] text-muted-foreground">
-          Ch {absoluteChannel}
-        </span>
-      </div>
-      <div className="flex items-center gap-2">
-        <Slider
-          value={[value]}
-          onValueChange={([v]) => onChange(v)}
-          min={0}
-          max={255}
-          step={1}
-          className="flex-1"
-        />
-        <Input
-          type="number"
-          min={0}
-          max={255}
-          value={value}
-          onChange={(e) => onChange(parseInt(e.target.value) || 0)}
-          className="w-14 h-7 text-xs text-center"
-        />
       </div>
     </div>
   )

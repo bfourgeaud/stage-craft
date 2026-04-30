@@ -44,6 +44,12 @@ export type FixtureType =
   | "par"
   | "custom"
 
+export interface DMXUniversePreset {
+  id: string
+  label: string
+  universe: Uint8Array
+}
+
 // Project Types
 export interface Project {
   id: string
@@ -52,14 +58,17 @@ export interface Project {
   createdAt: string
   updatedAt: string
   fixtures: DMXFixture[]
+  presets: DMXUniversePreset[]
   scenes: Scene[]
   mediaAssets: MediaAsset[]
 }
 
+export type MediaAssetType = "audio" | "video" | "image"
+
 export interface MediaAsset {
   id: string
   name: string
-  type: "audio" | "video" | "image"
+  type: MediaAssetType
   source: "local" | "url"
   url: string
   duration?: number
@@ -169,13 +178,6 @@ export interface PlaybackState {
   currentNodeId: string | null
   startTime: number | null
   dmxOutput: number[]
-}
-
-// Web Serial Types
-export interface SerialConnection {
-  port: SerialPort | null
-  isConnected: boolean
-  isMockMode: boolean
 }
 
 // Fixture Templates

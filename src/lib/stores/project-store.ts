@@ -1,11 +1,14 @@
 import type {
   DMXFixture,
+  DMXUniversePreset,
   MediaAsset,
+  MediaAssetType,
   Project,
   Scene,
   SceneEdge,
   SceneNode,
 } from "@/lib/types"
+import { throttle } from "@tanstack/pacer"
 import {
   open as openDialog,
   save as saveDialog,
@@ -116,7 +119,14 @@ const storeLogic: StateCreator<ProjectState, [["zustand/immer", never]], []> = (
 })
 
 export const useProjectStore = create<ProjectState>()(
-  temporal(immer(storeLogic)),
+  temporal(immer(storeLogic), {
+    limit: 100,
+    handleSet: (handle) =>
+      throttle<typeof handle>((state) => handle(state), {
+        wait: 1000,
+        trailing: true,
+      }),
+  }),
 )
 
 // Helper pour accéder au Undo/Redo facilement
@@ -234,8 +244,11 @@ export function useSceneNodeStore(sceneId: string) {
   }
 }
 
-export function useMediaAssetStore() {
+export function useMediaAssetStore(type?: MediaAssetType) {
   const dispatch = useProjectStore((s) => s.dispatch)
+  const allAssets = useProjectStore((s) => s.project?.mediaAssets ?? [])
+
+  const assets = type ? allAssets.filter((a) => a.type === type) : allAssets
 
   return {
     add: (asset: Omit<MediaAsset, "id">) =>
@@ -248,5 +261,29 @@ export function useMediaAssetStore() {
       dispatch((p) => {
         p.mediaAssets = p.mediaAssets.filter((a) => a.id !== id)
       }),
+    assets,
+  }
+}
+
+export function usePresetStore() {
+  const dispatch = useProjectStore((s) => s.dispatch)
+
+  return {
+    add(preset: Omit<DMXUniversePreset, "id">) {
+      dispatch((p) => {
+        p.presets.push({ ...preset, id: uuid() })
+      })
+    },
+    remove(id: string) {
+      dispatch((p) => {
+        p.presets = p.presets.filter((p) => p.id !== id)
+      })
+    },
+    update(id: string, updates: Partial<DMXUniversePreset>) {
+      dispatch((p) => {
+        const i = p.presets.findIndex((p) => p.id === id)
+        if (i !== -1) Object.assign(p.presets[i], updates)
+      })
+    },
   }
 }

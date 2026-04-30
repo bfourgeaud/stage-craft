@@ -5,7 +5,7 @@ import { subscribeWithSelector } from "zustand/middleware"
 
 interface DMXState {
   // 512 DMX channels
-  universe: number[]
+  universe: Uint8Array
 
   // Serial connection
   isConnected: boolean
@@ -14,7 +14,7 @@ interface DMXState {
   // Actions
   setChannel: (channel: number, value: number) => void
   setChannels: (channels: { channel: number; value: number }[]) => void
-  setUniverse: (universe: number[]) => void
+  setUniverse: (universe: Uint8Array) => void
   blackout: () => void
 
   // Connection
@@ -31,21 +31,21 @@ const DMX_THREAD_INTERVAL = 20 // ms
 
 export const useDMXStore = create<DMXState>()(
   subscribeWithSelector((set, get) => ({
-    universe: new Array(512).fill(0),
+    universe: new Uint8Array(512).fill(0),
     isConnected: false,
     isMockMode: true,
 
     setChannel: (channel, value) => {
       if (channel < 1 || channel > 512) return
       const { universe } = get()
-      const newUniverse = [...universe]
+      const newUniverse = new Uint8Array(universe)
       newUniverse[channel - 1] = Math.max(0, Math.min(255, value))
       set({ universe: newUniverse })
     },
 
     setChannels: (channels) => {
       const { universe } = get()
-      const newUniverse = [...universe]
+      const newUniverse = new Uint8Array(universe)
       channels.forEach(({ channel, value }) => {
         if (channel >= 1 && channel <= 512) {
           newUniverse[channel - 1] = Math.max(0, Math.min(255, value))
@@ -59,7 +59,7 @@ export const useDMXStore = create<DMXState>()(
     },
 
     blackout: () => {
-      set({ universe: new Array(512).fill(0) })
+      set({ universe: new Uint8Array(512).fill(0) })
     },
 
     connect: async (path: string) => {

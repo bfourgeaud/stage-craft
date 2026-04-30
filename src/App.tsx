@@ -27,7 +27,7 @@ import { useDirtyGuard } from "./hooks/use-dirty-guard"
 import { useKeyboardShortcuts } from "./hooks/use-keyboard-shortcuts"
 import { useDMXStore } from "./lib/stores/dmx-store"
 import { usePlaybackStore } from "./lib/stores/playback-store"
-import { useProjectStore } from "./lib/stores/project-store"
+import { useProjectHistory, useProjectStore } from "./lib/stores/project-store"
 import { cn } from "./lib/utils"
 
 type View = "projects" | "fixtures" | "scenes" | "media" | "live"
@@ -36,6 +36,7 @@ function App() {
   useDirtyGuard() // Empêche la fermeture sans sauvegarde
   const [currentView, setCurrentView] = useState<View>("projects")
   const { project, isDirty } = useProjectStore()
+  const { clear } = useProjectHistory()
   const { isConnected, isMockMode } = useDMXStore()
   const { isPlaying } = usePlaybackStore()
 
@@ -236,7 +237,12 @@ function App() {
       {/* Main Content */}
       <main className="flex-1 overflow-hidden">
         {currentView === "projects" && (
-          <ProjectManager onProjectLoaded={() => setCurrentView("fixtures")} />
+          <ProjectManager
+            onProjectLoaded={() => {
+              setCurrentView("fixtures")
+              clear()
+            }}
+          />
         )}
         {currentView === "fixtures" && project && <FixtureConfig />}
         {currentView === "scenes" && project && <SceneEditor />}

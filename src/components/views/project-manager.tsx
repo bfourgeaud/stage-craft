@@ -48,6 +48,7 @@ export function ProjectManager({ onProjectLoaded }: ProjectManagerProps) {
       updatedAt: new Date().toISOString(),
       fixtures: [],
       scenes: [],
+      presets: [],
       mediaAssets: [],
     }
 
