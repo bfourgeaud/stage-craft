@@ -1,10 +1,6 @@
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import {
-  useProjectStore,
-  useSceneNodeStore,
-  useSceneStore,
-} from "@/lib/stores/project-store"
+import { useProjectStore } from "@/lib/stores/project-store"
 import type { NodeData, NodeType, Scene, SceneNode } from "@/lib/types"
 import {
   addEdge,
@@ -105,13 +101,7 @@ const nodeTypeConfig: Record<
 }
 
 export function SceneEditor() {
-  const { project } = useProjectStore()
-
-  const {
-    add: addScene,
-    remove: removeScene,
-    update: updateScene,
-  } = useSceneStore()
+  const { project, addScene, removeScene, updateScene } = useProjectStore()
 
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(
     project?.scenes[0]?.id || null,
@@ -228,12 +218,12 @@ export function SceneEditor() {
 
 function FlowEditor({ scene }: { scene: Scene }) {
   const {
-    add: addNode,
-    remove: removeNode,
-    update: updateNode,
+    addNode,
+    removeNode,
+    updateNode,
     addEdge: addNodeEdge,
     removeEdge: removeNodeEdge,
-  } = useSceneNodeStore(scene.id)
+  } = useProjectStore()
 
   // Convert scene nodes/edges to React Flow format
   const initialNodes: Node<NodeData & { [key: string]: any }>[] =
@@ -291,7 +281,7 @@ function FlowEditor({ scene }: { scene: Scene }) {
 
       if (connection.source && connection.target) {
         startTransition(() => {
-          addNodeEdge({
+          addNodeEdge(scene.id, {
             source: connection.source,
             target: connection.target,
             sourceHandle: connection.sourceHandle || undefined,
@@ -305,7 +295,7 @@ function FlowEditor({ scene }: { scene: Scene }) {
 
   const onNodeDragStop = useCallback(
     (_event: React.MouseEvent, node: Node) => {
-      updateNode(node.id, { position: node.position })
+      updateNode(scene.id, node.id, { position: node.position })
     },
     [scene, updateNode],
   )
@@ -323,7 +313,7 @@ function FlowEditor({ scene }: { scene: Scene }) {
       data: defaultData,
     }
 
-    const nodeId = addNode(newNode)
+    const nodeId = addNode(scene.id, newNode)
 
     setNodes((nds) => [
       ...nds,
@@ -346,7 +336,7 @@ function FlowEditor({ scene }: { scene: Scene }) {
       setEdges((eds) =>
         eds.filter((e) => e.source !== nodeId && e.target !== nodeId),
       )
-      removeNode(nodeId)
+      removeNode(scene.id, nodeId)
     },
     [nodes, setNodes, setEdges, removeNode],
   )
@@ -371,7 +361,7 @@ function FlowEditor({ scene }: { scene: Scene }) {
   const handleEdgeDelete = useCallback(
     (edgeId: string) => {
       setEdges((eds) => eds.filter((e) => e.id !== edgeId))
-      removeNodeEdge(edgeId)
+      removeNodeEdge(scene.id, edgeId)
     },
     [setEdges, removeNodeEdge],
   )

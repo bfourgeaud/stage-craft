@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/select"
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
-import { useMediaAssetStore } from "@/lib/stores/project-store"
+import { useAssets } from "@/hooks/use-assets"
 import type { AudioData } from "@/lib/types"
 import { Node, type NodeProps } from "@xyflow/react"
 import { BaseNode } from "./base-node"
@@ -20,7 +20,7 @@ export function AudioNode({
   id,
   selected,
 }: NodeProps<Node & { data: AudioData }>) {
-  const { assets } = useMediaAssetStore("audio")
+  const assets = useAssets("audio")
   const { localData, setLocalData, handleSave } = useNodeSettings(id, data)
 
   return (

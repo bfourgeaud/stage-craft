@@ -1,4 +1,4 @@
-import { FixtureChannel } from "./types"
+import { FixtureChannel, Project } from "./types"
 
 export const CHANNEL_TYPES: {
   value: FixtureChannel["type"]
@@ -16,3 +16,14 @@ export const CHANNEL_TYPES: {
   { value: "mode", label: "Mode", color: "bg-slate-500" },
   { value: "custom", label: "Custom", color: "bg-muted-foreground" },
 ]
+
+export const DEFAULT_PROJECT: Omit<Project, "id"> = {
+  name: "New project",
+  description: "",
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString(),
+  fixtures: [],
+  scenes: [],
+  presets: [],
+  mediaAssets: [],
+}

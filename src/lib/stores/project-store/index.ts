@@ -1,6 +1,7 @@
 import { temporal } from "zundo"
 import { create } from "zustand"
 import { immer } from "zustand/middleware/immer"
+import { useShallow } from "zustand/react/shallow"
 import { createDefaultProjectSlice } from "./slices/default-slice"
 import { createFixtureSlice } from "./slices/fixture-slice"
 import { createMediaSlice } from "./slices/media-slice"
@@ -22,5 +23,9 @@ export const useProjectStore = create<ProjectState>()(
     { limit: 100 },
   ),
 )
+
+export const useProjectStoreShallow = <U>(
+  selector: (state: ProjectState) => U,
+): U => useProjectStore(useShallow(selector))
 
 export const useProjectHistory = () => useProjectStore.temporal.getState()

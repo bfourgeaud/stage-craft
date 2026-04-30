@@ -10,7 +10,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { useMediaAssetStore, useProjectStore } from "@/lib/stores/project-store"
+import { useProjectStore } from "@/lib/stores/project-store"
 import type { MediaAsset } from "@/lib/types"
 import { convertFileSrc } from "@tauri-apps/api/core"
 import { basename, extname } from "@tauri-apps/api/path"
@@ -31,8 +31,7 @@ import { useRef, useState } from "react"
 type MediaType = "audio" | "video" | "image"
 
 export function MediaManager() {
-  const { project } = useProjectStore()
-  const { add, remove } = useMediaAssetStore()
+  const { project, addAsset, removeAsset } = useProjectStore()
 
   // Local state for the "Add Media" dialog
   const [previewingId, setPreviewingId] = useState<string | null>(null)
@@ -79,7 +78,7 @@ export function MediaManager() {
       const name = await basename(path, `.${ext}`)
       const type = assertFileType(ext)
 
-      add({
+      addAsset({
         name,
         type,
         source: "local",
@@ -240,7 +239,7 @@ export function MediaManager() {
                               variant="ghost"
                               size="icon"
                               className="h-8 w-8 text-destructive hover:text-destructive"
-                              onClick={() => remove(asset.id)}
+                              onClick={() => removeAsset(asset.id)}
                             >
                               <Trash2 className="h-4 w-4" />
                             </Button>
@@ -313,7 +312,7 @@ export function MediaManager() {
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8 text-destructive hover:text-destructive"
-                            onClick={() => remove(asset.id)}
+                            onClick={() => removeAsset(asset.id)}
                           >
                             <Trash2 className="h-4 w-4" />
                           </Button>

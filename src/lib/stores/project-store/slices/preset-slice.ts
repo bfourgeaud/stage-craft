@@ -8,17 +8,11 @@ export interface PresetSlice {
   addPreset: (preset: Omit<DMXUniversePreset, "id">) => void
   removePreset: (id: string) => void
   updatePreset: (id: string, updates: Partial<DMXUniversePreset>) => void
-  listPresets: () => DMXUniversePreset[]
 }
 
-export const createPresetSlice: ProjectStateCreator<PresetSlice> = (
-  set,
-  get,
-) => ({
+export const createPresetSlice: ProjectStateCreator<PresetSlice> = (set) => ({
   addPreset(preset: Omit<DMXUniversePreset, "id">) {
-    applyProjectChange(set, (p) => {
-      p.presets.push({ ...preset, id: uuid() })
-    })
+    applyProjectChange(set, (p) => p.presets.push({ ...preset, id: uuid() }))
   },
   removePreset(id: string) {
     applyProjectChange(set, (p) => {
@@ -31,5 +25,4 @@ export const createPresetSlice: ProjectStateCreator<PresetSlice> = (
       if (i !== -1) Object.assign(p.presets[i], updates)
     })
   },
-  listPresets: () => get().project?.presets ?? [],
 })

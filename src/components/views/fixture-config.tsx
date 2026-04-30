@@ -22,7 +22,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { CHANNEL_TYPES } from "@/lib/constants"
 import { useDMXStore } from "@/lib/stores/dmx-store"
-import { useFixtureStore, useProjectStore } from "@/lib/stores/project-store"
+import { useProjectStore } from "@/lib/stores/project-store"
 import {
   FIXTURE_TEMPLATES,
   type DMXFixture,
@@ -45,12 +45,11 @@ import { useState } from "react"
 import { Badge } from "../ui/badge"
 import { DmxUniverseOverview } from "./dmx-universe"
 import { FixtureControls } from "./fixture-controls"
-import { LightPresets } from "./lightening-presets"
+import { AddPresetButton, LightPresets } from "./lightening-presets"
 import { StageOverview } from "./stage-overview"
 
 export function FixtureConfig() {
-  const { project } = useProjectStore()
-  const { add, remove, update } = useFixtureStore()
+  const { project, addFixture, removeFixture } = useProjectStore()
   const { universe, setChannels } = useDMXStore()
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false)
   const [selectedFixture, setSelectedFixture] = useState<DMXFixture | null>(
@@ -69,7 +68,7 @@ export function FixtureConfig() {
     if (!newFixtureName.trim()) return
 
     if (newFixtureType === "custom") {
-      add({
+      addFixture({
         name: newFixtureName.trim(),
         type: "custom",
         startChannel: newFixtureStartChannel,
@@ -79,7 +78,7 @@ export function FixtureConfig() {
       })
     } else {
       const template = FIXTURE_TEMPLATES[newFixtureType]
-      add({
+      addFixture({
         name: newFixtureName.trim(),
         type: newFixtureType,
         startChannel: newFixtureStartChannel,
@@ -400,15 +399,10 @@ export function FixtureConfig() {
           <ScrollArea className="flex-1 grow">
             <LightPresets />
           </ScrollArea>
-          <Button
-            size={"lg"}
-            variant="secondary"
-            onClick={() => setNewFixtureStartChannel(getNextAvailableChannel())}
-            className="m-4"
-          >
+          <AddPresetButton size={"lg"} variant="secondary" className="m-4">
             <Save className="h-4 w-4" />
             Save current lights
-          </Button>
+          </AddPresetButton>
         </TabsContent>
       </Tabs>
 
@@ -496,7 +490,7 @@ export function FixtureConfig() {
                             size="icon"
                             className="h-7 w-7 text-destructive hover:text-destructive"
                             onClick={() => {
-                              remove(selectedFixture.id)
+                              removeFixture(selectedFixture.id)
                               setSelectedFixture(null)
                             }}
                           >

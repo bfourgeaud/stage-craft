@@ -27,8 +27,7 @@ interface ProjectManagerProps {
 }
 
 export function ProjectManager({ onProjectLoaded }: ProjectManagerProps) {
-  const { project, isDirty, open, save, setProject, autoLoadLast } =
-    useProjectStore()
+  const { project, isDirty, open, save, create, setProject } = useProjectStore()
 
   const [newProjectName, setNewProjectName] = useState("")
   const [newProjectDescription, setNewProjectDescription] = useState("")
@@ -39,20 +38,7 @@ export function ProjectManager({ onProjectLoaded }: ProjectManagerProps) {
   const handleCreateProject = () => {
     if (!newProjectName.trim()) return
 
-    // Initialisation d'un projet vide structuré
-    const newProject = {
-      id: crypto.randomUUID(),
-      name: newProjectName.trim(),
-      description: newProjectDescription.trim(),
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      fixtures: [],
-      scenes: [],
-      presets: [],
-      mediaAssets: [],
-    }
-
-    setProject(newProject) // Pas de path au début (demandera "Save As")
+    create(newProjectName.trim(), newProjectDescription.trim())
     setNewProjectName("")
     setNewProjectDescription("")
     setIsCreateDialogOpen(false)

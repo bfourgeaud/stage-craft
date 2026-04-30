@@ -1,5 +1,5 @@
 import { useDMXStore } from "@/lib/stores/dmx-store"
-import { useFixtureStore, useProjectStore } from "@/lib/stores/project-store"
+import { useProjectStore } from "@/lib/stores/project-store"
 import type { DMXFixture } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { Lightbulb, Move } from "lucide-react"
@@ -18,17 +18,21 @@ export function StageOverview({
   onFixtureSelect,
   selectedFixtureId,
 }: StageOverviewProps) {
-  const { project } = useProjectStore()
-  const { update } = useFixtureStore()
+  const { project, updateFixture } = useProjectStore()
   const { universe } = useDMXStore()
   const stageRef = useRef<HTMLDivElement>(null)
+
   const [draggingFixture, setDraggingFixture] = useState<string | null>(null)
+  const [localPos, setLocalPos] = useState<{ x: number; y: number } | null>(
+    null,
+  )
 
   const handleMouseDown = (e: React.MouseEvent, fixture: DMXFixture) => {
     if (readOnly) return
     e.preventDefault()
     e.stopPropagation()
     setDraggingFixture(fixture.id)
+    setLocalPos(fixture.stagePosition || { x: 50, y: 50 })
   }
 
   const handleMouseMove = useCallback(
@@ -43,16 +47,22 @@ export function StageOverview({
       const clampedX = Math.max(0, Math.min(100, x))
       const clampedY = Math.max(0, Math.min(100, y))
 
-      update(draggingFixture, {
-        stagePosition: { x: clampedX, y: clampedY },
-      })
+      // Mise à jour de l'état local uniquement (fluide, pas de store)
+      setLocalPos({ x: clampedX, y: clampedY })
     },
-    [draggingFixture, update],
+    [draggingFixture, updateFixture],
   )
 
   const handleMouseUp = useCallback(() => {
+    if (draggingFixture && localPos) {
+      // Sauvegarde finale dans le store au moment où on lâche
+      updateFixture(draggingFixture, {
+        stagePosition: localPos,
+      })
+    }
     setDraggingFixture(null)
-  }, [])
+    setLocalPos(null)
+  }, [draggingFixture, localPos, updateFixture])
 
   useEffect(() => {
     if (draggingFixture) {
@@ -165,13 +175,16 @@ export function StageOverview({
 
       {/* Fixtures */}
       {project?.fixtures.map((fixture) => {
-        const pos = fixture.stagePosition || { x: 50, y: 50 }
         const color = getFixtureColor(fixture)
         const intensity = getFixtureIntensity(fixture)
         const isActive = intensity > 0
         const isSelected = selectedFixtureId === fixture.id
 
         const isDraggingThis = draggingFixture === fixture.id
+        const pos =
+          isDraggingThis && localPos
+            ? localPos
+            : fixture.stagePosition || { x: 50, y: 50 }
 
         const strobeDuration = getFixtureStrobe(fixture)
 

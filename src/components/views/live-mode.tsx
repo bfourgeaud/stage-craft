@@ -36,7 +36,7 @@ import { useEffect, useRef, useState } from "react"
 import { StageOverview } from "./stage-overview"
 
 export function LiveMode() {
-  const { project } = useProjectStore()
+  const project = useProjectStore((s) => s.project)
   const { universe, blackout, setChannel } = useDMXStore()
   const {
     isPlaying,

@@ -8,8 +8,5 @@ This template should help get you started developing with Tauri, React and Types
 
 ## TODO
 
-Drag -> Only save onDragEnd, sinon mon ctrl+z est insupportable
-ctrl+z ne pas aller jusqu'à quitter le projet !!
-
 Live View
 -> Multiple Tabs : Lightening / Audio / Video to adjust settings (outputs etc ...)
