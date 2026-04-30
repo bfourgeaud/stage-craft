@@ -47,7 +47,7 @@ export type FixtureType =
 export interface DMXUniversePreset {
   id: string
   label: string
-  universe: Uint8Array
+  universe: Record<number, number>
 }
 
 // Project Types

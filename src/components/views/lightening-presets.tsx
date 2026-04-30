@@ -1,3 +1,4 @@
+import { compressUniverse, decompressUniverse } from "@/lib/dmx-utils"
 import { useDMXStore } from "@/lib/stores/dmx-store"
 import {
   useProjectStore,
@@ -54,13 +55,15 @@ export function LightPresets({ className, ...props }: ComponentProps<"div">) {
       { title: "Replace preset", kind: "warning" },
     )
 
-    confirmation && updatePreset(id, { universe })
+    confirmation && updatePreset(id, { universe: compressUniverse(universe) })
   }
 
   const handleSelect = (preset: DMXUniversePreset) => (e: React.MouseEvent) => {
     e.stopPropagation()
     setSelected(preset.id)
-    setUniverse(preset.universe)
+
+    const fullUniverse = decompressUniverse(preset.universe)
+    setUniverse(fullUniverse)
   }
 
   return (
@@ -112,7 +115,7 @@ export function AddPresetButton({
   const handleSavePreset = () => {
     addPreset({
       label: name ?? "New preset",
-      universe: universe,
+      universe: compressUniverse(universe),
     })
     setIsOpen(false)
   }
