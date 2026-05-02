@@ -8,7 +8,6 @@ export interface DMXChannel {
 export interface DMXFixture {
   id: string
   name: string
-  type: FixtureType
   startChannel: number
   channelCount: number
   channels: FixtureChannel[]
@@ -17,6 +16,14 @@ export interface DMXFixture {
     x: number
     y: number
   }
+}
+
+export type FixtureDefinition = Omit<
+  DMXFixture,
+  "id" | "startChannel" | "stagePosition"
+> & {
+  isBuiltIn?: boolean
+  manufacturer?: string
 }
 
 export interface FixtureChannel {
@@ -33,16 +40,9 @@ export interface FixtureChannel {
     | "strobe"
     | "mode"
     | "custom"
+    | "empty"
   defaultValue: number
 }
-
-export type FixtureType =
-  | "dimmer"
-  | "rgb"
-  | "rgbw"
-  | "moving-head"
-  | "par"
-  | "custom"
 
 export interface DMXUniversePreset {
   id: string
@@ -178,79 +178,4 @@ export interface PlaybackState {
   currentNodeId: string | null
   startTime: number | null
   dmxOutput: number[]
-}
-
-// Fixture Templates
-export const FIXTURE_TEMPLATES: Record<
-  FixtureType,
-  Omit<DMXFixture, "id" | "name" | "startChannel">
-> = {
-  dimmer: {
-    type: "dimmer",
-    channelCount: 1,
-    channels: [
-      { offset: 0, label: "Intensity", type: "intensity", defaultValue: 0 },
-    ],
-  },
-  rgb: {
-    type: "rgb",
-    channelCount: 3,
-    channels: [
-      { offset: 0, label: "Red", type: "red", defaultValue: 0 },
-      { offset: 1, label: "Green", type: "green", defaultValue: 0 },
-      { offset: 2, label: "Blue", type: "blue", defaultValue: 0 },
-    ],
-  },
-  rgbw: {
-    type: "rgbw",
-    channelCount: 4,
-    channels: [
-      { offset: 0, label: "Red", type: "red", defaultValue: 0 },
-      { offset: 1, label: "Green", type: "green", defaultValue: 0 },
-      { offset: 2, label: "Blue", type: "blue", defaultValue: 0 },
-      { offset: 3, label: "White", type: "white", defaultValue: 0 },
-    ],
-  },
-  par: {
-    type: "par",
-    channelCount: 7,
-    channels: [
-      { offset: 0, label: "Intensity", type: "intensity", defaultValue: 0 },
-      { offset: 1, label: "Red", type: "red", defaultValue: 0 },
-      { offset: 2, label: "Green", type: "green", defaultValue: 0 },
-      { offset: 3, label: "Blue", type: "blue", defaultValue: 0 },
-      { offset: 4, label: "White", type: "white", defaultValue: 0 },
-      { offset: 5, label: "Strobe", type: "strobe", defaultValue: 0 },
-      { offset: 6, label: "Mode", type: "mode", defaultValue: 0 },
-    ],
-  },
-  "moving-head": {
-    type: "moving-head",
-    channelCount: 16,
-    channels: [
-      { offset: 0, label: "Pan", type: "pan", defaultValue: 128 },
-      { offset: 1, label: "Pan Fine", type: "custom", defaultValue: 0 },
-      { offset: 2, label: "Tilt", type: "tilt", defaultValue: 128 },
-      { offset: 3, label: "Tilt Fine", type: "custom", defaultValue: 0 },
-      { offset: 4, label: "Intensity", type: "intensity", defaultValue: 0 },
-      { offset: 5, label: "Red", type: "red", defaultValue: 0 },
-      { offset: 6, label: "Green", type: "green", defaultValue: 0 },
-      { offset: 7, label: "Blue", type: "blue", defaultValue: 0 },
-      { offset: 8, label: "White", type: "white", defaultValue: 0 },
-      { offset: 9, label: "Strobe", type: "strobe", defaultValue: 0 },
-      { offset: 10, label: "Gobo", type: "custom", defaultValue: 0 },
-      { offset: 11, label: "Gobo Rotation", type: "custom", defaultValue: 0 },
-      { offset: 12, label: "Prism", type: "custom", defaultValue: 0 },
-      { offset: 13, label: "Focus", type: "custom", defaultValue: 128 },
-      { offset: 14, label: "Speed", type: "custom", defaultValue: 0 },
-      { offset: 15, label: "Mode", type: "mode", defaultValue: 0 },
-    ],
-  },
-  custom: {
-    type: "custom",
-    channelCount: 1,
-    channels: [
-      { offset: 0, label: "Channel 1", type: "custom", defaultValue: 0 },
-    ],
-  },
 }

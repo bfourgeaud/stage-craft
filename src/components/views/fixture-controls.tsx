@@ -1,8 +1,15 @@
 import { useDMXStore } from "@/lib/stores/dmx-store"
+import { useProjectStore } from "@/lib/stores/project-store"
 import { DMXFixture, FixtureChannel } from "@/lib/types"
 import { cn } from "@/lib/utils"
-import { Input } from "../ui/input"
-import { ScrollArea } from "../ui/scroll-area"
+import { Lightbulb, MinusIcon, PlusIcon, Trash2 } from "lucide-react"
+import { Button } from "../ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "../ui/card"
+import {
+  InputGroup,
+  InputGroupButton,
+  InputGroupInput,
+} from "../ui/input-group"
 import { Slider } from "../ui/slider"
 
 const getChannelColor = (type: FixtureChannel["type"]) => {
@@ -31,11 +38,25 @@ const getChannelColor = (type: FixtureChannel["type"]) => {
 export function FixtureControls({
   fixture,
   orientation = "horizontal",
+  onDelete,
+  className,
 }: {
-  fixture: DMXFixture
+  fixture: DMXFixture | null
   orientation?: "horizontal" | "vertical"
+  onDelete?: () => void
+  className?: string
 }) {
-  const { universe, setChannel } = useDMXStore()
+  const { universe, setChannel, setChannels } = useDMXStore()
+  const { removeFixture } = useProjectStore()
+
+  if (!fixture)
+    return (
+      <Card className={cn("w-80 shrink-0", className)}>
+        <CardContent className="text-center text-muted-foreground">
+          No fixture selected
+        </CardContent>
+      </Card>
+    )
 
   const getChannelValue = (
     fixture: DMXFixture,
@@ -54,25 +75,89 @@ export function FixtureControls({
     setChannel(absoluteChannel, value)
   }
 
+  const handleSetAllChannels = (fixture: DMXFixture, value: number) => {
+    const channels = fixture.channels.map((ch) => ({
+      channel: fixture.startChannel + ch.offset,
+      value,
+    }))
+    setChannels(channels)
+  }
+
   return (
-    <ScrollArea className="flex-1 pr-3">
-      <div
-        className={cn("gap-3", { "flex flex-row": orientation === "vertical" })}
-      >
-        {fixture.channels.map((channel) => (
-          <ChannelSlider
-            key={channel.offset}
-            channel={channel}
-            value={getChannelValue(fixture, channel.offset)}
-            onChange={(value) =>
-              handleChannelChange(fixture, channel.offset, value)
-            }
-            absoluteChannel={fixture.startChannel + channel.offset}
-            orientation={orientation}
-          />
-        ))}
-      </div>
-    </ScrollArea>
+    <Card className={cn("w-80 shrink-0 h-full", className)}>
+      <CardHeader className="pb-3 shrink-0">
+        <div className="flex items-center justify-between">
+          <CardTitle className="text-base flex items-center gap-2">
+            <Lightbulb className="h-4 w-4" />
+            {fixture.name}
+          </CardTitle>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 text-destructive hover:text-destructive"
+              onClick={() => {
+                removeFixture(fixture.id)
+                onDelete?.()
+              }}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted-foreground">
+            Ch {fixture.startChannel}-
+            {fixture.startChannel + fixture.channelCount - 1}
+          </span>
+        </div>
+      </CardHeader>
+      <CardContent className="flex-1 flex flex-col overflow-hidden">
+        {/* Quick actions */}
+        <div className="flex gap-2 mb-4 shrink-0">
+          <Button
+            variant="outline"
+            size="sm"
+            className="flex-1"
+            onClick={() => handleSetAllChannels(fixture, 255)}
+          >
+            Full
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="flex-1"
+            onClick={() => handleSetAllChannels(fixture, 0)}
+          >
+            Off
+          </Button>
+        </div>
+
+        {/* Channel sliders */}
+        <div
+          className={cn(
+            "flex-1 h-full pr-3 overflow-auto custom-scrollbar flex gap-3",
+            {
+              "flex-row": orientation === "vertical",
+              "flex-col": orientation === "horizontal",
+            },
+          )}
+        >
+          {fixture.channels.map((channel) => (
+            <ChannelSlider
+              key={channel.offset}
+              channel={channel}
+              value={getChannelValue(fixture, channel.offset)}
+              onChange={(value) =>
+                handleChannelChange(fixture, channel.offset, value)
+              }
+              absoluteChannel={fixture.startChannel + channel.offset}
+              orientation={orientation}
+            />
+          ))}
+        </div>
+      </CardContent>
+    </Card>
   )
 }
 
@@ -89,6 +174,9 @@ export function ChannelSlider({
   absoluteChannel: number
   orientation?: "horizontal" | "vertical"
 }) {
+  const clamp = (val: number) => Math.min(255, Math.max(0, val))
+
+  if (channel.type === "empty") return null
   return (
     <div className="space-y-1.5">
       <div
@@ -125,14 +213,25 @@ export function ChannelSlider({
           className="flex-1"
           orientation={orientation}
         />
-        <Input
-          type="number"
-          min={0}
-          max={255}
-          value={value}
-          onChange={(e) => onChange(parseInt(e.target.value) || 0)}
-          className="w-14 h-7 text-xs text-center"
-        />
+        <InputGroup className="w-26 text-xs text-center shrink-0">
+          <InputGroupButton onClick={() => onChange(clamp(value - 1))}>
+            <MinusIcon />
+          </InputGroupButton>
+          <InputGroupInput
+            type="number"
+            min={0}
+            max={255}
+            value={value}
+            onChange={(e) => {
+              const val = parseInt(e.target.value)
+              onChange(isNaN(val) ? 0 : clamp(val))
+            }}
+            className="[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none text-center"
+          />
+          <InputGroupButton onClick={() => onChange(clamp(value + 1))}>
+            <PlusIcon />
+          </InputGroupButton>
+        </InputGroup>
       </div>
     </div>
   )

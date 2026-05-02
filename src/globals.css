@@ -124,6 +124,35 @@
   }
 }
 
+@utility custom-scrollbar {
+  /* Largeur et hauteur de la scrollbar */
+  &::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  /* État par défaut : on simule l'opacité 0.3 avec le canal alpha de oklch */
+  &::-webkit-scrollbar-thumb {
+    background: oklch(from var(--border) l c h / 0.3);
+    border-radius: 10px;
+  }
+
+  @variant hover {
+    &::-webkit-scrollbar-thumb {
+      background: oklch(from var(--border) l c h / 0.6);
+    }
+
+    /* Effet au survol de la SCROLLBAR elle-même */
+    &::-webkit-scrollbar-thumb:hover {
+      background: var(--border);
+    }
+  }
+}
+
 @keyframes strobe-flash {
   0%,
   49% {

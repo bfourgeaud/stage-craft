@@ -37,7 +37,7 @@ import { StageOverview } from "./stage-overview"
 
 export function LiveMode() {
   const project = useProjectStore((s) => s.project)
-  const { universe, blackout, setChannel } = useDMXStore()
+  const { universe, blackout, isBlackout, setChannel } = useDMXStore()
   const {
     isPlaying,
     isPaused,
@@ -217,7 +217,7 @@ export function LiveMode() {
           <div className="flex items-center gap-4">
             {/* Blackout Button */}
             <Button
-              variant="destructive"
+              variant={isBlackout ? "destructive" : "outline"}
               size="lg"
               onClick={blackout}
               className="font-bold"

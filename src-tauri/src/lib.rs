@@ -34,6 +34,13 @@ fn open_dmx_port(state: State<'_, DmxManager>, path: String) -> Result<(), Strin
 }
 
 #[tauri::command]
+fn get_dmx_state(state: State<'_, DmxManager>) -> (bool, Vec<u8>) {
+    let port_lock = state.port.lock().unwrap();
+    let universe_lock = state.universe.lock().unwrap();
+    (port_lock.is_some(), universe_lock.clone())
+}
+
+#[tauri::command]
 fn close_dmx_port(state: State<'_, DmxManager>) -> Result<(), String> {
     let mut lock = state.port.lock().unwrap();
     *lock = None; 
@@ -112,7 +119,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![list_serial_ports, open_dmx_port, update_dmx_universe, close_dmx_port])
+        .invoke_handler(tauri::generate_handler![list_serial_ports, open_dmx_port, update_dmx_universe, close_dmx_port, get_dmx_state])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
