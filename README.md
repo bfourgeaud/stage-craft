@@ -12,16 +12,19 @@ Live View
 -> Multiple Tabs : Lightening / Audio / Video to adjust settings (outputs etc ...)
 
 Set masterVolume
--> Adjust all volumes proportionally
+-> Adjust all volumes proportionally (Or play with system master volume directly)
 
 Set master Intensity
 -> Adjust
 
+Rename and dragDrop scene order
+
 Media Playback
--> Show which media is currently plying, and permit manual stop/pause/play
+-> Show which media is currently playing, and permit manual stop/pause/play
 
 PlayBackMode
 -> AutoFollow scenes
+-> DMX TransitionTo
 
 Fixture View
 -> Show multiple Lamps for sets of following Red/Green/Blue items

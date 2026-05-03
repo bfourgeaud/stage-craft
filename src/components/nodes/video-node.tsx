@@ -59,7 +59,7 @@ export function VideoNode({
             setLocalData({ ...localData, assetId: v || undefined })
           }
         >
-          <SelectTrigger>
+          <SelectTrigger className="w-full">
             <SelectValue placeholder="Select video..." />
           </SelectTrigger>
           <SelectContent>
@@ -87,7 +87,7 @@ export function VideoNode({
             })
           }
         >
-          <SelectTrigger>
+          <SelectTrigger className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

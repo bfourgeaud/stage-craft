@@ -67,7 +67,7 @@ export function FixtureAdd() {
     handleSubmit,
     watch,
     reset,
-    formState: { errors, isValid },
+    formState: { isValid },
   } = useForm<DMXFixtureFormInput>({
     defaultValues: {
       name: "",

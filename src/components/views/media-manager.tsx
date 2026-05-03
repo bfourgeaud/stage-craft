@@ -17,6 +17,7 @@ import { basename, extname } from "@tauri-apps/api/path"
 import { open as openDialog } from "@tauri-apps/plugin-dialog"
 import {
   FolderOpen,
+  Image,
   Image as ImageIcon,
   Music,
   Pause,
@@ -130,6 +131,8 @@ export function MediaManager() {
     project?.mediaAssets.filter((a) => a.type === "audio") || []
   const videoAssets =
     project?.mediaAssets.filter((a) => a.type === "video") || []
+  const imageAssets =
+    project?.mediaAssets.filter((a) => a.type === "image") || []
 
   return (
     <div className="h-full overflow-auto p-6">
@@ -318,6 +321,34 @@ export function MediaManager() {
                           </Button>
                         </div>
                       </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Image Assets */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Image className="h-5 w-5 text-node-video" />
+                  Image ({imageAssets.length})
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {imageAssets.length === 0 ? (
+                  <p className="text-sm text-muted-foreground text-center py-4">
+                    No image assets added
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {imageAssets.map((asset) => (
+                      <img
+                        key={asset.id}
+                        src={convertFileSrc(asset.url)}
+                        alt={asset.name}
+                        className="size-full object-cover aspect-square rounded-md"
+                      />
                     ))}
                   </div>
                 )}

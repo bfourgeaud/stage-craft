@@ -90,7 +90,11 @@ export const Projection = () => {
             variants={variants}
             className="absolute inset-0 size-full"
           >
-            <MediaItem media={currentMedia.asset} ref={videoRef} />
+            <MediaItem
+              currentMedia={currentMedia}
+              ref={videoRef}
+              onEnded={() => setCurrentMedia(null)}
+            />
           </motion.div>
         )}
       </AnimatePresence>
@@ -99,12 +103,21 @@ export const Projection = () => {
 }
 
 function MediaItem({
-  media,
+  currentMedia: { asset: media, loop = false, volume = 0 },
+  onEnded,
   ref,
 }: {
-  media: ShowMediaEvent["asset"]
-  ref: Ref<any>
+  currentMedia: ShowMediaEvent
+  onEnded?: () => void
+  ref: Ref<HTMLVideoElement | null>
 }) {
+  useEffect(() => {
+    if (ref && typeof ref === "object" && "current" in ref && ref.current) {
+      // Le volume doit être compris entre 0.0 et 1.0
+      ref.current.volume = volume
+    }
+  }, [volume])
+
   switch (media.type) {
     case "image":
       return (
@@ -120,8 +133,9 @@ function MediaItem({
           ref={ref}
           src={convertUrl(media.url)}
           autoPlay
-          muted
-          loop
+          muted={volume === 0}
+          loop={loop}
+          onEnded={() => !loop && onEnded?.()}
           className="w-full h-full object-contain"
         />
       )

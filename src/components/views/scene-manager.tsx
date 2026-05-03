@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useProjectStore } from "@/lib/stores/project-store"
-import { useState } from "react"
+import { useMemo, useState } from "react"
 
 import { cn } from "@/lib/utils"
 import { Layers, Plus, Trash2 } from "lucide-react"
@@ -10,7 +10,7 @@ import { Layers, Plus, Trash2 } from "lucide-react"
 import { FlowEditor } from "./scene-editor"
 
 export function SceneEditor() {
-  const { project, addScene, removeScene, updateScene } = useProjectStore()
+  const { project, addScene, removeScene } = useProjectStore()
 
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(
     project?.scenes[0]?.id || null,
@@ -18,8 +18,10 @@ export function SceneEditor() {
 
   const [newSceneName, setNewSceneName] = useState("")
 
-  const selectedScene =
-    project?.scenes.find((s) => s.id === selectedSceneId) || null
+  const selectedScene = useMemo(
+    () => project?.scenes.find((s) => s.id === selectedSceneId) || null,
+    [project, selectedSceneId],
+  )
 
   const handleCreateScene = () => {
     if (!newSceneName.trim()) return
@@ -102,8 +104,7 @@ export function SceneEditor() {
       </div>
 
       <div className="flex-1">
-        {/* <CueEditor scene={selectedScene} /> */}
-        <FlowEditor scene={selectedScene} />
+        <FlowEditor key={selectedScene?.id} scene={selectedScene} />
       </div>
     </div>
   )

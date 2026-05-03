@@ -59,7 +59,7 @@ export function AudioNode({
             setLocalData({ ...localData, assetId: v || undefined })
           }
         >
-          <SelectTrigger>
+          <SelectTrigger className="w-full">
             <SelectValue placeholder="Select audio..." />
           </SelectTrigger>
           <SelectContent>
@@ -87,7 +87,7 @@ export function AudioNode({
             })
           }
         >
-          <SelectTrigger>
+          <SelectTrigger className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

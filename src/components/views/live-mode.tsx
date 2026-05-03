@@ -476,6 +476,7 @@ interface MediaPreviewItemProps {
 
 function MediaPreviewItem({ asset }: MediaPreviewItemProps) {
   const [isPlaying, setIsPlaying] = useState(false)
+  //TODO : Get playing state from Rust backend
 
   return (
     <div

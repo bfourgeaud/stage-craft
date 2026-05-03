@@ -41,7 +41,6 @@ import { AudioNode } from "../nodes/audio-node"
 import { DelayNode } from "../nodes/delay-node"
 import { LightPresetNode } from "../nodes/light-preset-node"
 import { StartNode } from "../nodes/start-node"
-import { TransitionNode } from "../nodes/transition-node"
 import { TriggerNode } from "../nodes/trigger-node"
 import { VideoNode } from "../nodes/video-node"
 import { Button } from "../ui/button"
@@ -429,7 +428,6 @@ function EmptyCue() {
 
 const nodeTypes = {
   "light-preset": LightPresetNode,
-  transition: TransitionNode,
   audio: AudioNode,
   video: VideoNode,
   delay: DelayNode,

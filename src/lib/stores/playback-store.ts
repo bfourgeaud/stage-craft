@@ -4,6 +4,7 @@ import type {
   LightPresetData,
   Scene,
   SceneNode,
+  StartData,
   TriggerData,
   VideoData,
 } from "@/lib/types"
@@ -194,6 +195,11 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
 
     switch (node.type) {
       case "start":
+        const data = node.data as StartData
+        if (data.stopMedia) {
+          await emit(Events.STOP_MEDIA)
+          await invoke("stop_all_audio")
+        }
         // Just proceed to next
         break
 
@@ -212,43 +218,51 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
       case "audio": {
         const data = node.data as AudioData
         const asset = project.mediaAssets.find((a) => a.id === data.assetId)
-        if (asset) {
-          if (data.action === "play") {
-            // On appelle Rust directement
+
+        switch (data.action) {
+          case "play":
+            if (!asset) break
             await invoke("play_audio", {
               assetId: asset.id,
-              path: asset.url, // Le chemin absolu du fichier
+              path: asset.url,
               volume: data.volume,
               loopAsset: data.loop,
             })
-          } else if (data.action === "stop") {
-            await invoke("stop_audio", { assetId: asset.id })
-          }
+            break
+          case "pause":
+            asset
+              ? await invoke("pause_audio", { assetId: asset.id })
+              : await invoke("pause_all_audio")
+            break
+          case "stop":
+            asset
+              ? await invoke("stop_audio", { assetId: asset.id })
+              : await invoke("stop_all_audio")
+            break
         }
         break
       }
 
       case "video": {
         const data = node.data as VideoData
-        const asset = project.mediaAssets.find((a) => a.id === data.assetId)
 
-        if (asset) {
-          switch (data.action) {
-            case "play":
-              await emit(Events.SHOW_MEDIA, {
-                asset,
-                fadeIn: data.transition?.duration,
-                loop: data.loop,
-                volume: data.volume,
-              })
-              break
-            case "pause":
-              await emit(Events.PAUSE_MEDIA)
-              break
-            case "stop":
-              await emit(Events.STOP_MEDIA)
-              break
-          }
+        switch (data.action) {
+          case "play":
+            const asset = project.mediaAssets.find((a) => a.id === data.assetId)
+            if (!asset) break
+            await emit(Events.SHOW_MEDIA, {
+              asset,
+              fadeIn: data.transition?.duration,
+              loop: data.loop,
+              volume: data.volume,
+            })
+            break
+          case "pause":
+            await emit(Events.PAUSE_MEDIA)
+            break
+          case "stop":
+            await emit(Events.STOP_MEDIA)
+            break
         }
         break
       }
