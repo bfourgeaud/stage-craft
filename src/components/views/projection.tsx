@@ -2,7 +2,7 @@ import { Events } from "@/lib/constants"
 import { MediaAsset } from "@/lib/types"
 import { convertFileSrc } from "@tauri-apps/api/core"
 import { emit, listen } from "@tauri-apps/api/event"
-import { AnimatePresence, motion } from "framer-motion"
+import { AnimatePresence, motion, Variants } from "framer-motion"
 import { Ref, useEffect, useRef, useState } from "react"
 
 type ProjectionItem = MediaAsset | { type: "color"; value: string }
@@ -62,6 +62,17 @@ export const Projection = () => {
     }
   }, [])
 
+  const variants: Variants = {
+    enter: (fadeIn: number) => ({
+      opacity: 1,
+      transition: { duration: fadeIn, ease: "linear" },
+    }),
+    exit: {
+      opacity: 0,
+      transition: { duration: 0 }, // Stop net
+    },
+  }
+
   return (
     <div className="h-svh w-full relative bg-black overflow-hidden">
       <AnimatePresence>
@@ -72,14 +83,12 @@ export const Projection = () => {
                 ? currentMedia.asset.value
                 : currentMedia.asset.id
             }
+            custom={currentMedia.fadeIn}
             initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{
-              duration: currentMedia.fadeIn,
-              ease: "linear",
-            }}
-            className="absolute inset-0 w-full h-full"
+            animate="enter"
+            exit="exit"
+            variants={variants}
+            className="absolute inset-0 size-full"
           >
             <MediaItem media={currentMedia.asset} ref={videoRef} />
           </motion.div>

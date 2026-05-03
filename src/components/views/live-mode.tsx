@@ -3,23 +3,19 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
 import { Progress } from "@/components/ui/progress"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import { Slider } from "@/components/ui/slider"
 import { useDMXStore } from "@/lib/stores/dmx-store"
 import { usePlaybackStore } from "@/lib/stores/playback-store"
 import { useProjectStore } from "@/lib/stores/project-store"
 import type { MediaAsset, SceneNode } from "@/lib/types"
 import { cn } from "@/lib/utils"
+import { invoke } from "@tauri-apps/api/core"
 import {
   ChevronRight,
+  Circle,
   Clock,
   Hand,
+  Layers,
   Lightbulb,
   Music,
   Pause,
@@ -31,62 +27,34 @@ import {
   Volume2,
   Zap,
 } from "lucide-react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useMemo, useState } from "react"
+import { ButtonGroup } from "../ui/button-group"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs"
 import { StageOverview } from "./stage-overview"
 
 export function LiveMode() {
   const project = useProjectStore((s) => s.project)
   const { universe, blackout, isBlackout, setChannel } = useDMXStore()
   const {
+    isLive,
     isPlaying,
     isPaused,
     currentSceneId,
     currentNodeId,
     executionStack,
     waitingFor,
+    goLive,
+    quit,
     play,
     pause,
     resume,
     stop,
     triggerNext,
-    registerAudioElement,
-    registerVideoElement,
-    unregisterAudioElement,
-    unregisterVideoElement,
   } = usePlaybackStore()
 
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null)
   const [masterIntensity, setMasterIntensity] = useState(100)
-
-  const audioRefs = useRef<Map<string, HTMLAudioElement>>(new Map())
-  const videoRefs = useRef<Map<string, HTMLVideoElement>>(new Map())
-
-  // Register media elements with playback store
-  useEffect(() => {
-    project?.mediaAssets.forEach((asset) => {
-      if (asset.type === "audio" && audioRefs.current.has(asset.id)) {
-        registerAudioElement(asset.id, audioRefs.current.get(asset.id)!)
-      } else if (asset.type === "video" && videoRefs.current.has(asset.id)) {
-        registerVideoElement(asset.id, videoRefs.current.get(asset.id)!)
-      }
-    })
-
-    return () => {
-      project?.mediaAssets.forEach((asset) => {
-        if (asset.type === "audio") {
-          unregisterAudioElement(asset.id)
-        } else {
-          unregisterVideoElement(asset.id)
-        }
-      })
-    }
-  }, [
-    project?.mediaAssets,
-    registerAudioElement,
-    registerVideoElement,
-    unregisterAudioElement,
-    unregisterVideoElement,
-  ])
+  const [masterVolume, setMasterVolume] = useState(100)
 
   const handlePlayScene = () => {
     if (selectedSceneId) {
@@ -116,6 +84,11 @@ export function LiveMode() {
     }
   }
 
+  const handleMasterVolumeChange = (value: number) => {
+    invoke("set_volume_all_audio", { volume: value / 100 })
+    setMasterVolume(value)
+  }
+
   const currentScene = project?.scenes.find((s) => s.id === currentSceneId)
   const currentNode = currentScene?.nodes.find((n) => n.id === currentNodeId)
 
@@ -137,7 +110,7 @@ export function LiveMode() {
       case "light-preset":
         return <Lightbulb className="h-4 w-4 text-node-light" />
       case "trigger":
-        return <Hand className="h-4 w-4 text-node-transition" />
+        return <Hand className="h-4 w-4 text-node-trigger" />
       case "audio":
         return <Music className="h-4 w-4 text-node-audio" />
       case "video":
@@ -155,70 +128,59 @@ export function LiveMode() {
       <div className="border-b border-border bg-card p-4">
         <div className="flex items-center justify-between max-w-6xl mx-auto">
           <div className="flex items-center gap-4">
-            <Select
-              value={selectedSceneId || ""}
-              onValueChange={setSelectedSceneId}
-            >
-              <SelectTrigger className="w-64">
-                <SelectValue placeholder="Select scene..." />
-              </SelectTrigger>
-              <SelectContent>
-                {project?.scenes.map((scene) => (
-                  <SelectItem key={scene.id} value={scene.id}>
-                    {scene.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
             <div className="flex items-center gap-2">
-              {!isPlaying ? (
-                <Button
-                  size="lg"
-                  onClick={handlePlayScene}
-                  disabled={!selectedSceneId}
-                  className="bg-accent hover:bg-accent/90"
-                >
-                  <Play className="h-5 w-5 mr-2" />
-                  Play
-                </Button>
-              ) : (
-                <>
+              <ButtonGroup>
+                <ButtonGroup>
                   <Button
                     size="lg"
-                    variant="secondary"
-                    onClick={isPaused ? resume : pause}
+                    variant={"outline"}
+                    onClick={isLive ? quit : goLive}
                   >
-                    {isPaused ? (
+                    <Circle className={isLive ? "fill-destructive" : ""} />
+                    Go Live
+                  </Button>
+                </ButtonGroup>
+
+                <ButtonGroup>
+                  <Button
+                    size="lg"
+                    variant="outline"
+                    onClick={isPaused ? resume : pause}
+                    disabled={!isLive}
+                  >
+                    {isPaused || !isPlaying ? (
                       <>
-                        <Play className="h-5 w-5 mr-2" />
-                        Resume
+                        <Play />
+                        Play
                       </>
                     ) : (
                       <>
-                        <Pause className="h-5 w-5 mr-2" />
+                        <Pause />
                         Pause
                       </>
                     )}
                   </Button>
-                  <Button size="lg" variant="destructive" onClick={stop}>
-                    <Square className="h-5 w-5 mr-2" />
+                  <Button
+                    size="lg"
+                    variant={"outline"}
+                    onClick={stop}
+                    disabled={!isLive || !isPlaying}
+                  >
+                    <Square />
                     Stop
                   </Button>
-                </>
-              )}
-
-              {/* Manual trigger button */}
-              {waitingFor.type === "manual" && (
-                <Button
-                  size="lg"
-                  onClick={triggerNext}
-                  className="bg-node-condition hover:bg-node-condition/90 animate-pulse"
-                >
-                  <SkipForward className="h-5 w-5 mr-2" />
-                  Next
-                </Button>
-              )}
+                  <Button
+                    size="lg"
+                    variant={"outline"}
+                    onClick={triggerNext}
+                    className="animate-pulse"
+                    disabled={waitingFor.type !== "manual"}
+                  >
+                    <SkipForward className="h-5 w-5 mr-2" />
+                    Next
+                  </Button>
+                </ButtonGroup>
+              </ButtonGroup>
             </div>
           </div>
 
@@ -240,31 +202,72 @@ export function LiveMode() {
       {/* Playback Status Bar - only when playing */}
       {isPlaying && (
         <div className="border-b border-border bg-muted/30 px-4 py-3">
-          <div className="max-w-6xl mx-auto flex items-center gap-6">
+          <div className="max-w-6xl mx-auto flex items-center gap-6 justify-between">
             {/* Current Scene */}
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground uppercase tracking-wider">
-                Scene
-              </span>
+            <div className="flex flex-col items-start gap-2">
               <Badge
                 variant="secondary"
                 className="bg-primary/20 text-primary font-medium"
               >
                 {currentScene?.name || "—"}
               </Badge>
-            </div>
-
-            {/* Current Node */}
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground uppercase tracking-wider">
-                Current
-              </span>
               <div className="flex items-center gap-2 bg-card px-3 py-1.5 rounded-md border">
                 {getNodeIcon(currentNode)}
                 <span className="text-sm font-medium">
                   {currentNode?.data.label || "—"}
                 </span>
               </div>
+            </div>
+
+            <div className="grow flex flex-col items-center justify-center">
+              <div className="px-4 py-2">
+                {currentNode?.data.type === "trigger" && (
+                  <p className="text-2xl">{currentNode.data.helpText}</p>
+                )}
+              </div>
+              {/* Waiting Status */}
+              {waitingFor.type && (
+                <div className="flex items-center gap-3">
+                  {waitingFor.type === "manual" ? (
+                    <div className="flex items-center gap-2 bg-node-condition/20 text-node-condition px-4 py-2 rounded-md animate-pulse">
+                      <Hand className="h-4 w-4" />
+                      <span className="font-medium">
+                        Press &gt; or click Next
+                      </span>
+                    </div>
+                  ) : waitingFor.type === "time" ? (
+                    <div className="flex items-center gap-3 bg-node-delay/20 px-4 py-2 rounded-md min-w-[200px]">
+                      <Clock className="h-4 w-4 text-node-delay" />
+                      <div className="flex-1">
+                        <div className="flex justify-between text-xs mb-1">
+                          <span className="text-muted-foreground">
+                            {waitingFor.label}
+                          </span>
+                          <span className="text-node-delay font-mono">
+                            {((waitingFor.remainingMs || 0) / 1000).toFixed(1)}s
+                          </span>
+                        </div>
+                        <Progress
+                          value={
+                            100 - ((waitingFor.remainingMs || 0) / 10000) * 100
+                          }
+                          className="h-1"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 bg-muted px-4 py-2 rounded-md">
+                      {waitingFor.type === "audio-end" && (
+                        <Music className="h-4 w-4" />
+                      )}
+                      {waitingFor.type === "video-end" && (
+                        <Video className="h-4 w-4" />
+                      )}
+                      <span className="text-sm">{waitingFor.label}</span>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Next Node */}
@@ -287,214 +290,182 @@ export function LiveMode() {
                 ))}
               </div>
             </div>
-
-            {/* Waiting Status */}
-            {waitingFor.type && (
-              <div className="flex items-center gap-3 ml-auto">
-                {waitingFor.type === "manual" ? (
-                  <div className="flex items-center gap-2 bg-node-condition/20 text-node-condition px-4 py-2 rounded-md animate-pulse">
-                    <Hand className="h-4 w-4" />
-                    <span className="font-medium">
-                      Press &gt; or click Next
-                    </span>
-                    <kbd className="ml-2 px-2 py-0.5 bg-background/50 rounded text-xs">
-                      Space
-                    </kbd>
-                  </div>
-                ) : waitingFor.type === "time" ? (
-                  <div className="flex items-center gap-3 bg-node-delay/20 px-4 py-2 rounded-md min-w-[200px]">
-                    <Clock className="h-4 w-4 text-node-delay" />
-                    <div className="flex-1">
-                      <div className="flex justify-between text-xs mb-1">
-                        <span className="text-muted-foreground">
-                          {waitingFor.label}
-                        </span>
-                        <span className="text-node-delay font-mono">
-                          {((waitingFor.remainingMs || 0) / 1000).toFixed(1)}s
-                        </span>
-                      </div>
-                      <Progress
-                        value={
-                          100 - ((waitingFor.remainingMs || 0) / 10000) * 100
-                        }
-                        className="h-1"
-                      />
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-2 bg-muted px-4 py-2 rounded-md">
-                    {waitingFor.type === "audio-end" && (
-                      <Music className="h-4 w-4" />
-                    )}
-                    {waitingFor.type === "video-end" && (
-                      <Video className="h-4 w-4" />
-                    )}
-                    <span className="text-sm">{waitingFor.label}</span>
-                  </div>
-                )}
-              </div>
-            )}
           </div>
         </div>
       )}
 
-      <div className="flex-1 overflow-auto p-6">
-        <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Master Controls */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Lightbulb className="h-5 w-5" />
-                Master Controls
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              {/* Master Intensity */}
-              <div className="space-y-2">
-                <div className="flex justify-between">
-                  <Label>Master Intensity</Label>
-                  <span className="text-sm text-muted-foreground">
-                    {masterIntensity}%
-                  </span>
-                </div>
-                <Slider
-                  value={[masterIntensity]}
-                  onValueChange={([v]) => handleMasterIntensityChange(v)}
-                  max={100}
-                  step={1}
-                />
-              </div>
-
-              {/* Quick Fixture Controls */}
-              <div className="space-y-3">
-                <Label>Quick Fixture Controls</Label>
-                {project?.fixtures.map((fixture) => {
-                  const intensityChannel = fixture.channels.find(
-                    (ch) => ch.type === "intensity",
-                  )
-                  const value = intensityChannel
-                    ? universe[
-                        fixture.startChannel + intensityChannel.offset - 1
-                      ]
-                    : 0
-
-                  return (
-                    <div key={fixture.id} className="flex items-center gap-3">
-                      <span className="text-sm w-32 truncate">
-                        {fixture.name}
-                      </span>
-                      <Slider
-                        value={[value]}
-                        onValueChange={([v]) => {
-                          if (intensityChannel) {
-                            setChannel(
-                              fixture.startChannel + intensityChannel.offset,
-                              v,
-                            )
-                          }
-                        }}
-                        max={255}
-                        step={1}
-                        className="flex-1"
-                      />
-                      <span className="text-xs text-muted-foreground w-8">
-                        {value}
-                      </span>
-                    </div>
-                  )
-                })}
-                {project?.fixtures.length === 0 && (
-                  <p className="text-sm text-muted-foreground">
-                    No fixtures configured
-                  </p>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Media Playback (read-only preview) */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Volume2 className="h-5 w-5" />
-                Media Playback
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {project?.mediaAssets.length === 0 ? (
-                <p className="text-sm text-muted-foreground text-center py-4">
-                  No media assets. Add them in the Media page.
-                </p>
-              ) : (
+      <div className="flex-1 overflow-auto custom-scrollbar p-6">
+        <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="grid gap-6 lg:order-last">
+            {/* Master Controls */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Lightbulb className="h-5 w-5" />
+                  Master Controls
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                {/* Master Intensity */}
                 <div className="space-y-2">
-                  {project?.mediaAssets.map((asset) => (
-                    <MediaPreviewItem
-                      key={asset.id}
-                      asset={asset}
-                      audioRef={(el) => {
-                        if (el) audioRefs.current.set(asset.id, el)
-                      }}
-                      videoRef={(el) => {
-                        if (el) videoRefs.current.set(asset.id, el)
-                      }}
-                    />
-                  ))}
+                  <div className="flex justify-between">
+                    <Label>Master Intensity</Label>
+                    <span className="text-sm text-muted-foreground">
+                      {masterIntensity}%
+                    </span>
+                  </div>
+                  <Slider
+                    value={[masterIntensity]}
+                    onValueChange={([v]) => handleMasterIntensityChange(v)}
+                    max={100}
+                    step={1}
+                  />
                 </div>
-              )}
-            </CardContent>
-          </Card>
+
+                <div className="space-y-2">
+                  <div className="flex justify-between">
+                    <Label>Master Volume</Label>
+                    <span className="text-sm text-muted-foreground">
+                      {masterVolume}%
+                    </span>
+                  </div>
+                  <Slider
+                    value={[masterVolume]}
+                    onValueChange={([v]) => handleMasterVolumeChange(v)}
+                    max={100}
+                    step={1}
+                  />
+                </div>
+
+                {/* Quick Fixture Controls */}
+                <div className="space-y-3">
+                  <Label>Quick Fixture Controls</Label>
+                  {project?.fixtures.map((fixture) => {
+                    const intensityChannel = fixture.channels.find(
+                      (ch) => ch.type === "intensity",
+                    )
+                    const value = intensityChannel
+                      ? universe[
+                          fixture.startChannel + intensityChannel.offset - 1
+                        ]
+                      : 0
+
+                    return (
+                      <div key={fixture.id} className="flex items-center gap-3">
+                        <span className="text-sm w-32 truncate">
+                          {fixture.name}
+                        </span>
+                        <Slider
+                          value={[value]}
+                          onValueChange={([v]) => {
+                            if (intensityChannel) {
+                              setChannel(
+                                fixture.startChannel + intensityChannel.offset,
+                                v,
+                              )
+                            }
+                          }}
+                          max={255}
+                          step={1}
+                          className="flex-1"
+                        />
+                        <span className="text-xs text-muted-foreground w-8">
+                          {value}
+                        </span>
+                      </div>
+                    )
+                  })}
+                  {project?.fixtures.length === 0 && (
+                    <p className="text-sm text-muted-foreground">
+                      No fixtures configured
+                    </p>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Media Playback (read-only preview) */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Volume2 className="h-5 w-5" />
+                  Media Playback
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {project?.mediaAssets.length === 0 ? (
+                  <p className="text-sm text-muted-foreground text-center py-4">
+                    No media assets. Add them in the Media page.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {project?.mediaAssets.map((asset) => (
+                      <MediaPreviewItem key={asset.id} asset={asset} />
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
 
           {/* Stage Overview - Read Only */}
-          <Card className="lg:col-span-2">
-            <CardHeader className="pb-3">
-              <CardTitle className="flex items-center gap-2">
-                <Theater className="h-5 w-5" />
-                Stage View
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <StageOverview readOnly />
-            </CardContent>
-          </Card>
-
-          {/* Scene Quick Access */}
-          <Card className="lg:col-span-2">
-            <CardHeader>
-              <CardTitle>Scene Quick Access</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-                {project?.scenes.map((scene, index) => (
-                  <Button
-                    key={scene.id}
-                    variant={
-                      currentSceneId === scene.id ? "default" : "outline"
-                    }
-                    className={cn(
-                      "h-20 flex flex-col gap-1",
-                      currentSceneId === scene.id && "ring-2 ring-accent",
+          <Tabs defaultValue="scenes" className="lg:col-span-2">
+            <Card>
+              <CardHeader className="pb-3">
+                <TabsList>
+                  <TabsTrigger value="scenes">
+                    <Layers className="h-5 w-5" />
+                    Quick Scene
+                  </TabsTrigger>
+                  <TabsTrigger value="nodes">
+                    <Square className="h-5 w-5" />
+                    Node View
+                  </TabsTrigger>
+                  <TabsTrigger value="stage">
+                    <Theater className="h-5 w-5" />
+                    Stage View
+                  </TabsTrigger>
+                </TabsList>
+              </CardHeader>
+              <CardContent>
+                <TabsContent value="stage">
+                  <StageOverview readOnly />
+                </TabsContent>
+                <TabsContent value="scenes">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+                    {project?.scenes.map((scene, index) => (
+                      <Button
+                        key={scene.id}
+                        variant={
+                          currentSceneId === scene.id ? "default" : "outline"
+                        }
+                        className={cn(
+                          "h-20 flex flex-col gap-1",
+                          currentSceneId === scene.id && "ring-2 ring-accent",
+                        )}
+                        onClick={() => {
+                          setSelectedSceneId(scene.id)
+                          if (!isPlaying) {
+                            play(scene.id)
+                          }
+                        }}
+                      >
+                        <span className="text-2xl font-bold">{index + 1}</span>
+                        <span className="text-xs truncate max-w-full">
+                          {scene.name}
+                        </span>
+                      </Button>
+                    ))}
+                    {project?.scenes.length === 0 && (
+                      <p className="col-span-full text-sm text-muted-foreground text-center py-4">
+                        No scenes created yet
+                      </p>
                     )}
-                    onClick={() => {
-                      setSelectedSceneId(scene.id)
-                      if (!isPlaying) {
-                        play(scene.id)
-                      }
-                    }}
-                  >
-                    <span className="text-2xl font-bold">{index + 1}</span>
-                    <span className="text-xs truncate max-w-full">
-                      {scene.name}
-                    </span>
-                  </Button>
-                ))}
-                {project?.scenes.length === 0 && (
-                  <p className="col-span-full text-sm text-muted-foreground text-center py-4">
-                    No scenes created yet
-                  </p>
-                )}
-              </div>
-            </CardContent>
-          </Card>
+                  </div>
+                </TabsContent>
+              </CardContent>
+            </Card>
+          </Tabs>
         </div>
       </div>
     </div>
@@ -503,39 +474,10 @@ export function LiveMode() {
 
 interface MediaPreviewItemProps {
   asset: MediaAsset
-  audioRef: (el: HTMLAudioElement | null) => void
-  videoRef: (el: HTMLVideoElement | null) => void
 }
 
-function MediaPreviewItem({
-  asset,
-  audioRef,
-  videoRef,
-}: MediaPreviewItemProps) {
+function MediaPreviewItem({ asset }: MediaPreviewItemProps) {
   const [isPlaying, setIsPlaying] = useState(false)
-  const localAudioRef = useRef<HTMLAudioElement>(null)
-  const localVideoRef = useRef<HTMLVideoElement>(null)
-
-  // Track if media is playing
-  useEffect(() => {
-    const el =
-      asset.type === "audio" ? localAudioRef.current : localVideoRef.current
-    if (!el) return
-
-    const handlePlay = () => setIsPlaying(true)
-    const handlePause = () => setIsPlaying(false)
-    const handleEnded = () => setIsPlaying(false)
-
-    el.addEventListener("play", handlePlay)
-    el.addEventListener("pause", handlePause)
-    el.addEventListener("ended", handleEnded)
-
-    return () => {
-      el.removeEventListener("play", handlePlay)
-      el.removeEventListener("pause", handlePause)
-      el.removeEventListener("ended", handleEnded)
-    }
-  }, [asset.type])
 
   return (
     <div
@@ -575,26 +517,6 @@ function MediaPreviewItem({
         <Badge variant="secondary" className="bg-accent/20 text-accent text-xs">
           Playing
         </Badge>
-      )}
-
-      {/* Hidden media elements */}
-      {asset.type === "audio" ? (
-        <audio
-          ref={(el) => {
-            localAudioRef.current = el
-            audioRef(el)
-          }}
-          src={asset.url}
-        />
-      ) : (
-        <video
-          ref={(el) => {
-            localVideoRef.current = el
-            videoRef(el)
-          }}
-          src={asset.url}
-          className="hidden"
-        />
       )}
     </div>
   )

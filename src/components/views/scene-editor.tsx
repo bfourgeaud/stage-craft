@@ -324,6 +324,7 @@ function Player({ scene }: { scene: Scene }) {
     pause,
     resume,
     stop,
+    quit,
     triggerNext,
   } = usePlaybackStore()
 
@@ -362,7 +363,7 @@ function Player({ scene }: { scene: Scene }) {
             </Button>
           </ButtonGroup>
           <ButtonGroup>
-            <Button variant={"outline"} onClick={stop}>
+            <Button variant={"outline"} onClick={quit}>
               <SquareIcon />
             </Button>
             <Button variant={"outline"} onClick={triggerNext}>

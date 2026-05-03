@@ -114,3 +114,19 @@ pub fn stop_all_audio(state: State<'_, AudioHandler>) {
     // On vide le hashmap, ce qui drop les players et arrête les sons
     players.clear();
 }
+
+#[tauri::command]
+pub fn set_volume_audio(asset_id: String, volume: f32, state: State<'_, AudioHandler>) {
+    let players = state.players.lock().unwrap();
+    if let Some(player) = players.get(&asset_id) {
+        player.set_volume(volume);
+    }
+}
+
+#[tauri::command]
+pub fn set_volume_all_audio(volume: f32, state: State<'_, AudioHandler>) {
+    let players = state.players.lock().unwrap();
+    for player in players.values() {
+        player.set_volume(volume);
+    }
+}

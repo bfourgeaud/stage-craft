@@ -35,7 +35,7 @@ export function TriggerNode({
         <Textarea
           value={localData.helpText}
           onChange={(e) =>
-            setLocalData({ ...localData, label: e.target.value })
+            setLocalData({ ...localData, helpText: e.target.value })
           }
         />
       </div>

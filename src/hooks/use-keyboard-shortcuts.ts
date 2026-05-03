@@ -4,14 +4,22 @@ import { useProjectHistory, useProjectStore } from "@/lib/stores/project-store"
 import { useCallback, useEffect } from "react"
 
 interface KeyboardShortcutsOptions {
-  isLiveMode?: boolean
+  isLiveScreen?: boolean
 }
 
 export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
-  const { isLiveMode = false } = options
+  const { isLiveScreen = false } = options
   const { blackout } = useDMXStore()
-  const { isPlaying, isPaused, stop, pause, resume, triggerNext, waitingFor } =
-    usePlaybackStore()
+  const {
+    isLive,
+    isPlaying,
+    isPaused,
+    stop,
+    pause,
+    resume,
+    triggerNext,
+    waitingFor,
+  } = usePlaybackStore()
   const { project, save } = useProjectStore()
   const { undo, redo } = useProjectHistory()
 
@@ -49,7 +57,7 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
       }
 
       // Playback shortcuts - only available when live mode is active and playing
-      if (isLiveMode && isPlaying) {
+      if (isLiveScreen && isLive) {
         switch (event.key.toLowerCase()) {
           case "escape":
             // Emergency blackout and stop
@@ -101,7 +109,7 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
       }
 
       // Live mode shortcuts - available when in live mode (even if not playing)
-      if (isLiveMode) {
+      if (isLiveScreen) {
         switch (event.key.toLowerCase()) {
           case "escape":
             // Emergency blackout
@@ -128,7 +136,7 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
       triggerNext,
       waitingFor,
       project,
-      isLiveMode,
+      isLiveScreen,
       save,
       undo,
       redo,

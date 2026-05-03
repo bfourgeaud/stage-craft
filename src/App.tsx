@@ -37,13 +37,13 @@ function App() {
   const { project, isDirty } = useProjectStore()
   const { clear } = useProjectHistory()
   const { isConnected, isMockMode } = useDMXStore()
-  const { isPlaying } = usePlaybackStore()
+  const { isLive } = usePlaybackStore()
 
   // Lock navigation when live mode is active and playing
-  const isLiveLocked = currentView === "live" && isPlaying
+  const isLiveLocked = currentView === "live" && isLive
 
   // Register global keyboard shortcuts - only enable playback shortcuts in live mode
-  useKeyboardShortcuts({ isLiveMode: currentView === "live" })
+  useKeyboardShortcuts({ isLiveScreen: currentView === "live" })
 
   const navItems: { id: View; label: string; icon: React.ReactNode }[] = [
     {

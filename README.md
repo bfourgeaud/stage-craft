@@ -10,3 +10,6 @@ This template should help get you started developing with Tauri, React and Types
 
 Live View
 -> Multiple Tabs : Lightening / Audio / Video to adjust settings (outputs etc ...)
+
+Set masterVolume
+-> Adjust all volumes proportionally

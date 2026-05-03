@@ -16,6 +16,7 @@ import { useDMXStore } from "./dmx-store"
 import { useProjectStore } from "./project-store"
 
 interface PlaybackState {
+  isLive: boolean
   isPlaying: boolean
   isPaused: boolean
   currentSceneId: string | null
@@ -32,10 +33,12 @@ interface PlaybackState {
 
   // Actions
   init: () => Promise<void>
+  goLive: () => void
+  quit: () => void
   play: (sceneId: string) => void
   pause: () => void
   resume: () => void
-  stop: () => void
+  stop: () => Promise<void>
   goToNode: (nodeId: string) => void
   triggerNext: () => void
   executeNode: (node: SceneNode, scene: Scene) => Promise<void>
@@ -53,6 +56,7 @@ const easings = {
 let manualTriggerResolves: (() => void)[] = []
 
 export const usePlaybackStore = create<PlaybackState>((set, get) => ({
+  isLive: false,
   isPlaying: false,
   isPaused: false,
   currentSceneId: null,
@@ -80,6 +84,19 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
       console.error("Erreur lors de l'ouverture du projecteur", e)
     }
   },
+
+  goLive: () =>
+    get()
+      .init()
+      .then(() => set({ isLive: true })),
+
+  quit: () =>
+    get()
+      .stop()
+      .finally(() => {
+        invoke("close_projection_window")
+        set({ isLive: false })
+      }),
 
   play: async (sceneId) => {
     const project = useProjectStore.getState().project
@@ -122,10 +139,10 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
     console.log("Playback resumed")
   },
 
-  stop: () => {
+  stop: async () => {
     // Stop all audio/video
     invoke("stop_all_audio")
-    invoke("close_projection_window")
+    await emit(Events.STOP_MEDIA)
 
     // Clear manual triggers
     manualTriggerResolves = []
