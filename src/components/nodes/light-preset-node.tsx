@@ -1,10 +1,19 @@
-import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Slider } from "@/components/ui/slider"
-import { useProjectStore } from "@/lib/stores/project-store"
+import { DEFAULT_TRANSITION } from "@/lib/constants"
+import { useProjectStoreShallow } from "@/lib/stores/project-store"
 import type { LightPresetData } from "@/lib/types"
 import { Node, type NodeProps } from "@xyflow/react"
+import { useState } from "react"
+import { TransitionField } from "../blocks/transition-field"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../ui/select"
+import { Switch } from "../ui/switch"
 import { BaseNode } from "./base-node"
 import { useNodeSettings } from "./use-node-settings"
 
@@ -13,54 +22,17 @@ export function LightPresetNode({
   id,
   selected,
 }: NodeProps<Node & { data: LightPresetData }>) {
-  const { project } = useProjectStore()
   const { localData, setLocalData, handleSave } = useNodeSettings(id, data)
+  const [hasTranstion, setHasTranstion] = useState(!!data.transition)
 
-  const toggleFixture = (fixtureId: string, checked: boolean) => {
-    const fixture = project?.fixtures.find((f) => f.id === fixtureId)
-    if (!fixture) return
+  const presets = useProjectStoreShallow((s) => s.project?.presets ?? [])
+  const currentPreset = presets.find((p) => p.id === data.presetId)
 
-    if (checked) {
-      // Add fixture with default values
-      setLocalData({
-        ...localData,
-        fixtures: [
-          ...localData.fixtures,
-          {
-            fixtureId,
-            channels: fixture.channels.map((ch) => ({
-              offset: ch.offset,
-              value: ch.defaultValue,
-            })),
-          },
-        ],
-      })
-    } else {
-      // Remove fixture
-      setLocalData({
-        ...localData,
-        fixtures: localData.fixtures.filter((f) => f.fixtureId !== fixtureId),
-      })
-    }
-  }
-
-  const updateChannelValue = (
-    fixtureId: string,
-    offset: number,
-    value: number,
-  ) => {
+  const toggleTransition = (val: boolean) => {
+    setHasTranstion(val)
     setLocalData({
       ...localData,
-      fixtures: localData.fixtures.map((f) =>
-        f.fixtureId === fixtureId
-          ? {
-              ...f,
-              channels: f.channels.map((ch) =>
-                ch.offset === offset ? { ...ch, value } : ch,
-              ),
-            }
-          : f,
-      ),
+      transition: val ? DEFAULT_TRANSITION : undefined,
     })
   }
 
@@ -68,7 +40,7 @@ export function LightPresetNode({
     <BaseNode
       data={data}
       selected={selected}
-      subLabel={`${data.fixtures.length} fixture`}
+      subLabel={currentPreset?.label ?? "No preset"}
       onSave={handleSave}
       onOpen={() => setLocalData(data)}
     >
@@ -83,85 +55,41 @@ export function LightPresetNode({
       </div>
 
       <div className="space-y-3">
-        <Label>Fixtures</Label>
-        {project?.fixtures.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No fixtures configured
-          </p>
-        ) : (
-          project?.fixtures.map((fixture) => {
-            const fixtureConfig = localData.fixtures.find(
-              (f) => f.fixtureId === fixture.id,
-            )
-            const isEnabled = !!fixtureConfig
+        <Label>Preset</Label>
+        <Select
+          value={localData.presetId || ""}
+          onValueChange={(v) =>
+            setLocalData({ ...localData, presetId: v || undefined })
+          }
+        >
+          <SelectTrigger className="w-full">
+            <SelectValue placeholder="Select audio..." />
+          </SelectTrigger>
+          <SelectContent>
+            {presets.map((p) => (
+              <SelectItem key={p.id} value={p.id}>
+                {p.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
 
-            return (
-              <div
-                key={fixture.id}
-                className="border border-border rounded-lg p-3"
-              >
-                <div className="flex items-center gap-2 mb-3">
-                  <Checkbox
-                    id={fixture.id}
-                    checked={isEnabled}
-                    onCheckedChange={(checked) =>
-                      toggleFixture(fixture.id, !!checked)
-                    }
-                  />
-                  <Label htmlFor={fixture.id} className="font-medium">
-                    {fixture.name}
-                  </Label>
-                  <span className="text-xs text-muted-foreground">
-                    (Ch {fixture.startChannel}-
-                    {fixture.startChannel + fixture.channelCount - 1})
-                  </span>
-                </div>
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center space-x-2">
+          <Switch
+            id="set-transition"
+            checked={hasTranstion}
+            onCheckedChange={toggleTransition}
+          />
+          <Label htmlFor="set-transition">Transition</Label>
+        </div>
 
-                {isEnabled && fixtureConfig && (
-                  <div className="space-y-2 pl-6">
-                    {fixture.channels.map((channel) => {
-                      const channelConfig = fixtureConfig.channels.find(
-                        (c) => c.offset === channel.offset,
-                      )
-                      return (
-                        <div
-                          key={channel.offset}
-                          className="flex items-center gap-3"
-                        >
-                          <span className="text-sm text-muted-foreground w-24">
-                            {channel.label}
-                          </span>
-                          <Slider
-                            value={[channelConfig?.value || 0]}
-                            onValueChange={([v]) =>
-                              updateChannelValue(fixture.id, channel.offset, v)
-                            }
-                            max={255}
-                            step={1}
-                            className="flex-1"
-                          />
-                          <Input
-                            type="number"
-                            min={0}
-                            max={255}
-                            value={channelConfig?.value || 0}
-                            onChange={(e) =>
-                              updateChannelValue(
-                                fixture.id,
-                                channel.offset,
-                                parseInt(e.target.value) || 0,
-                              )
-                            }
-                            className="w-16 h-8"
-                          />
-                        </div>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
-            )
-          })
+        {localData.transition && (
+          <TransitionField
+            value={localData.transition}
+            onChange={(v) => setLocalData({ ...localData, transition: v })}
+          />
         )}
       </div>
     </BaseNode>

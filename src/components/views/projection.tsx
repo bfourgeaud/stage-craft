@@ -1,0 +1,135 @@
+import { Events } from "@/lib/constants"
+import { MediaAsset } from "@/lib/types"
+import { convertFileSrc } from "@tauri-apps/api/core"
+import { emit, listen } from "@tauri-apps/api/event"
+import { AnimatePresence, motion } from "framer-motion"
+import { Ref, useEffect, useRef, useState } from "react"
+
+type ProjectionItem = MediaAsset | { type: "color"; value: string }
+
+interface ShowMediaEvent {
+  asset: ProjectionItem
+  fadeIn?: number
+  loop?: boolean
+  volume?: number
+}
+
+export const Projection = () => {
+  const [currentMedia, setCurrentMedia] = useState<ShowMediaEvent | null>({
+    asset: { type: "color", value: "black" },
+  })
+
+  const videoRef = useRef<HTMLVideoElement>(null)
+
+  useEffect(() => {
+    const setupListeners = async () => {
+      // 1. SHOW / CHANGE MEDIA
+      const unlistenShow = await listen(Events.SHOW_MEDIA, (event: any) => {
+        setCurrentMedia(event.payload as ShowMediaEvent)
+      })
+
+      // 2. PAUSE
+      const unlistenPause = await listen(Events.PAUSE_MEDIA, () => {
+        videoRef.current?.pause()
+      })
+
+      // 3. RESUME / START
+      const unlistenResume = await listen(Events.PLAY_MEDIA, () => {
+        videoRef.current?.play()
+      })
+
+      // 4. STOP
+      const unlistenStop = await listen(Events.STOP_MEDIA, () => {
+        setCurrentMedia(null)
+      })
+
+      // Nettoyage de tous les listeners
+      return () => {
+        unlistenShow()
+        unlistenPause()
+        unlistenResume()
+        unlistenStop()
+      }
+    }
+
+    const cleanup = setupListeners()
+
+    // Signalement au main que tout est prêt
+    emit(Events.PROJECTION_READY)
+
+    return () => {
+      cleanup.then((f) => f?.())
+    }
+  }, [])
+
+  return (
+    <div className="h-svh w-full relative bg-black overflow-hidden">
+      <AnimatePresence>
+        {currentMedia && (
+          <motion.div
+            key={
+              currentMedia.asset.type === "color"
+                ? currentMedia.asset.value
+                : currentMedia.asset.id
+            }
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{
+              duration: currentMedia.fadeIn,
+              ease: "linear",
+            }}
+            className="absolute inset-0 w-full h-full"
+          >
+            <MediaItem media={currentMedia.asset} ref={videoRef} />
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
+function MediaItem({
+  media,
+  ref,
+}: {
+  media: ShowMediaEvent["asset"]
+  ref: Ref<any>
+}) {
+  switch (media.type) {
+    case "image":
+      return (
+        <img
+          src={convertUrl(media.url)}
+          className="w-full h-full object-contain"
+          alt=""
+        />
+      )
+    case "video":
+      return (
+        <video
+          ref={ref}
+          src={convertUrl(media.url)}
+          autoPlay
+          muted
+          loop
+          className="w-full h-full object-contain"
+        />
+      )
+    case "color":
+      return (
+        <div
+          className="w-full h-full"
+          style={{ backgroundColor: media.value || "black" }}
+        />
+      )
+    default:
+      return null
+  }
+}
+
+const convertUrl = (url: string) => {
+  return url.startsWith("http") || url.startsWith("data")
+    ? url
+    : convertFileSrc(url)
+}

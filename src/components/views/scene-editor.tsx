@@ -1,7 +1,8 @@
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { SceneProvider } from "@/lib/contexts/scene-context"
+import { usePlaybackStore } from "@/lib/stores/playback-store"
 import { useProjectStore } from "@/lib/stores/project-store"
-import type { NodeData, NodeType, Scene, SceneNode } from "@/lib/types"
+import { NodeData, NodeType, Scene, SceneNode } from "@/lib/types"
+import { cn } from "@/lib/utils"
 import {
   addEdge,
   Background,
@@ -17,206 +18,38 @@ import {
 } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import {
+  ChevronRightIcon,
+  Clock,
+  Hand,
+  Lightbulb,
+  Music,
+  PauseIcon,
+  Play,
+  PlayIcon,
+  SkipForwardIcon,
+  SquareIcon,
+  Video,
+} from "lucide-react"
+import {
   startTransition,
   useCallback,
   useEffect,
   useMemo,
   useState,
 } from "react"
+import { AudioNode } from "../nodes/audio-node"
+import { DelayNode } from "../nodes/delay-node"
+import { LightPresetNode } from "../nodes/light-preset-node"
+import { StartNode } from "../nodes/start-node"
+import { TransitionNode } from "../nodes/transition-node"
+import { TriggerNode } from "../nodes/trigger-node"
+import { VideoNode } from "../nodes/video-node"
+import { Button } from "../ui/button"
+import { ButtonGroup } from "../ui/button-group"
+import { Card, CardContent, CardHeader, CardTitle } from "../ui/card"
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty"
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { cn } from "@/lib/utils"
-import {
-  ArrowRight,
-  Clock,
-  GitBranch,
-  Layers,
-  Lightbulb,
-  Music,
-  Play,
-  Plus,
-  Trash2,
-  Video,
-} from "lucide-react"
-
-// Custom node components
-import { AudioNode } from "@/components/nodes/audio-node"
-import { ConditionNode } from "@/components/nodes/condition-node"
-import { DelayNode } from "@/components/nodes/delay-node"
-import { LightPresetNode } from "@/components/nodes/light-preset-node"
-import { StartNode } from "@/components/nodes/start-node"
-import { TransitionNode } from "@/components/nodes/transition-node"
-import { VideoNode } from "@/components/nodes/video-node"
-import { SceneProvider } from "@/lib/contexts/scene-context"
-
-const nodeTypes = {
-  "light-preset": LightPresetNode,
-  transition: TransitionNode,
-  audio: AudioNode,
-  video: VideoNode,
-  delay: DelayNode,
-  condition: ConditionNode,
-  start: StartNode,
-}
-
-const nodeTypeConfig: Record<
-  NodeType,
-  { label: string; icon: React.ReactNode; color: string }
-> = {
-  start: {
-    label: "Start",
-    icon: <Play className="h-4 w-4" />,
-    color: "node-start",
-  },
-  "light-preset": {
-    label: "Light Preset",
-    icon: <Lightbulb className="h-4 w-4" />,
-    color: "node-light",
-  },
-  transition: {
-    label: "Transition",
-    icon: <ArrowRight className="h-4 w-4" />,
-    color: "node-transition",
-  },
-  audio: {
-    label: "Audio",
-    icon: <Music className="h-4 w-4" />,
-    color: "node-audio",
-  },
-  video: {
-    label: "Video",
-    icon: <Video className="h-4 w-4" />,
-    color: "node-video",
-  },
-  delay: {
-    label: "Delay",
-    icon: <Clock className="h-4 w-4" />,
-    color: "node-delay",
-  },
-  condition: {
-    label: "Condition",
-    icon: <GitBranch className="h-4 w-4" />,
-    color: "node-condition",
-  },
-}
-
-export function SceneEditor() {
-  const { project, addScene, removeScene, updateScene } = useProjectStore()
-
-  const [selectedSceneId, setSelectedSceneId] = useState<string | null>(
-    project?.scenes[0]?.id || null,
-  )
-
-  const [newSceneName, setNewSceneName] = useState("")
-
-  const selectedScene =
-    project?.scenes.find((s) => s.id === selectedSceneId) || null
-
-  const handleCreateScene = () => {
-    if (!newSceneName.trim()) return
-    const sceneId = addScene(newSceneName.trim())
-    setSelectedSceneId(sceneId)
-    setNewSceneName("")
-  }
-
-  const handleDeleteScene = (sceneId: string) => {
-    removeScene(sceneId)
-    if (selectedSceneId === sceneId) {
-      setSelectedSceneId(project?.scenes[0]?.id || null)
-    }
-  }
-
-  return (
-    <div className="h-full flex">
-      {/* Scene List Sidebar */}
-      <div className="w-64 border-r border-border bg-card flex flex-col">
-        <div className="p-4 border-b border-border">
-          <h3 className="font-semibold text-foreground flex items-center gap-2">
-            <Layers className="h-4 w-4" />
-            Scenes
-          </h3>
-        </div>
-
-        {/* Scene List */}
-        <div className="flex-1 overflow-auto p-2">
-          {project?.scenes.map((scene) => (
-            <div
-              key={scene.id}
-              className={cn(
-                "flex items-center justify-between p-2 rounded-md cursor-pointer mb-1 group",
-                selectedSceneId === scene.id
-                  ? "bg-primary/10 text-primary"
-                  : "hover:bg-muted text-foreground",
-              )}
-              onClick={() => setSelectedSceneId(scene.id)}
-            >
-              <span className="text-sm truncate">{scene.name}</span>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  handleDeleteScene(scene.id)
-                }}
-              >
-                <Trash2 className="h-3 w-3" />
-              </Button>
-            </div>
-          ))}
-
-          {project?.scenes.length === 0 && (
-            <p className="text-sm text-muted-foreground text-center py-4">
-              No scenes yet
-            </p>
-          )}
-        </div>
-
-        {/* Add Scene */}
-        <div className="p-4 border-t border-border">
-          <div className="flex gap-2">
-            <Input
-              placeholder="New scene name"
-              value={newSceneName}
-              onChange={(e) => setNewSceneName(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleCreateScene()}
-            />
-            <Button
-              size="icon"
-              onClick={handleCreateScene}
-              disabled={!newSceneName.trim()}
-            >
-              <Plus />
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      {/* Flow Editor */}
-      <div className="flex-1">
-        {selectedScene ? (
-          <FlowEditor key={selectedSceneId} scene={selectedScene} />
-        ) : (
-          <div className="h-full flex items-center justify-center bg-background">
-            <Card className="max-w-sm">
-              <CardContent className="pt-6 text-center">
-                <Layers className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
-                <h3 className="font-semibold text-foreground">
-                  No scene selected
-                </h3>
-                <p className="text-sm text-muted-foreground mt-1">
-                  Create or select a scene to start editing
-                </p>
-              </CardContent>
-            </Card>
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
-function FlowEditor({ scene }: { scene: Scene }) {
+export function FlowEditor({ scene }: { scene: Scene | null }) {
   const {
     addNode,
     removeNode,
@@ -224,6 +57,10 @@ function FlowEditor({ scene }: { scene: Scene }) {
     addEdge: addNodeEdge,
     removeEdge: removeNodeEdge,
   } = useProjectStore()
+
+  const { isPlaying } = usePlaybackStore()
+
+  if (!scene) return <EmptyCue />
 
   // Convert scene nodes/edges to React Flow format
   const initialNodes: Node<NodeData & { [key: string]: any }>[] =
@@ -268,8 +105,8 @@ function FlowEditor({ scene }: { scene: Scene }) {
         target: edge.target,
         sourceHandle: edge.sourceHandle,
         targetHandle: edge.targetHandle,
-        animated: true,
-        style: { stroke: "var(--primary)", strokeWidth: 2 },
+        animated: false,
+        style: { stroke: "var(--primary)", strokeWidth: 1 },
       })),
     )
   }, [scene.edges, setEdges])
@@ -277,6 +114,7 @@ function FlowEditor({ scene }: { scene: Scene }) {
   // Sync changes back to store
   const onConnect = useCallback(
     (connection: Connection) => {
+      if (isCyclic({ params: connection, edges })) return
       setEdges((eds) => addEdge(connection, eds))
 
       if (connection.source && connection.target) {
@@ -407,8 +245,8 @@ function FlowEditor({ scene }: { scene: Scene }) {
           fitView
           className="bg-background"
           defaultEdgeOptions={{
-            animated: true,
-            style: { stroke: "var(--primary)", strokeWidth: 2 },
+            animated: false,
+            style: { stroke: "var(--primary)", strokeWidth: 1 },
           }}
         >
           <Background
@@ -463,10 +301,196 @@ function FlowEditor({ scene }: { scene: Scene }) {
               </CardContent>
             </Card>
           </Panel>
+
+          {/* Player */}
+          <Panel position="bottom-center">
+            <Player scene={scene} />
+          </Panel>
         </ReactFlow>
       </div>
     </SceneProvider>
   )
+}
+
+function Player({ scene }: { scene: Scene }) {
+  const {
+    isPlaying,
+    isPaused,
+    currentNodeId,
+    executionStack,
+    waitingFor,
+    init,
+    play,
+    pause,
+    resume,
+    stop,
+    triggerNext,
+  } = usePlaybackStore()
+
+  const currentNode = useMemo(
+    () => scene.nodes.find((node) => node.id === currentNodeId),
+    [scene, currentNodeId],
+  )
+
+  const nextNodes = useMemo(
+    () =>
+      executionStack.map((nodeId) =>
+        scene.nodes.find((node) => node.id === nodeId),
+      ),
+    [scene, executionStack],
+  )
+
+  return (
+    <Card>
+      <CardHeader className="text-center">
+        <CardTitle>Player</CardTitle>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        <ButtonGroup>
+          <ButtonGroup>
+            <Button
+              variant={"outline"}
+              onClick={() =>
+                isPlaying
+                  ? isPaused
+                    ? resume()
+                    : pause()
+                  : init().then(() => play(scene.id))
+              }
+            >
+              {isPaused || !isPlaying ? <PlayIcon /> : <PauseIcon />}
+            </Button>
+          </ButtonGroup>
+          <ButtonGroup>
+            <Button variant={"outline"} onClick={stop}>
+              <SquareIcon />
+            </Button>
+            <Button variant={"outline"} onClick={triggerNext}>
+              <SkipForwardIcon />
+            </Button>
+          </ButtonGroup>
+        </ButtonGroup>
+        {isPlaying && (
+          <div className="flex items-center gap-4 overflow-hidden">
+            <div className="border p-2 rounded-md bg-accent/20">
+              <p>{currentNode?.data.label}</p>
+              {waitingFor && (
+                <div>
+                  <p>Waiting for: {waitingFor.type}</p>
+                  {waitingFor.remainingMs && <p>{waitingFor.remainingMs}</p>}
+                  {waitingFor.label && <p>{waitingFor.label}</p>}
+                </div>
+              )}
+            </div>
+
+            <ChevronRightIcon className="size-4 shrink-0" />
+
+            <div className="grid gap-2">
+              {nextNodes.map((node) => (
+                <div key={node?.id} className="border p-2 rounded-md">
+                  <p>{node?.data.label}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+// Fonction de validation à utiliser dans onConnect
+const isCyclic = ({ params, edges }: { params: Connection; edges: Edge[] }) => {
+  const { source, target } = params
+  if (source === target) return true // Interdire de boucler sur soi-même
+
+  const check = (currentId: string) => {
+    const outgoingEdges = edges.filter((e) => e.source === currentId)
+    for (const edge of outgoingEdges) {
+      if (edge.target === source) return true
+      if (check(edge.target)) return true
+    }
+    return false
+  }
+
+  return check(target)
+}
+
+export function CueEditor({ scene }: { scene: Scene | null }) {
+  if (!scene) return <EmptyCue />
+
+  return (
+    <div className="flex flex-col gap-4 p-4">
+      <div className="border h-24 rounded-md p-2">
+        <div className="bg-node-audio rounded-md h-full w-[300px] cursor-pointer" />
+      </div>
+      <div className="border h-24 rounded-md p-2">
+        <div className="bg-node-light rounded-md h-full w-[300px] cursor-pointer" />
+      </div>
+      <div className="border h-24 rounded-md p-2">
+        <div className="bg-node-video rounded-md h-full w-[300px] cursor-pointer" />
+      </div>
+    </div>
+  )
+}
+
+function EmptyCue() {
+  return (
+    <Empty>
+      <EmptyHeader>
+        <EmptyTitle>No scene selected</EmptyTitle>
+        <EmptyDescription>
+          Create or select a scene to start editing
+        </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  )
+}
+
+const nodeTypes = {
+  "light-preset": LightPresetNode,
+  transition: TransitionNode,
+  audio: AudioNode,
+  video: VideoNode,
+  delay: DelayNode,
+  trigger: TriggerNode,
+  start: StartNode,
+}
+
+const nodeTypeConfig: Record<
+  NodeType,
+  { label: string; icon: React.ReactNode; color: string }
+> = {
+  start: {
+    label: "Start",
+    icon: <Play className="h-4 w-4" />,
+    color: "node-start",
+  },
+  "light-preset": {
+    label: "Light Preset",
+    icon: <Lightbulb className="h-4 w-4" />,
+    color: "node-light",
+  },
+  trigger: {
+    label: "Trigger",
+    icon: <Hand className="h-4 w-4" />,
+    color: "node-trigger",
+  },
+  audio: {
+    label: "Audio",
+    icon: <Music className="h-4 w-4" />,
+    color: "node-audio",
+  },
+  video: {
+    label: "Video",
+    icon: <Video className="h-4 w-4" />,
+    color: "node-video",
+  },
+  delay: {
+    label: "Delay",
+    icon: <Clock className="h-4 w-4" />,
+    color: "node-delay",
+  },
 }
 
 function getDefaultNodeData(type: NodeType): NodeData {
@@ -479,14 +503,7 @@ function getDefaultNodeData(type: NodeType): NodeData {
         stopMedia: true,
       }
     case "light-preset":
-      return { type: "light-preset", label: "Light Preset", fixtures: [] }
-    case "transition":
-      return {
-        type: "transition",
-        label: "Transition",
-        duration: 2,
-        easing: "ease-in-out",
-      }
+      return { type: "light-preset", label: "Light Preset", presetId: "" }
     case "audio":
       return {
         type: "audio",
@@ -505,11 +522,11 @@ function getDefaultNodeData(type: NodeType): NodeData {
       }
     case "delay":
       return { type: "delay", label: "Delay", duration: 1 }
-    case "condition":
+    case "trigger":
       return {
-        type: "condition",
+        type: "trigger",
         label: "Manual Trigger",
-        conditionType: "manual",
+        helpText: undefined,
       }
   }
 }

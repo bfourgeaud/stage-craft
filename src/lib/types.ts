@@ -91,40 +91,36 @@ export interface SceneNode {
 
 export type NodeType =
   | "light-preset"
-  | "transition"
   | "audio"
   | "video"
   | "delay"
-  | "condition"
+  | "trigger"
   | "start"
 
 export type NodeData =
   | LightPresetData
-  | TransitionData
   | AudioData
   | VideoData
   | DelayData
-  | ConditionData
+  | TriggerData
   | StartData
 
-export interface LightPresetData {
+export type EasingType = "linear" | "ease-in" | "ease-out" | "ease-in-out"
+export interface Transition {
+  duration: number
+  easing: EasingType
+}
+export interface WithTransition {
+  transition?: Transition
+}
+
+export interface LightPresetData extends WithTransition {
   type: "light-preset"
   label: string
-  fixtures: {
-    fixtureId: string
-    channels: { offset: number; value: number }[]
-  }[]
+  presetId?: string
 }
 
-export interface TransitionData {
-  type: "transition"
-  label: string
-  duration: number
-  easing: "linear" | "ease-in" | "ease-out" | "ease-in-out"
-  targetPresetId?: string
-}
-
-export interface AudioData {
+export interface AudioData extends WithTransition {
   type: "audio"
   label: string
   assetId?: string
@@ -133,7 +129,7 @@ export interface AudioData {
   action: "play" | "pause" | "stop"
 }
 
-export interface VideoData {
+export interface VideoData extends WithTransition {
   type: "video"
   label: string
   assetId?: string
@@ -148,11 +144,10 @@ export interface DelayData {
   duration: number
 }
 
-export interface ConditionData {
-  type: "condition"
+export interface TriggerData {
+  type: "trigger"
   label: string
-  conditionType: "manual" | "time" | "audio-end" | "video-end"
-  value?: number
+  helpText?: string
 }
 
 export interface StartData {

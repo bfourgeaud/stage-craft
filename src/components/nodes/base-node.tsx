@@ -4,9 +4,8 @@ import { cn } from "@/lib/utils"
 import { Handle, Position } from "@xyflow/react"
 import { cva } from "class-variance-authority"
 import {
-  ArrowRight,
   Clock,
-  GitBranch,
+  Hand,
   Lightbulb,
   Music,
   Play,
@@ -35,12 +34,10 @@ const nodeVariants = cva(
           "bg-node-video/20 border-node-video/20 data-[selected=true]:border-node-video *:data-[slot=handle]:bg-node-video *:data-[slot=node-icon]:text-node-video *:data-[slot=node-icon]:bg-node-video/30",
         "light-preset":
           "bg-node-light/20 border-node-light/20 data-[selected=true]:border-node-light *:data-[slot=handle]:bg-node-light *:data-[slot=node-icon]:text-node-light *:data-[slot=node-icon]:bg-node-light/30",
-        transition:
-          "bg-node-transition/20 border-node-transition/20 data-[selected=true]:border-node-transition *:data-[slot=handle]:bg-node-transition *:data-[slot=node-icon]:text-node-transition *:data-[slot=node-icon]:bg-node-transition/30",
         delay:
           "bg-node-delay/20 border-node-delay/20 data-[selected=true]:border-node-delay *:data-[slot=handle]:bg-node-delay *:data-[slot=node-icon]:text-node-delay *:data-[slot=node-icon]:bg-node-delay/30",
-        condition:
-          "bg-node-condition/20 border-node-condition/20 data-[selected=true]:border-node-condition *:data-[slot=handle]:bg-node-condition *:data-[slot=node-icon]:text-node-condition *:data-[slot=node-icon]:bg-node-condition/30",
+        trigger:
+          "bg-node-trigger/20 border-node-trigger/20 data-[selected=true]:border-node-trigger *:data-[slot=handle]:bg-node-trigger *:data-[slot=node-icon]:text-node-trigger *:data-[slot=node-icon]:bg-node-trigger/30",
         start:
           "bg-node-start/20 border-node-start/20 data-[selected=true]:border-node-start *:data-[slot=handle]:bg-node-start *:data-[slot=node-icon]:text-node-start *:data-[slot=node-icon]:bg-node-start/30",
       },
@@ -55,16 +52,14 @@ const resolveIcon = ({ type }: { type: string }) => {
   switch (type) {
     case "light-preset":
       return Lightbulb
-    case "transition":
-      return ArrowRight
+    case "trigger":
+      return Hand
     case "audio":
       return Music
     case "video":
       return Video
     case "delay":
       return Clock
-    case "condition":
-      return GitBranch
     default:
       return Play
   }

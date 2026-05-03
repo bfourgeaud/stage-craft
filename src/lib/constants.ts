@@ -1,4 +1,4 @@
-import { FixtureChannel, FixtureDefinition, Project } from "./types"
+import { FixtureChannel, FixtureDefinition, Project, Transition } from "./types"
 
 export const CHANNEL_TYPES: {
   value: FixtureChannel["type"]
@@ -17,6 +17,19 @@ export const CHANNEL_TYPES: {
   { value: "custom", label: "Custom", color: "bg-muted-foreground" },
   { value: "empty", label: "Empty", color: "bg-background" },
 ]
+
+export enum Events {
+  SHOW_MEDIA = "show-media",
+  PLAY_MEDIA = "play-media",
+  PAUSE_MEDIA = "pause-media",
+  STOP_MEDIA = "stop-media",
+  PROJECTION_READY = "projection-ready",
+}
+
+export const DEFAULT_TRANSITION: Transition = {
+  duration: 2,
+  easing: "ease-in-out",
+}
 
 export const DEFAULT_PROJECT: Omit<Project, "id"> = {
   name: "New project",

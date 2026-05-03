@@ -43,12 +43,12 @@
 
   /* Custom theatre colors */
   --node-light: oklch(0.7 0.18 45);
-  --node-transition: oklch(0.65 0.2 250);
   --node-audio: oklch(0.55 0.15 145);
   --node-video: oklch(0.6 0.2 320);
   --node-delay: oklch(0.6 0.1 200);
-  --node-condition: oklch(0.65 0.15 30);
+  --node-trigger: oklch(0.65 0.15 30);
   --node-start: oklch(0.55 0.18 145);
+
   --dmx-active: oklch(0.7 0.18 45);
   --dmx-inactive: oklch(0.25 0.01 260);
 }
@@ -62,11 +62,10 @@
   --font-sans: "Geist Variable", sans-serif;
   --font-mono: "Geist Mono", "Geist Mono Fallback";
   --color-node-light: var(--node-light);
-  --color-node-transition: var(--node-transition);
   --color-node-audio: var(--node-audio);
   --color-node-video: var(--node-video);
   --color-node-delay: var(--node-delay);
-  --color-node-condition: var(--node-condition);
+  --color-node-trigger: var(--node-trigger);
   --color-node-start: var(--node-start);
   --color-dmx-active: var(--dmx-active);
   --color-dmx-inactive: var(--dmx-inactive);

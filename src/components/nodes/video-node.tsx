@@ -10,8 +10,11 @@ import {
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import { useAssets } from "@/hooks/use-assets"
+import { DEFAULT_TRANSITION } from "@/lib/constants"
 import type { VideoData } from "@/lib/types"
 import { Node, type NodeProps } from "@xyflow/react"
+import { useState } from "react"
+import { TransitionField } from "../blocks/transition-field"
 import { BaseNode } from "./base-node"
 import { useNodeSettings } from "./use-node-settings"
 
@@ -22,6 +25,14 @@ export function VideoNode({
 }: NodeProps<Node & { data: VideoData }>) {
   const assets = useAssets("video")
   const { localData, setLocalData, handleSave } = useNodeSettings(id, data)
+  const [hasTranstion, setHasTranstion] = useState(!!data.transition)
+  const toggleTransition = (val: boolean) => {
+    setHasTranstion(val)
+    setLocalData({
+      ...localData,
+      transition: val ? DEFAULT_TRANSITION : undefined,
+    })
+  }
 
   return (
     <BaseNode
@@ -101,6 +112,23 @@ export function VideoNode({
           onCheckedChange={(v) => setLocalData({ ...localData, loop: v })}
         />
         <Label>Loop</Label>
+      </div>
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center space-x-2">
+          <Switch
+            id="set-transition"
+            checked={hasTranstion}
+            onCheckedChange={toggleTransition}
+          />
+          <Label htmlFor="set-transition">Transition</Label>
+        </div>
+
+        {localData.transition && (
+          <TransitionField
+            value={localData.transition}
+            onChange={(v) => setLocalData({ ...localData, transition: v })}
+          />
+        )}
       </div>
     </BaseNode>
   )

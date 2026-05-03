@@ -1,14 +1,17 @@
 import type {
   AudioData,
-  ConditionData,
   DelayData,
   LightPresetData,
   Scene,
   SceneNode,
-  TransitionData,
+  TriggerData,
   VideoData,
 } from "@/lib/types"
+import { invoke } from "@tauri-apps/api/core"
+import { emit, listen } from "@tauri-apps/api/event"
 import { create } from "zustand"
+import { Events } from "../constants"
+import { decompressUniverse } from "../dmx-utils"
 import { useDMXStore } from "./dmx-store"
 import { useProjectStore } from "./project-store"
 
@@ -17,7 +20,6 @@ interface PlaybackState {
   isPaused: boolean
   currentSceneId: string | null
   currentNodeId: string | null
-  nextNodeId: string | null
   executionStack: string[]
   startTime: number | null
 
@@ -28,11 +30,8 @@ interface PlaybackState {
     label?: string
   }
 
-  // Audio/Video elements
-  audioElements: Map<string, HTMLAudioElement>
-  videoElements: Map<string, HTMLVideoElement>
-
   // Actions
+  init: () => Promise<void>
   play: (sceneId: string) => void
   pause: () => void
   resume: () => void
@@ -40,12 +39,6 @@ interface PlaybackState {
   goToNode: (nodeId: string) => void
   triggerNext: () => void
   executeNode: (node: SceneNode, scene: Scene) => Promise<void>
-
-  // Media management
-  registerAudioElement: (id: string, element: HTMLAudioElement) => void
-  registerVideoElement: (id: string, element: HTMLVideoElement) => void
-  unregisterAudioElement: (id: string) => void
-  unregisterVideoElement: (id: string) => void
 }
 
 // Easing functions
@@ -68,8 +61,25 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
   executionStack: [],
   startTime: null,
   waitingFor: { type: null },
-  audioElements: new Map(),
-  videoElements: new Map(),
+
+  init: async () => {
+    try {
+      await invoke("open_projection_window")
+
+      // On crée une promesse qui se résout au premier événement "projection-ready"
+      const projectionReady = listen(Events.PROJECTION_READY, () => {})
+
+      // On utilise Promise.race pour mettre un timer sur l'attente
+      await Promise.race([
+        projectionReady,
+        new Promise((_, reject) => setTimeout(() => reject("timeout"), 3000)),
+      ]).catch(() =>
+        console.warn("Le projecteur a mis trop de temps à répondre."),
+      )
+    } catch (e) {
+      console.error("Erreur lors de l'ouverture du projecteur", e)
+    }
+  },
 
   play: async (sceneId) => {
     const project = useProjectStore.getState().project
@@ -92,39 +102,30 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
 
     // Execute from start
     await get().executeNode(startNode, scene)
+
+    console.log("Playback started")
   },
 
   pause: () => {
     set({ isPaused: true })
-    // Pause all audio/video
-    const { audioElements, videoElements } = get()
-    audioElements.forEach((el) => el.pause())
-    videoElements.forEach((el) => el.pause())
+    // TODO invoke RUST pause all video
+    invoke("pause_all_audio")
+    emit(Events.PAUSE_MEDIA)
+    console.log("Playback paused")
   },
 
   resume: () => {
     set({ isPaused: false })
-    // Resume audio/video
-    const { audioElements, videoElements } = get()
-    audioElements.forEach((el) => {
-      if (el.dataset.wasPlaying === "true") el.play()
-    })
-    videoElements.forEach((el) => {
-      if (el.dataset.wasPlaying === "true") el.play()
-    })
+    // TODO invoke RUST resume all video
+    invoke("resume_all_audio")
+    emit(Events.PLAY_MEDIA)
+    console.log("Playback resumed")
   },
 
   stop: () => {
     // Stop all audio/video
-    const { audioElements, videoElements } = get()
-    audioElements.forEach((el) => {
-      el.pause()
-      el.currentTime = 0
-    })
-    videoElements.forEach((el) => {
-      el.pause()
-      el.currentTime = 0
-    })
+    invoke("stop_all_audio")
+    invoke("close_projection_window")
 
     // Clear manual triggers
     manualTriggerResolves = []
@@ -137,11 +138,12 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
       isPaused: false,
       currentSceneId: null,
       currentNodeId: null,
-      nextNodeId: null,
       executionStack: [],
       startTime: null,
       waitingFor: { type: null },
     })
+
+    console.log("Playback stopped")
   },
 
   goToNode: (nodeId) => {
@@ -152,22 +154,21 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
     const resolves = [...manualTriggerResolves]
     manualTriggerResolves = []
     resolves.forEach((resolve) => resolve())
+
+    console.log("Trigger next")
   },
 
   executeNode: async (node, scene) => {
+    console.log("Executing node", node.type, node.id)
     const { isPaused, isPlaying } = get()
     if (!isPlaying || isPaused) return
 
     // Find next node for preview
     const outgoingEdges = scene.edges.filter((e) => e.source === node.id)
-    const firstNextNode =
-      outgoingEdges.length > 0
-        ? scene.nodes.find((n) => n.id === outgoingEdges[0].target)
-        : null
 
     set({
       currentNodeId: node.id,
-      nextNodeId: firstNextNode?.id || null,
+      executionStack: [...outgoingEdges.map((e) => e.target)],
       waitingFor: { type: null },
     })
 
@@ -183,109 +184,28 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
         const data = node.data as LightPresetData
         const dmxStore = useDMXStore.getState()
 
-        data.fixtures.forEach((fixtureData) => {
-          const fixture = project.fixtures.find(
-            (f) => f.id === fixtureData.fixtureId,
-          )
-          if (!fixture) return
+        const preset = project.presets.find((p) => p.id === data.presetId)
+        if (!preset) return
 
-          const channels = fixtureData.channels.map((ch) => ({
-            channel: fixture.startChannel + ch.offset,
-            value: ch.value,
-          }))
-          dmxStore.setChannels(channels)
-        })
-        break
-      }
-
-      case "transition": {
-        const data = node.data as TransitionData
-        const dmxStore = useDMXStore.getState()
-        const startUniverse = [...dmxStore.universe]
-
-        // Find target preset if specified
-        let targetUniverse = new Array(512).fill(0)
-        if (data.targetPresetId) {
-          // Find the target node and get its values
-          const targetNode = scene.nodes.find(
-            (n) => n.id === data.targetPresetId,
-          )
-          if (targetNode && targetNode.type === "light-preset") {
-            const targetData = targetNode.data as LightPresetData
-            targetData.fixtures.forEach((fixtureData) => {
-              const fixture = project.fixtures.find(
-                (f) => f.id === fixtureData.fixtureId,
-              )
-              if (!fixture) return
-              fixtureData.channels.forEach((ch) => {
-                targetUniverse[fixture.startChannel + ch.offset - 1] = ch.value
-              })
-            })
-          }
-        }
-
-        // Animate transition
-        const duration = data.duration * 1000
-        const transitionStartTime = Date.now()
-        const easing = easings[data.easing] || easings.linear
-
-        set({
-          waitingFor: {
-            type: "time",
-            remainingMs: duration,
-            label: `Transition: ${data.duration}s`,
-          },
-        })
-
-        while (Date.now() - transitionStartTime < duration) {
-          if (!get().isPlaying || get().isPaused) break
-
-          const elapsed = Date.now() - transitionStartTime
-          const remaining = duration - elapsed
-          set({
-            waitingFor: {
-              type: "time",
-              remainingMs: remaining,
-              label: `Transition: ${(remaining / 1000).toFixed(1)}s`,
-            },
-          })
-
-          const progress = easing(Math.min(elapsed / duration, 1))
-
-          const interpolated = startUniverse.map((startVal, i) => {
-            const targetVal = targetUniverse[i]
-            return Math.round(startVal + (targetVal - startVal) * progress)
-          })
-
-          dmxStore.setUniverse(interpolated)
-          await new Promise((resolve) => setTimeout(resolve, 25)) // ~40fps
-        }
-        set({ waitingFor: { type: null } })
+        const fullUniverse = decompressUniverse(preset.universe)
+        dmxStore.setUniverse(fullUniverse)
         break
       }
 
       case "audio": {
         const data = node.data as AudioData
         const asset = project.mediaAssets.find((a) => a.id === data.assetId)
-        const { audioElements } = get()
-
-        if (asset && audioElements.has(asset.id)) {
-          const audio = audioElements.get(asset.id)!
-          audio.volume = data.volume
-          audio.loop = data.loop
-
-          switch (data.action) {
-            case "play":
-              audio.currentTime = 0
-              await audio.play()
-              break
-            case "pause":
-              audio.pause()
-              break
-            case "stop":
-              audio.pause()
-              audio.currentTime = 0
-              break
+        if (asset) {
+          if (data.action === "play") {
+            // On appelle Rust directement
+            await invoke("play_audio", {
+              assetId: asset.id,
+              path: asset.url, // Le chemin absolu du fichier
+              volume: data.volume,
+              loopAsset: data.loop,
+            })
+          } else if (data.action === "stop") {
+            await invoke("stop_audio", { assetId: asset.id })
           }
         }
         break
@@ -294,24 +214,22 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
       case "video": {
         const data = node.data as VideoData
         const asset = project.mediaAssets.find((a) => a.id === data.assetId)
-        const { videoElements } = get()
 
-        if (asset && videoElements.has(asset.id)) {
-          const video = videoElements.get(asset.id)!
-          video.volume = data.volume
-          video.loop = data.loop
-
+        if (asset) {
           switch (data.action) {
             case "play":
-              video.currentTime = 0
-              await video.play()
+              await emit(Events.SHOW_MEDIA, {
+                asset,
+                fadeIn: data.transition?.duration,
+                loop: data.loop,
+                volume: data.volume,
+              })
               break
             case "pause":
-              video.pause()
+              await emit(Events.PAUSE_MEDIA)
               break
             case "stop":
-              video.pause()
-              video.currentTime = 0
+              await emit(Events.STOP_MEDIA)
               break
           }
         }
@@ -340,61 +258,20 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
         break
       }
 
-      case "condition": {
-        const data = node.data as ConditionData
+      case "trigger": {
+        const data = node.data as TriggerData
 
-        switch (data.conditionType) {
-          case "manual":
-            set({
-              waitingFor: { type: "manual", label: "Press > to continue" },
-            })
-            // Wait for manual trigger
-            await new Promise<void>((resolve) => {
-              manualTriggerResolves.push(resolve)
-            })
-            set({ waitingFor: { type: null } })
-            break
-
-          case "time":
-            if (data.value) {
-              const waitMs = data.value * 1000
-              const waitStart = Date.now()
-              while (Date.now() - waitStart < waitMs) {
-                if (!get().isPlaying || get().isPaused) break
-                const remaining = waitMs - (Date.now() - waitStart)
-                set({
-                  waitingFor: {
-                    type: "time",
-                    remainingMs: remaining,
-                    label: `Wait: ${(remaining / 1000).toFixed(1)}s`,
-                  },
-                })
-                await new Promise((resolve) => setTimeout(resolve, 100))
-              }
-              set({ waitingFor: { type: null } })
-            }
-            break
-
-          case "audio-end":
-            set({
-              waitingFor: {
-                type: "audio-end",
-                label: "Waiting for audio to end",
-              },
-            })
-            // TODO: Implement audio end detection
-            break
-
-          case "video-end":
-            set({
-              waitingFor: {
-                type: "video-end",
-                label: "Waiting for video to end",
-              },
-            })
-            // TODO: Implement video end detection
-            break
-        }
+        set({
+          waitingFor: {
+            type: "manual",
+            label: data.label || "Press > to continue",
+          },
+        })
+        // Wait for manual trigger
+        await new Promise<void>((resolve) => {
+          manualTriggerResolves.push(resolve)
+        })
+        set({ waitingFor: { type: null } })
         break
       }
     }
@@ -408,33 +285,5 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
         }
       }),
     )
-  },
-
-  registerAudioElement: (id, element) => {
-    const { audioElements } = get()
-    const newMap = new Map(audioElements)
-    newMap.set(id, element)
-    set({ audioElements: newMap })
-  },
-
-  registerVideoElement: (id, element) => {
-    const { videoElements } = get()
-    const newMap = new Map(videoElements)
-    newMap.set(id, element)
-    set({ videoElements: newMap })
-  },
-
-  unregisterAudioElement: (id) => {
-    const { audioElements } = get()
-    const newMap = new Map(audioElements)
-    newMap.delete(id)
-    set({ audioElements: newMap })
-  },
-
-  unregisterVideoElement: (id) => {
-    const { videoElements } = get()
-    const newMap = new Map(videoElements)
-    newMap.delete(id)
-    set({ videoElements: newMap })
   },
 }))

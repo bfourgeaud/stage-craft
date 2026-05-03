@@ -17,7 +17,6 @@ import { useProjectStore } from "@/lib/stores/project-store"
 import type { MediaAsset, SceneNode } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import {
-  ArrowRight,
   ChevronRight,
   Clock,
   Hand,
@@ -32,7 +31,7 @@ import {
   Volume2,
   Zap,
 } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { StageOverview } from "./stage-overview"
 
 export function LiveMode() {
@@ -43,7 +42,7 @@ export function LiveMode() {
     isPaused,
     currentSceneId,
     currentNodeId,
-    nextNodeId,
+    executionStack,
     waitingFor,
     play,
     pause,
@@ -119,23 +118,32 @@ export function LiveMode() {
 
   const currentScene = project?.scenes.find((s) => s.id === currentSceneId)
   const currentNode = currentScene?.nodes.find((n) => n.id === currentNodeId)
-  const nextNode = currentScene?.nodes.find((n) => n.id === nextNodeId)
+
+  const nextNodes = useMemo(
+    () =>
+      currentScene
+        ? executionStack
+            .map((nodeId) =>
+              currentScene.nodes.find((node) => node.id === nodeId),
+            )
+            .filter(Boolean)
+        : [],
+    [currentScene, executionStack],
+  )
 
   const getNodeIcon = (node: SceneNode | undefined) => {
     if (!node) return null
     switch (node.type) {
       case "light-preset":
         return <Lightbulb className="h-4 w-4 text-node-light" />
-      case "transition":
-        return <ArrowRight className="h-4 w-4 text-node-transition" />
+      case "trigger":
+        return <Hand className="h-4 w-4 text-node-transition" />
       case "audio":
         return <Music className="h-4 w-4 text-node-audio" />
       case "video":
         return <Video className="h-4 w-4 text-node-video" />
       case "delay":
         return <Clock className="h-4 w-4 text-node-delay" />
-      case "condition":
-        return <Hand className="h-4 w-4 text-node-condition" />
       default:
         return <Play className="h-4 w-4 text-node-start" />
     }
@@ -265,11 +273,18 @@ export function LiveMode() {
               <span className="text-xs text-muted-foreground uppercase tracking-wider">
                 Next
               </span>
-              <div className="flex items-center gap-2 bg-card/50 px-3 py-1.5 rounded-md border border-dashed">
-                {getNodeIcon(nextNode)}
-                <span className="text-sm text-muted-foreground">
-                  {nextNode?.data.label || "End"}
-                </span>
+              <div className="grid gap-2">
+                {nextNodes.map((nextNode) => (
+                  <div
+                    key={nextNode?.id}
+                    className="flex items-center gap-2 bg-card/50 px-3 py-1.5 rounded-md border border-dashed"
+                  >
+                    {getNodeIcon(nextNode)}
+                    <span className="text-sm text-muted-foreground">
+                      {nextNode?.data.label || "End"}
+                    </span>
+                  </div>
+                ))}
               </div>
             </div>
 
