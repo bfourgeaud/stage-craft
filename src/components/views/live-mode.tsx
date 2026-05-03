@@ -42,6 +42,7 @@ export function LiveMode() {
     currentSceneId,
     currentNodeId,
     executionStack,
+    activeProcesses,
     waitingFor,
     goLive,
     quit,
@@ -475,8 +476,11 @@ interface MediaPreviewItemProps {
 }
 
 function MediaPreviewItem({ asset }: MediaPreviewItemProps) {
-  const [isPlaying, setIsPlaying] = useState(false)
-  //TODO : Get playing state from Rust backend
+  const { activeProcesses } = usePlaybackStore()
+
+  const isPlaying = useMemo(() => {
+    return activeProcesses.some((p) => p.mediaId === asset.id)
+  }, [activeProcesses, asset.id])
 
   return (
     <div

@@ -18,7 +18,6 @@ import {
 } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import {
-  ChevronRightIcon,
   Clock,
   Hand,
   Lightbulb,
@@ -314,7 +313,7 @@ function Player({ scene }: { scene: Scene }) {
     isPlaying,
     isPaused,
     currentNodeId,
-    executionStack,
+    activeProcesses,
     waitingFor,
     init,
     play,
@@ -327,14 +326,6 @@ function Player({ scene }: { scene: Scene }) {
   const currentNode = useMemo(
     () => scene.nodes.find((node) => node.id === currentNodeId),
     [scene, currentNodeId],
-  )
-
-  const nextNodes = useMemo(
-    () =>
-      executionStack.map((nodeId) =>
-        scene.nodes.find((node) => node.id === nodeId),
-      ),
-    [scene, executionStack],
   )
 
   return (
@@ -378,16 +369,6 @@ function Player({ scene }: { scene: Scene }) {
                   {waitingFor.label && <p>{waitingFor.label}</p>}
                 </div>
               )}
-            </div>
-
-            <ChevronRightIcon className="size-4 shrink-0" />
-
-            <div className="grid gap-2">
-              {nextNodes.map((node) => (
-                <div key={node?.id} className="border p-2 rounded-md">
-                  <p>{node?.data.label}</p>
-                </div>
-              ))}
             </div>
           </div>
         )}

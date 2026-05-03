@@ -16,14 +16,23 @@ import { decompressUniverse } from "../dmx-utils"
 import { useDMXStore } from "./dmx-store"
 import { useProjectStore } from "./project-store"
 
+interface ActiveProcess {
+  nodeId: string // ID unique (ex: nodeId)
+  mediaId?: string
+  type: "audio" | "video" | "light-preset"
+  label: string
+  startTime: number
+}
+
 interface PlaybackState {
   isLive: boolean
   isPlaying: boolean
   isPaused: boolean
   currentSceneId: string | null
   currentNodeId: string | null
-  executionStack: string[]
   startTime: number | null
+  executionStack: string[]
+  activeProcesses: ActiveProcess[]
 
   // Waiting state for conditions/delays
   waitingFor: {
@@ -63,9 +72,10 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
   currentSceneId: null,
   currentNodeId: null,
   nextNodeId: null,
-  executionStack: [],
   startTime: null,
   waitingFor: { type: null },
+  executionStack: [],
+  activeProcesses: [],
 
   init: async () => {
     try {
@@ -126,7 +136,6 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
 
   pause: () => {
     set({ isPaused: true })
-    // TODO invoke RUST pause all video
     invoke("pause_all_audio")
     emit(Events.PAUSE_MEDIA)
     console.log("Playback paused")
@@ -134,7 +143,6 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
 
   resume: () => {
     set({ isPaused: false })
-    // TODO invoke RUST resume all video
     invoke("resume_all_audio")
     emit(Events.PLAY_MEDIA)
     console.log("Playback resumed")
@@ -156,9 +164,10 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
       isPaused: false,
       currentSceneId: null,
       currentNodeId: null,
-      executionStack: [],
       startTime: null,
       waitingFor: { type: null },
+      executionStack: [],
+      activeProcesses: [],
     })
 
     console.log("Playback stopped")
@@ -186,8 +195,8 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
 
     set({
       currentNodeId: node.id,
-      executionStack: [...outgoingEdges.map((e) => e.target)],
       waitingFor: { type: null },
+      executionStack: [...outgoingEdges.map((e) => e.target)],
     })
 
     const project = useProjectStore.getState().project
@@ -199,6 +208,11 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
         if (data.stopMedia) {
           await emit(Events.STOP_MEDIA)
           await invoke("stop_all_audio")
+          set((state) => ({
+            activeProcesses: state.activeProcesses.filter(
+              (p) => !["video", "audio"].includes(p.type),
+            ),
+          }))
         }
         // Just proceed to next
         break
@@ -212,6 +226,19 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
 
         const fullUniverse = decompressUniverse(preset.universe)
         dmxStore.setUniverse(fullUniverse)
+
+        set((state) => ({
+          activeProcesses: [
+            // Only one light preset at a time
+            ...state.activeProcesses.filter((p) => p.type !== "light-preset"),
+            {
+              nodeId: node.id,
+              type: data.type,
+              label: data.label,
+              startTime: Date.now(),
+            },
+          ],
+        }))
         break
       }
 
@@ -228,6 +255,19 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
               volume: data.volume,
               loopAsset: data.loop,
             })
+
+            set((state) => ({
+              activeProcesses: [
+                ...state.activeProcesses,
+                {
+                  nodeId: node.id,
+                  mediaId: asset.id,
+                  type: data.type,
+                  label: data.label,
+                  startTime: Date.now(),
+                },
+              ],
+            }))
             break
           case "pause":
             asset
@@ -235,9 +275,21 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
               : await invoke("pause_all_audio")
             break
           case "stop":
-            asset
-              ? await invoke("stop_audio", { assetId: asset.id })
-              : await invoke("stop_all_audio")
+            if (asset) {
+              await invoke("stop_audio", { assetId: asset.id })
+              set((state) => ({
+                activeProcesses: state.activeProcesses.filter(
+                  (p) => p.mediaId !== asset.id,
+                ),
+              }))
+            } else {
+              await invoke("stop_all_audio")
+              set((state) => ({
+                activeProcesses: state.activeProcesses.filter(
+                  (p) => p.type !== "audio",
+                ),
+              }))
+            }
             break
         }
         break
@@ -256,12 +308,30 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
               loop: data.loop,
               volume: data.volume,
             })
+            set((state) => ({
+              activeProcesses: [
+                // Only one video at a time
+                ...state.activeProcesses.filter((p) => p.type !== "video"),
+                {
+                  nodeId: node.id,
+                  mediaId: asset.id,
+                  type: data.type,
+                  label: data.label,
+                  startTime: Date.now(),
+                },
+              ],
+            }))
             break
           case "pause":
             await emit(Events.PAUSE_MEDIA)
             break
           case "stop":
             await emit(Events.STOP_MEDIA)
+            set((state) => ({
+              activeProcesses: state.activeProcesses.filter(
+                (p) => p.type !== "video",
+              ),
+            }))
             break
         }
         break
