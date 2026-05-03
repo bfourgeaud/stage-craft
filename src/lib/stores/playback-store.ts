@@ -80,6 +80,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
   init: async () => {
     try {
       await invoke("open_projection_window")
+      useDMXStore.getState().setUniverse(new Uint8Array(512).fill(0))
 
       // On crée une promesse qui se résout au premier événement "projection-ready"
       const projectionReady = listen(Events.PROJECTION_READY, () => {})
@@ -225,7 +226,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
         if (!preset) return
 
         const fullUniverse = decompressUniverse(preset.universe)
-        dmxStore.setUniverse(fullUniverse)
+        dmxStore.setUniverse(fullUniverse, data.transition)
 
         set((state) => ({
           activeProcesses: [

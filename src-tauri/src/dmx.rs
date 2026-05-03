@@ -24,6 +24,9 @@ pub fn start_dmx_transition(state: State<'_, DmxManager>, target_universe: Vec<u
     let mut target = target_universe;
     target.resize(512, 0);
 
+    println!("Starting DMX transition of {}ms with easing {}", duration_ms, easing);
+    println!("Target universe: {:?}", &target[0..24]);
+    
     let mut transition_lock = state.current_transition.lock().unwrap();
     *transition_lock = Some(Transition {
         start_universe: current_u,
@@ -84,11 +87,46 @@ pub fn close_dmx_port(state: State<'_, DmxManager>) -> Result<(), String> {
 
 #[tauri::command]
 pub fn update_dmx_universe(state: State<'_, DmxManager>, new_universe: Vec<u8>) {
+    println!("DMX: Mise à jour de l'univers DMX.");
     let mut universe = state.universe.lock().unwrap();
     // On s'assure de toujours avoir 512 canaux
     let mut sanitized = new_universe;
     sanitized.resize(512, 0);
+
+    println!("Target universe: {:?}", &sanitized[0..24]);
+    // 1. Annuler toute transition en cours d'abord !
+    let mut transition = state.current_transition.lock().unwrap();
+    *transition = None;
+    drop(transition);
+
     *universe = sanitized;
+}
+
+/// Calcule l'univers intermédiaire à un instant T
+/// Retourne (L'univers calculé, si la transition est terminée)
+fn interpolate_state(t: &Transition) -> (Vec<u8>, bool) {
+    let elapsed = t.start_time.elapsed().as_secs_f32();
+    let duration = t.duration.as_secs_f32();
+    
+    // On sature le progrès à 1.0
+    let mut progress = if duration > 0.0 { (elapsed / duration).min(1.0) } else { 1.0 };
+    let eased = apply_easing(progress, &t.easing);
+    let is_finished = progress >= 1.0;
+
+    if is_finished { progress = 1.0; } // On cap à 1.0
+
+    // Log de debug pour voir le temps s'écouler
+    println!("DEBUG: Progress: {:.2}% | Elapsed: {:.3}s / Duration: {:.3}s", progress * 100.0, elapsed, duration);
+
+    let mut calculated_universe = vec![0; 512];
+    
+    for i in 0..512 {
+        let start = *t.start_universe.get(i).unwrap_or(&0) as f32;
+        let end = *t.target_universe.get(i).unwrap_or(&0) as f32;
+        calculated_universe[i] = (start + (end - start) * eased).round() as u8;
+    }
+
+    (calculated_universe, is_finished)
 }
 
 // Le moteur de rendu DMX (Thread séparé)
@@ -100,29 +138,19 @@ pub fn spawn_dmx_thread(manager: &DmxManager) {
     thread::spawn(move || {
         loop {
 
-            // 1. Gérer la transition
+            // --- 1. LOGIC DE TRANSITION & MISE À JOUR ---
             {
-                let transition_lock = transition_clone.lock().unwrap();
-                let mut universe_lock = universe_clone.lock().unwrap();
-
-                if let Some(t) = transition_lock.as_ref() {
-                    let elapsed = t.start_time.elapsed().as_secs_f32();
-                    let duration = t.duration.as_secs_f32();
+                let mut trans_lock = transition_clone.lock().unwrap();
+                if let Some(transition) = trans_lock.as_ref() {
+                    let (computed_universe, is_finished) = interpolate_state(transition);
                     
-                    if elapsed >= duration {
-                        // Fin de transition
-                        *universe_lock = t.target_universe.clone();
-                        drop(transition_lock); // On libère pour pouvoir modifier
-                        let mut t_lock = transition_clone.lock().unwrap();
-                        *t_lock = None;
-                    } else {
-                        // Calcul de l'interpolation
-                        let progress = apply_easing(elapsed / duration, &t.easing);
-                        for i in 0..512 {
-                            let start = t.start_universe[i] as f32;
-                            let end = t.target_universe[i] as f32;
-                            universe_lock[i] = (start + (end - start) * progress).round() as u8;
-                        }
+                    // CRUCIAL : Mettre à jour l'univers réel avec le calcul de l'interpolation
+                    let mut universe_lock = universe_clone.lock().unwrap();
+                    *universe_lock = computed_universe.clone(); 
+
+                    if is_finished {
+                        println!("TRANSITION: Fin atteinte.");
+                        *trans_lock = None;
                     }
                 }
             }

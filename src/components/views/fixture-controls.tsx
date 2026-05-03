@@ -2,7 +2,9 @@ import { useDMXStore } from "@/lib/stores/dmx-store"
 import { useProjectStore } from "@/lib/stores/project-store"
 import { DMXFixture, FixtureChannel } from "@/lib/types"
 import { cn } from "@/lib/utils"
+import { throttle } from "@tanstack/pacer"
 import { Lightbulb, MinusIcon, PlusIcon, Trash2 } from "lucide-react"
+import { useMemo, useOptimistic, useRef } from "react"
 import { Button } from "../ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card"
 import {
@@ -174,7 +176,28 @@ export function ChannelSlider({
   absoluteChannel: number
   orientation?: "horizontal" | "vertical"
 }) {
+  const [optimisticValue, setOptimisticValue] = useOptimistic(value)
+
+  const onChangeRef = useRef(onChange)
+  onChangeRef.current = onChange
+
+  const throttledChange = useMemo(
+    () =>
+      throttle((val: number) => onChangeRef.current(val), {
+        wait: 25,
+        leading: true,
+        trailing: true,
+      }),
+    [],
+  )
+
   const clamp = (val: number) => Math.min(255, Math.max(0, val))
+
+  const handleChange = (val: number) => {
+    const newVal = clamp(val)
+    setOptimisticValue(newVal)
+    throttledChange(newVal)
+  }
 
   if (channel.type === "empty") return null
   return (
@@ -205,8 +228,8 @@ export function ChannelSlider({
         })}
       >
         <Slider
-          value={[value]}
-          onValueChange={([v]) => onChange(v)}
+          value={[optimisticValue]}
+          onValueChange={([v]) => handleChange(v)}
           min={0}
           max={255}
           step={1}
@@ -214,21 +237,25 @@ export function ChannelSlider({
           orientation={orientation}
         />
         <InputGroup className="w-26 text-xs text-center shrink-0">
-          <InputGroupButton onClick={() => onChange(clamp(value - 1))}>
+          <InputGroupButton
+            onClick={() => handleChange(clamp(optimisticValue - 1))}
+          >
             <MinusIcon />
           </InputGroupButton>
           <InputGroupInput
             type="number"
             min={0}
             max={255}
-            value={value}
+            value={optimisticValue}
             onChange={(e) => {
               const val = parseInt(e.target.value)
-              onChange(isNaN(val) ? 0 : clamp(val))
+              handleChange(isNaN(val) ? 0 : clamp(val))
             }}
             className="[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none text-center"
           />
-          <InputGroupButton onClick={() => onChange(clamp(value + 1))}>
+          <InputGroupButton
+            onClick={() => handleChange(clamp(optimisticValue + 1))}
+          >
             <PlusIcon />
           </InputGroupButton>
         </InputGroup>

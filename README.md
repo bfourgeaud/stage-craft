@@ -24,7 +24,6 @@ Media Playback
 
 PlayBackMode
 -> AutoFollow scenes
--> DMX TransitionTo
 
 Fixture View
 -> Show multiple Lamps for sets of following Red/Green/Blue items
