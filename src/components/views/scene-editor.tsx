@@ -58,8 +58,6 @@ export function FlowEditor({ scene }: { scene: Scene | null }) {
     removeEdge: removeNodeEdge,
   } = useProjectStore()
 
-  const { isPlaying } = usePlaybackStore()
-
   if (!scene) return <EmptyCue />
 
   // Convert scene nodes/edges to React Flow format
@@ -323,7 +321,6 @@ function Player({ scene }: { scene: Scene }) {
     play,
     pause,
     resume,
-    stop,
     quit,
     triggerNext,
   } = usePlaybackStore()
@@ -415,24 +412,6 @@ const isCyclic = ({ params, edges }: { params: Connection; edges: Edge[] }) => {
   }
 
   return check(target)
-}
-
-export function CueEditor({ scene }: { scene: Scene | null }) {
-  if (!scene) return <EmptyCue />
-
-  return (
-    <div className="flex flex-col gap-4 p-4">
-      <div className="border h-24 rounded-md p-2">
-        <div className="bg-node-audio rounded-md h-full w-[300px] cursor-pointer" />
-      </div>
-      <div className="border h-24 rounded-md p-2">
-        <div className="bg-node-light rounded-md h-full w-[300px] cursor-pointer" />
-      </div>
-      <div className="border h-24 rounded-md p-2">
-        <div className="bg-node-video rounded-md h-full w-[300px] cursor-pointer" />
-      </div>
-    </div>
-  )
 }
 
 function EmptyCue() {

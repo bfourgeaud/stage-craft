@@ -13,3 +13,15 @@ Live View
 
 Set masterVolume
 -> Adjust all volumes proportionally
+
+Set master Intensity
+-> Adjust
+
+Media Playback
+-> Show which media is currently plying, and permit manual stop/pause/play
+
+PlayBackMode
+-> AutoFollow scenes
+
+Fixture View
+-> Show multiple Lamps for sets of following Red/Green/Blue items

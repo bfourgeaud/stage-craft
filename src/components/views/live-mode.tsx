@@ -52,14 +52,15 @@ export function LiveMode() {
     triggerNext,
   } = usePlaybackStore()
 
-  const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null)
   const [masterIntensity, setMasterIntensity] = useState(100)
   const [masterVolume, setMasterVolume] = useState(100)
 
-  const handlePlayScene = () => {
-    if (selectedSceneId) {
-      play(selectedSceneId)
-    }
+  const currentScene = project?.scenes.find((s) => s.id === currentSceneId)
+  const currentNode = currentScene?.nodes.find((n) => n.id === currentNodeId)
+
+  const playFirstScene = () => {
+    const firstSceneId = project?.scenes.at(0)?.id
+    firstSceneId && play(firstSceneId)
   }
 
   const handleMasterIntensityChange = (value: number) => {
@@ -88,9 +89,6 @@ export function LiveMode() {
     invoke("set_volume_all_audio", { volume: value / 100 })
     setMasterVolume(value)
   }
-
-  const currentScene = project?.scenes.find((s) => s.id === currentSceneId)
-  const currentNode = currentScene?.nodes.find((n) => n.id === currentNodeId)
 
   const nextNodes = useMemo(
     () =>
@@ -145,7 +143,9 @@ export function LiveMode() {
                   <Button
                     size="lg"
                     variant="outline"
-                    onClick={isPaused ? resume : pause}
+                    onClick={
+                      !isPlaying ? playFirstScene : isPaused ? resume : pause
+                    }
                     disabled={!isLive}
                   >
                     {isPaused || !isPlaying ? (
@@ -174,7 +174,7 @@ export function LiveMode() {
                     variant={"outline"}
                     onClick={triggerNext}
                     className="animate-pulse"
-                    disabled={waitingFor.type !== "manual"}
+                    disabled={waitingFor.type !== "manual" || isPaused}
                   >
                     <SkipForward className="h-5 w-5 mr-2" />
                     Next
@@ -236,7 +236,7 @@ export function LiveMode() {
                       </span>
                     </div>
                   ) : waitingFor.type === "time" ? (
-                    <div className="flex items-center gap-3 bg-node-delay/20 px-4 py-2 rounded-md min-w-[200px]">
+                    <div className="flex items-center gap-3 bg-node-delay/20 px-4 py-2 rounded-md min-w-50">
                       <Clock className="h-4 w-4 text-node-delay" />
                       <div className="flex-1">
                         <div className="flex justify-between text-xs mb-1">
@@ -444,11 +444,9 @@ export function LiveMode() {
                           currentSceneId === scene.id && "ring-2 ring-accent",
                         )}
                         onClick={() => {
-                          setSelectedSceneId(scene.id)
-                          if (!isPlaying) {
-                            play(scene.id)
-                          }
+                          play(scene.id)
                         }}
+                        disabled={!isLive}
                       >
                         <span className="text-2xl font-bold">{index + 1}</span>
                         <span className="text-xs truncate max-w-full">
