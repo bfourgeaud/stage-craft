@@ -70,9 +70,10 @@ interface BaseNodeProps {
   selected: boolean
   label?: string
   subLabel?: string
-  onSave: () => void
+  onSave?: () => void
   onOpen?: () => void
   className?: string
+  readOnly?: boolean
 }
 
 export function BaseNode({
@@ -84,16 +85,19 @@ export function BaseNode({
   onSave,
   onOpen,
   children,
+  readOnly,
 }: PropsWithChildren<BaseNodeProps>) {
   const NodeIcon = resolveIcon(data)
   const [isOpen, setIsOpen] = useState(false)
 
   const handleSave = () => {
-    onSave()
+    if (readOnly) return
+    onSave?.()
     setIsOpen(false)
   }
 
   const handleOpen = (open: boolean) => {
+    if (readOnly) return
     setIsOpen(open)
     open && onOpen?.()
   }
@@ -103,7 +107,7 @@ export function BaseNode({
       data-selected={selected}
       className={cn(nodeVariants({ type: data.type, className }))}
     >
-      {data.type != "start" && (
+      {data.type != "start" && !readOnly && (
         <Handle data-slot="handle" type="target" position={Position.Left} />
       )}
 
@@ -127,28 +131,32 @@ export function BaseNode({
           </div>
         </div>
 
-        <Dialog open={isOpen} onOpenChange={handleOpen}>
-          <DialogTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-6 w-6">
-              <Settings className="h-3 w-3" />
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Settings</DialogTitle>
-            </DialogHeader>
-            <div className="grid gap-4 py-6">{children}</div>
-            <DialogFooter>
-              <DialogClose asChild>
-                <Button variant="outline">Cancel</Button>
-              </DialogClose>
-              <Button onClick={handleSave}>Save</Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        {!readOnly && (
+          <Dialog open={isOpen} onOpenChange={handleOpen}>
+            <DialogTrigger asChild>
+              <Button variant="ghost" size="icon" className="h-6 w-6">
+                <Settings className="h-3 w-3" />
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Settings</DialogTitle>
+              </DialogHeader>
+              <div className="grid gap-4 py-6">{children}</div>
+              <DialogFooter>
+                <DialogClose asChild>
+                  <Button variant="outline">Cancel</Button>
+                </DialogClose>
+                <Button onClick={handleSave}>Save</Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        )}
       </div>
 
-      <Handle data-slot="handle" type="source" position={Position.Right} />
+      {!readOnly && (
+        <Handle data-slot="handle" type="source" position={Position.Right} />
+      )}
     </div>
   )
 }

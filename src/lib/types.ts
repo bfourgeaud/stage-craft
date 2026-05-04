@@ -8,6 +8,12 @@ export interface DMXChannel {
 export type FixtureLayoutType = "line" | "grid" | "circle"
 export const LAYOUT_TYPES: FixtureLayoutType[] = ["line", "grid", "circle"]
 
+export type RenderPoint = {
+  id: string
+  sourceId: string
+  label: string
+}
+
 export interface FixtureLayout {
   type: FixtureLayoutType
   spacing: number
@@ -203,4 +209,12 @@ export interface PlaybackState {
   currentNodeId: string | null
   startTime: number | null
   dmxOutput: number[]
+}
+
+export interface ActiveProcess {
+  nodeId: string
+  mediaId?: string
+  type: "audio" | "video" | "light-preset"
+  label: string
+  startTime: number
 }

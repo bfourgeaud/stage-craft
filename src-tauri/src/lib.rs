@@ -45,7 +45,7 @@ pub fn run() {
             audio::resume_all_audio,
             audio::stop_all_audio,
             audio::set_volume_audio,
-            audio::set_volume_all_audio
+            audio::set_master_volume
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

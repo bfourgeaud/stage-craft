@@ -1,6 +1,7 @@
+import { generateRenderPoints, getSourceValues } from "@/lib/dmx-utils"
 import { useDMXStore } from "@/lib/stores/dmx-store"
 import { useProjectStore } from "@/lib/stores/project-store"
-import type { DMXFixture, FixtureChannel, FixtureLayout } from "@/lib/types"
+import type { DMXFixture, FixtureLayout, RenderPoint } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { cva } from "class-variance-authority"
 import { Lightbulb, Move } from "lucide-react"
@@ -313,95 +314,3 @@ function LightInstance({
     </div>
   )
 }
-
-type RenderPoint = {
-  id: string
-  sourceId: string
-  label: string
-}
-const generateRenderPoints = (fixture: DMXFixture): RenderPoint[] => {
-  const points: RenderPoint[] = []
-
-  // Si pas de groupes (ex: Par White), on crée 1 source par défaut
-  if (!fixture.channels.some((c) => c.type === "group")) {
-    points.push({
-      id: `${fixture.id}-default`,
-      sourceId: fixture.id, // Réfère à la fixture entière
-      label: fixture.name,
-    })
-    return points
-  }
-
-  // Si groupes (ex: Barre LED)
-  fixture.channels.forEach((item) => {
-    if (item.type === "group") {
-      // On crée X instances pour ce groupe
-      for (let i = 0; i < item.instances; i++) {
-        points.push({
-          id: `${item.id}-${i}`,
-          sourceId: item.id, // Réfère au groupe DMX (pour la couleur)
-          label: `${item.label} (${i + 1})`,
-        })
-      }
-    }
-  })
-
-  return points
-}
-
-const getSourceValues = (
-  fixture: DMXFixture,
-  sourceId: string,
-  universe: Uint8Array,
-) => {
-  // On cherche soit le groupe, soit la fixture elle-même
-  const source = fixture.channels.find(
-    (c) => (c.type === "group" && c.id === sourceId) || fixture.id === sourceId,
-  )
-
-  // Si c'est un groupe, on regarde ses sous-canaux
-  const subChannels: FixtureChannel[] =
-    source?.type === "group"
-      ? source.channels
-      : fixture.channels.filter((c) => c.type !== "group")
-
-  const values = mapChannelValues(subChannels, fixture.startChannel, universe)
-
-  // Extraction (exemple simplifié, à adapter selon tes données DMX réelles)
-  const r = values.red?.value ?? 0
-  const g = values.green?.value ?? 0
-  const b = values.blue?.value ?? 0
-
-  // Si on a du RGB, on convertit en Hex, sinon blanc
-  //const hasRGB = [r, g, b].every((c) => c !== undefined)
-
-  const intensity = values.intensity?.value ?? Math.max(r, g, b)
-  const strobe = values.strobe?.value ?? 0
-
-  return {
-    intensity,
-    color: `rgb(${r}, ${g}, ${b})`,
-    strobe,
-  }
-}
-
-const mapChannelValues = (
-  channels: FixtureChannel[],
-  startChannel: number,
-  universe: Uint8Array,
-) =>
-  channels.reduce(
-    (acc, curr) => {
-      const addr = startChannel + curr.offset
-      return {
-        ...acc,
-        [curr.type]: {
-          addr,
-          value: universe[addr - 1],
-        },
-      }
-    },
-    {} as Partial<
-      Record<FixtureChannel["type"], { addr: number; value: number }>
-    >,
-  )

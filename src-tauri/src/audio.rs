@@ -5,13 +5,16 @@ use std::sync::{Arc, Mutex};
 use rodio::{Decoder, DeviceSinkBuilder, Player, MixerDeviceSink, source::Source, mixer::Mixer};
 use tauri::State;
 
+pub struct AudioPlayer {
+    pub player: Player,
+    pub base_volume: f32,
+}
+
 pub struct AudioHandler {
-    // DOIT rester en vie pour que l'OS continue de diffuser du son
     _sink_handle: MixerDeviceSink,
-    // On garde une référence au mixer pour pouvoir ajouter des sons
     mixer: Mixer,
-    // On stocke les players par ID pour pouvoir faire .stop() ou changer le volume
-    players: Arc<Mutex<HashMap<String, Player>>>,
+    players: Arc<Mutex<HashMap<String, AudioPlayer>>>,
+    pub master_volume: Arc<Mutex<f32>>,
 }
 
 impl AudioHandler {
@@ -26,6 +29,7 @@ impl AudioHandler {
             _sink_handle: sink_handle,
             mixer,
             players: Arc::new(Mutex::new(HashMap::new())),
+            master_volume: Arc::new(Mutex::new(1.0)),
         }
     }
 }
@@ -42,12 +46,14 @@ pub fn play_audio(
 
     // Arrêter le son précédent avec le même ID s'il existe
     if let Some(old_player) = players.remove(&asset_id) {
-        old_player.stop();
+        old_player.player.stop();
     }
+
+    let master = *state.master_volume.lock().unwrap();
 
     // 1. Créer un Player connecté au mixer global
     let player = Player::connect_new(&state.mixer);
-    player.set_volume(volume);
+    player.set_volume(volume * master);
 
     // 2. Charger et décoder le fichier
     let file = File::open(&path).map_err(|e| e.to_string())?;
@@ -62,7 +68,10 @@ pub fn play_audio(
     }
 
     // 4. Stocker le player pour garder la lecture active
-    players.insert(asset_id, player);
+    players.insert(asset_id, AudioPlayer {
+        player,
+        base_volume: volume,
+    });
 
     Ok(())
 }
@@ -70,24 +79,24 @@ pub fn play_audio(
 #[tauri::command]
 pub fn stop_audio(asset_id: String, state: State<'_, AudioHandler>) {
     let mut players = state.players.lock().unwrap();
-    if let Some(player) = players.remove(&asset_id) {
-        player.stop();
+    if let Some(p) = players.remove(&asset_id) {
+        p.player.stop();
     }
 }
 
 #[tauri::command]
 pub fn pause_audio(asset_id: String, state: State<'_, AudioHandler>) {
     let players = state.players.lock().unwrap();
-    if let Some(player) = players.get(&asset_id) {
-        player.pause();
+    if let Some(p) = players.get(&asset_id) {
+        p.player.pause();
     }
 }
 
 #[tauri::command]
 pub fn pause_all_audio(state: State<'_, AudioHandler>) {
     let players = state.players.lock().unwrap();
-    for player in players.values() {
-        player.pause();
+    for p in players.values() {
+        p.player.pause();
     }
 }
 
@@ -95,16 +104,16 @@ pub fn pause_all_audio(state: State<'_, AudioHandler>) {
 #[tauri::command]
 pub fn resume_audio(asset_id: String, state: State<'_, AudioHandler>) {
     let players = state.players.lock().unwrap();
-    if let Some(player) = players.get(&asset_id) {
-        player.play();
+    if let Some(p) = players.get(&asset_id) {
+        p.player.play();
     }
 }
 
 #[tauri::command]
 pub fn resume_all_audio(state: State<'_, AudioHandler>) {
     let players = state.players.lock().unwrap();
-    for player in players.values() {
-        player.play();
+    for p in players.values() {
+        p.player.play();
     }
 }
 
@@ -117,16 +126,22 @@ pub fn stop_all_audio(state: State<'_, AudioHandler>) {
 
 #[tauri::command]
 pub fn set_volume_audio(asset_id: String, volume: f32, state: State<'_, AudioHandler>) {
-    let players = state.players.lock().unwrap();
-    if let Some(player) = players.get(&asset_id) {
-        player.set_volume(volume);
+    let master = *state.master_volume.lock().unwrap();
+    let mut players = state.players.lock().unwrap();
+    if let Some(p) = players.get_mut(&asset_id) {
+        p.base_volume = volume;
+        p.player.set_volume(volume * master);
     }
 }
 
 #[tauri::command]
-pub fn set_volume_all_audio(volume: f32, state: State<'_, AudioHandler>) {
+pub fn set_master_volume(volume: f32, state: State<'_, AudioHandler>) {
+    let mut master_lock = state.master_volume.lock().unwrap();
+    *master_lock = volume;
+    
     let players = state.players.lock().unwrap();
-    for player in players.values() {
-        player.set_volume(volume);
+    for p in players.values() {
+        // Applique le nouveau calcul sur chaque player rodio
+        p.player.set_volume(p.base_volume * volume);
     }
 }

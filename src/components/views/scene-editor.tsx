@@ -350,10 +350,14 @@ function Player({ scene }: { scene: Scene }) {
             </Button>
           </ButtonGroup>
           <ButtonGroup>
-            <Button variant={"outline"} onClick={quit}>
+            <Button variant={"outline"} onClick={quit} disabled={!isPlaying}>
               <SquareIcon />
             </Button>
-            <Button variant={"outline"} onClick={triggerNext}>
+            <Button
+              variant={"outline"}
+              onClick={triggerNext}
+              disabled={!isPlaying}
+            >
               <SkipForwardIcon />
             </Button>
           </ButtonGroup>

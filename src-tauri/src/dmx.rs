@@ -24,8 +24,8 @@ pub fn start_dmx_transition(state: State<'_, DmxManager>, target_universe: Vec<u
     let mut target = target_universe;
     target.resize(512, 0);
 
-    println!("Starting DMX transition of {}ms with easing {}", duration_ms, easing);
-    println!("Target universe: {:?}", &target[0..24]);
+    println!("[DMX]: Start transtition ({}ms - {})", duration_ms, easing);
+    //println!("Target universe: {:?}", &target[0..24]);
     
     let mut transition_lock = state.current_transition.lock().unwrap();
     *transition_lock = Some(Transition {
@@ -87,13 +87,13 @@ pub fn close_dmx_port(state: State<'_, DmxManager>) -> Result<(), String> {
 
 #[tauri::command]
 pub fn update_dmx_universe(state: State<'_, DmxManager>, new_universe: Vec<u8>) {
-    println!("DMX: Mise à jour de l'univers DMX.");
+    println!("[DMX]: Update");
     let mut universe = state.universe.lock().unwrap();
     // On s'assure de toujours avoir 512 canaux
     let mut sanitized = new_universe;
     sanitized.resize(512, 0);
 
-    println!("Target universe: {:?}", &sanitized[0..24]);
+    //println!("Target universe: {:?}", &sanitized[0..24]);
     // 1. Annuler toute transition en cours d'abord !
     let mut transition = state.current_transition.lock().unwrap();
     *transition = None;
@@ -116,7 +116,7 @@ fn interpolate_state(t: &Transition) -> (Vec<u8>, bool) {
     if is_finished { progress = 1.0; } // On cap à 1.0
 
     // Log de debug pour voir le temps s'écouler
-    println!("DEBUG: Progress: {:.2}% | Elapsed: {:.3}s / Duration: {:.3}s", progress * 100.0, elapsed, duration);
+    println!("[DMX]: Transition Progress: {:.2}%", progress * 100.0);
 
     let mut calculated_universe = vec![0; 512];
     
@@ -149,7 +149,7 @@ pub fn spawn_dmx_thread(manager: &DmxManager) {
                     *universe_lock = computed_universe.clone(); 
 
                     if is_finished {
-                        println!("TRANSITION: Fin atteinte.");
+                        println!("[DMX]: Transition finished.");
                         *trans_lock = None;
                     }
                 }
@@ -173,7 +173,7 @@ pub fn spawn_dmx_thread(manager: &DmxManager) {
                 packet.push(0xE7); // End
 
                 if let Err(e) = port.write_all(&packet) {
-                    eprintln!("Erreur d'écriture DMX: {}", e);
+                    eprintln!("[DMX] Erreur d'écriture: {}", e);
                     // Optionnel : on pourrait forcer la déconnexion ici si l'erreur est fatale
                 }
             }

@@ -16,16 +16,13 @@ interface DMXState {
   setChannel: (channel: number, value: number) => void
   setChannels: (channels: { channel: number; value: number }[]) => void
   setUniverse: (universe: Uint8Array, transition?: Transition) => Promise<void>
-  blackout: () => Promise<void>
+  blackout: (value?: boolean) => Promise<void>
 
   // Connection
   connect: (path: string) => Promise<boolean>
   disconnect: () => Promise<void>
   setMockMode: (enabled: boolean) => void
 }
-
-// DMX packet header for Enttec Open DMX USB
-const DMX_THREAD_INTERVAL = 20 // ms
 
 export const useDMXStore = create<DMXState>()((set, get) => {
   // 1. Définition de la logique d'initialisation
@@ -43,7 +40,6 @@ export const useDMXStore = create<DMXState>()((set, get) => {
           universe: new Uint8Array(lastUniverse),
           transition: null,
         })
-        syncWithRust(new Uint8Array(lastUniverse))
         console.log("DMX Store synchronisé avec Rust")
       }
     } catch (e) {
@@ -96,11 +92,14 @@ export const useDMXStore = create<DMXState>()((set, get) => {
       await syncWithRust(sanitized, transition)
     },
 
-    blackout: async () => {
+    blackout: async (value) => {
       const { isBlackout, universe, isConnected } = get()
-      const newUniverse = isBlackout ? universe : new Uint8Array(512).fill(0)
+      const nextBlackoutState = value === undefined ? !isBlackout : value
 
-      set({ isBlackout: !isBlackout })
+      const newUniverse = nextBlackoutState
+        ? new Uint8Array(512).fill(0)
+        : universe
+      set({ isBlackout: nextBlackoutState })
 
       if (!isConnected) return
       await syncWithRust(newUniverse)

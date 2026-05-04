@@ -4,12 +4,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
 import { Progress } from "@/components/ui/progress"
 import { Slider } from "@/components/ui/slider"
+import { getFixtureIntensityChannels } from "@/lib/dmx-utils"
 import { useDMXStore } from "@/lib/stores/dmx-store"
 import { usePlaybackStore } from "@/lib/stores/playback-store"
 import { useProjectStore } from "@/lib/stores/project-store"
-import type { MediaAsset, SceneNode } from "@/lib/types"
+import type { ActiveProcess, MediaAsset, SceneNode } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { invoke } from "@tauri-apps/api/core"
+import { format } from "date-fns"
 import {
   ChevronRight,
   Circle,
@@ -28,6 +30,7 @@ import {
   Zap,
 } from "lucide-react"
 import { useMemo, useState } from "react"
+import { BaseNode } from "../nodes/base-node"
 import { ButtonGroup } from "../ui/button-group"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs"
 import { StageOverview } from "./stage-overview"
@@ -65,29 +68,31 @@ export function LiveMode() {
   }
 
   const handleMasterIntensityChange = (value: number) => {
-    setMasterIntensity(value)
-    if (project) {
-      project.fixtures.forEach((fixture) => {
-        const intensityChannel = fixture.channels.find(
-          (ch) => ch.type === "intensity",
-        )
-        if (intensityChannel) {
-          const currentValue =
-            universe[fixture.startChannel + intensityChannel.offset - 1]
-          const scaledValue = Math.round(
-            (currentValue / 255) * (value / 100) * 255,
-          )
-          setChannel(
-            fixture.startChannel + intensityChannel.offset,
-            scaledValue,
-          )
-        }
+    const masterFactor = value / 100
+    const project = useProjectStore.getState().project
+    const sourceUniverse = useDMXStore.getState().universe
+
+    // Créer une copie pour le rendu final
+    const new_universe = new Uint8Array(sourceUniverse)
+
+    if (!project) return
+
+    project.fixtures.forEach((fixture) => {
+      const targetChannels = getFixtureIntensityChannels(fixture)
+
+      // 2. Appliquer le master sur chaque canal d'intensité trouvé
+      targetChannels.forEach((ch) => {
+        const addr = fixture.startChannel + ch.offset - 1
+        new_universe[addr] = Math.round(sourceUniverse[addr] * masterFactor)
       })
-    }
+    })
+
+    invoke("update_dmx_universe", { newUniverse: new Uint8Array(new_universe) })
+    setMasterIntensity(value)
   }
 
   const handleMasterVolumeChange = (value: number) => {
-    invoke("set_volume_all_audio", { volume: value / 100 })
+    invoke("set_master_volume", { volume: value / 100 })
     setMasterVolume(value)
   }
 
@@ -190,7 +195,7 @@ export function LiveMode() {
             <Button
               variant={isBlackout ? "destructive" : "outline"}
               size="lg"
-              onClick={blackout}
+              onClick={() => blackout()}
               className="font-bold"
             >
               <Zap className="h-5 w-5 mr-2" />
@@ -342,14 +347,19 @@ export function LiveMode() {
                 <div className="space-y-3">
                   <Label>Quick Fixture Controls</Label>
                   {project?.fixtures.map((fixture) => {
-                    const intensityChannel = fixture.channels.find(
-                      (ch) => ch.type === "intensity",
+                    const intensityChannels =
+                      getFixtureIntensityChannels(fixture)
+                    const intensityChannel = intensityChannels.find(
+                      (c) => c.type === "intensity",
                     )
-                    const value = intensityChannel
-                      ? universe[
-                          fixture.startChannel + intensityChannel.offset - 1
-                        ]
-                      : 0
+
+                    // Do not update individual channels if no intensity channel
+                    if (!intensityChannel) return null
+
+                    const value =
+                      universe[
+                        fixture.startChannel + intensityChannel.offset - 1
+                      ]
 
                     return (
                       <div key={fixture.id} className="flex items-center gap-3">
@@ -431,6 +441,9 @@ export function LiveMode() {
               <CardContent>
                 <TabsContent value="stage">
                   <StageOverview readOnly />
+                </TabsContent>
+                <TabsContent value="nodes">
+                  <NodeView processes={activeProcesses} readOnly />
                 </TabsContent>
                 <TabsContent value="scenes">
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
@@ -521,6 +534,35 @@ function MediaPreviewItem({ asset }: MediaPreviewItemProps) {
           Playing
         </Badge>
       )}
+    </div>
+  )
+}
+
+function NodeView({
+  readOnly,
+  processes,
+}: {
+  readOnly?: boolean
+  processes?: ActiveProcess[]
+}) {
+  const allNodes = useProjectStore
+    .getState()
+    .project?.scenes.flatMap((s) => s.nodes)
+  return (
+    <div className="h-full flex items-start gap-4 flex-wrap">
+      {processes?.map((p, idx) => {
+        const nodeData = allNodes?.find((n) => n.id === p.nodeId)
+        if (!nodeData) return null
+        return (
+          <BaseNode
+            key={`${p.nodeId}-${idx}`}
+            data={nodeData.data}
+            subLabel={format(p.startTime, "HH:mm:ss")}
+            selected={true}
+            readOnly
+          />
+        )
+      })}
     </div>
   )
 }

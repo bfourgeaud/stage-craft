@@ -1,4 +1,5 @@
 import type {
+  ActiveProcess,
   AudioData,
   DelayData,
   LightPresetData,
@@ -9,20 +10,12 @@ import type {
   VideoData,
 } from "@/lib/types"
 import { invoke } from "@tauri-apps/api/core"
-import { emit, listen } from "@tauri-apps/api/event"
+import { emit, once } from "@tauri-apps/api/event"
 import { create } from "zustand"
 import { Events } from "../constants"
 import { decompressUniverse } from "../dmx-utils"
 import { useDMXStore } from "./dmx-store"
 import { useProjectStore } from "./project-store"
-
-interface ActiveProcess {
-  nodeId: string // ID unique (ex: nodeId)
-  mediaId?: string
-  type: "audio" | "video" | "light-preset"
-  label: string
-  startTime: number
-}
 
 interface PlaybackState {
   isLive: boolean
@@ -79,19 +72,30 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
 
   init: async () => {
     try {
+      console.log("[Playback] Init ...")
+      // On ouvre la fenêtre de projection
       await invoke("open_projection_window")
-      useDMXStore.getState().setUniverse(new Uint8Array(512).fill(0))
 
-      // On crée une promesse qui se résout au premier événement "projection-ready"
-      const projectionReady = listen(Events.PROJECTION_READY, () => {})
+      // On met le projecteur en blackout
+      await useDMXStore.getState().setUniverse(new Uint8Array(512).fill(0))
 
-      // On utilise Promise.race pour mettre un timer sur l'attente
-      await Promise.race([
-        projectionReady,
-        new Promise((_, reject) => setTimeout(() => reject("timeout"), 3000)),
-      ]).catch(() =>
-        console.warn("Le projecteur a mis trop de temps à répondre."),
-      )
+      // 3. Attente avec Timeout
+      await new Promise<void>(async (resolve, reject) => {
+        const timeout = setTimeout(() => {
+          // On ne rejette pas forcément, on peut juste warn et resolve
+          // pour ne pas bloquer tout le démarrage
+          console.warn("Le projecteur a mis trop de temps à répondre.")
+          unlisten() // Nettoyage de l'écouteur
+          resolve()
+        }, 3000)
+
+        // Une fois l'événement reçu, on nettoie le timeout et on resolve
+        const unlisten = await once(Events.PROJECTION_READY, () => {
+          console.log("Projection screen ready")
+          clearTimeout(timeout)
+          resolve()
+        })
+      })
     } catch (e) {
       console.error("Erreur lors de l'ouverture du projecteur", e)
     }
@@ -158,7 +162,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
     manualTriggerResolves = []
 
     // Blackout
-    useDMXStore.getState().blackout()
+    useDMXStore.getState().blackout(true)
 
     set({
       isPlaying: false,
@@ -187,7 +191,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
   },
 
   executeNode: async (node, scene) => {
-    console.log("Executing node", node.type, node.id)
+    console.log("Executing node", node.type)
     const { isPaused, isPlaying } = get()
     if (!isPlaying || isPaused) return
 
