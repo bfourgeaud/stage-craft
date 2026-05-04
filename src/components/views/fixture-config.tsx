@@ -14,7 +14,7 @@ import {
   Theater,
 } from "lucide-react"
 import { useState } from "react"
-import { FixtureAdd } from "../forms/fixture-forms"
+import { FixtureAddNew } from "../forms/fixture-forms"
 import { DmxUniverseOverview } from "./dmx-universe"
 import { FixtureControls } from "./fixture-controls"
 import { AddPresetButton, LightPresets } from "./lightening-presets"
@@ -91,7 +91,8 @@ export function FixtureConfig() {
               </div>
             )}
           </ScrollArea>
-          <FixtureAdd />
+          {/* <FixtureAdd /> */}
+          <FixtureAddNew />
         </TabsContent>
 
         <TabsContent

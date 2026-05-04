@@ -5,12 +5,21 @@ export interface DMXChannel {
   label?: string
 }
 
+export type FixtureLayoutType = "line" | "grid" | "circle"
+export const LAYOUT_TYPES: FixtureLayoutType[] = ["line", "grid", "circle"]
+
+export interface FixtureLayout {
+  type: FixtureLayoutType
+  spacing: number
+}
+
 export interface DMXFixture {
   id: string
   name: string
   startChannel: number
   channelCount: number
-  channels: FixtureChannel[]
+  layout: FixtureLayout
+  channels: (FixtureChannel | FixtureChannelGroup)[]
   // Stage position (0-100 for percentage-based positioning)
   stagePosition?: {
     x: number
@@ -24,6 +33,20 @@ export type FixtureDefinition = Omit<
 > & {
   isBuiltIn?: boolean
   manufacturer?: string
+}
+
+export enum ChannelType {
+  INTENSITY = "intensity",
+  RED = "red",
+  GREEN = "green",
+  BLUE = "blue",
+  WHITE = "white",
+  PAN = "pan",
+  TILT = "tilt",
+  STROBE = "strobe",
+  MODE = "mode",
+  CUSTOM = "custom",
+  EMPTY = "empty",
 }
 
 export interface FixtureChannel {
@@ -41,7 +64,14 @@ export interface FixtureChannel {
     | "mode"
     | "custom"
     | "empty"
-  defaultValue: number
+}
+
+export interface FixtureChannelGroup {
+  id: string
+  label: string
+  type: "group"
+  instances: number
+  channels: FixtureChannel[]
 }
 
 export interface DMXUniversePreset {

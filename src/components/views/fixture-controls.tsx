@@ -78,8 +78,8 @@ export function FixtureControls({
   }
 
   const handleSetAllChannels = (fixture: DMXFixture, value: number) => {
-    const channels = fixture.channels.map((ch) => ({
-      channel: fixture.startChannel + ch.offset,
+    const channels = Array.from({ length: fixture.channelCount }, (_, i) => ({
+      channel: fixture.startChannel + i,
       value,
     }))
     setChannels(channels)
@@ -145,18 +145,36 @@ export function FixtureControls({
             },
           )}
         >
-          {fixture.channels.map((channel) => (
-            <ChannelSlider
-              key={channel.offset}
-              channel={channel}
-              value={getChannelValue(fixture, channel.offset)}
-              onChange={(value) =>
-                handleChannelChange(fixture, channel.offset, value)
-              }
-              absoluteChannel={fixture.startChannel + channel.offset}
-              orientation={orientation}
-            />
-          ))}
+          {fixture.channels.map((item, idx) =>
+            item.type === "group" ? (
+              <div key={`slider-group-${idx}`} className="flex flex-col gap-2">
+                <p>{item.label}</p>
+                {item.channels.map((ch) => (
+                  <ChannelSlider
+                    key={ch.offset}
+                    channel={ch}
+                    value={getChannelValue(fixture, ch.offset)}
+                    onChange={(value) =>
+                      handleChannelChange(fixture, ch.offset, value)
+                    }
+                    absoluteChannel={fixture.startChannel + ch.offset}
+                    orientation={orientation}
+                  />
+                ))}
+              </div>
+            ) : (
+              <ChannelSlider
+                key={item.offset}
+                channel={item}
+                value={getChannelValue(fixture, item.offset)}
+                onChange={(value) =>
+                  handleChannelChange(fixture, item.offset, value)
+                }
+                absoluteChannel={fixture.startChannel + item.offset}
+                orientation={orientation}
+              />
+            ),
+          )}
         </div>
       </CardContent>
     </Card>
