@@ -125,6 +125,9 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
     const startNode = scene.nodes.find((n) => n.type === "start")
     if (!startNode) return
 
+    // Abort previous manual triggers
+    manualTriggerResolves = []
+
     set({
       isPlaying: true,
       isPaused: false,
@@ -133,10 +136,41 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
       startTime: Date.now(),
     })
 
-    // Execute from start
+    console.log(`[Playback] Starting scene: ${scene.name}`)
+
+    // Execute from start and wait for completion
     await get().executeNode(startNode, scene)
 
-    console.log("Playback started")
+    // Check if we are still on this scene and playing
+    if (get().isPlaying && get().currentSceneId === sceneId) {
+      console.log(`[Playback] Scene finished: ${scene.name}`)
+
+      // Task Runner logic: check for autoFollow on the next scene
+      if (get().isLive) {
+        const currentIndex = project.scenes.findIndex((s) => s.id === sceneId)
+        const nextScene = project.scenes[currentIndex + 1]
+
+        if (nextScene) {
+          const nextStartNode = nextScene.nodes.find((n) => n.type === "start")
+          const nextStartData = nextStartNode?.data as StartData
+
+          if (nextStartData?.autoFollow) {
+            console.log(
+              `[Playback] Auto-following to next scene: ${nextScene.name}`,
+            )
+            // Small delay to allow state updates to settle if needed
+            await new Promise((resolve) => setTimeout(resolve, 50))
+            return get().play(nextScene.id)
+          }
+        }
+
+        // No auto-follow, just clear current node but stay "playing"
+        set({ currentNodeId: null })
+      } else {
+        // In editor mode, we stop completely after a single run
+        //await get().stop()
+      }
+    }
   },
 
   pause: () => {
@@ -191,9 +225,11 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
   },
 
   executeNode: async (node, scene) => {
-    console.log("Executing node", node.type)
-    const { isPaused, isPlaying } = get()
-    if (!isPlaying || isPaused) return
+    const { isPaused, isPlaying, currentSceneId } = get()
+    // Stop if playback stopped, paused, or if we switched to another scene
+    if (!isPlaying || isPaused || currentSceneId !== scene.id) return
+
+    console.log(`[Playback] Executing node ${node.type} (${node.id})`)
 
     // Find next node for preview
     const outgoingEdges = scene.edges.filter((e) => e.source === node.id)
@@ -349,7 +385,14 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
 
         // Update countdown every 100ms
         while (Date.now() - delayStart < delayMs) {
-          if (!get().isPlaying || get().isPaused) break
+          const state = get()
+          if (
+            !state.isPlaying ||
+            state.isPaused ||
+            state.currentSceneId !== scene.id
+          )
+            break
+
           const remaining = delayMs - (Date.now() - delayStart)
           set({
             waitingFor: {
@@ -377,6 +420,10 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
         await new Promise<void>((resolve) => {
           manualTriggerResolves.push(resolve)
         })
+
+        // After waiting, check again if we are still in the same scene/state
+        if (!get().isPlaying || get().currentSceneId !== scene.id) return
+
         set({ waitingFor: { type: null } })
         break
       }

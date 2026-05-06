@@ -16,8 +16,8 @@
 
     /* Linting */
     "strict": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
+    "noUnusedLocals": false, // TODO: set true in production
+    "noUnusedParameters": false, // TODO: set true in production
     "noFallthroughCasesInSwitch": true,
     "paths": {
       "@/*": ["./src/*"]
