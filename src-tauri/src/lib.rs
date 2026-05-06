@@ -35,6 +35,7 @@ pub fn run() {
             dmx::close_dmx_port,
             dmx::get_dmx_state,
             dmx::start_dmx_transition,
+            video::get_available_monitors,
             video::open_projection_window,
             video::close_projection_window,
             audio::play_audio,

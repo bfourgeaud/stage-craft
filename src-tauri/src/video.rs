@@ -1,39 +1,66 @@
 use tauri::{AppHandle, WebviewWindowBuilder, WebviewUrl, Manager};
+use serde::Serialize;
+
+#[derive(Serialize)]
+pub struct MonitorDescriptor {
+    name: String,
+    width: u32,
+    height: u32,
+    is_primary: bool,
+}
 
 #[tauri::command]
-pub async fn open_projection_window(app: AppHandle) -> Result<(), String> {
+pub async fn get_available_monitors(app: AppHandle) -> Result<Vec<MonitorDescriptor>, String> {
+    let monitors = app.available_monitors().map_err(|e| e.to_string())?;
+    let primary = app.primary_monitor().ok().flatten();
+    
+    Ok(monitors.iter().map(|m| {
+        MonitorDescriptor {
+            name: m.name().map(|s| s.to_string()).unwrap_or_else(||"Écran inconnu".to_string()),
+            width: m.size().width,
+            height: m.size().height,
+            is_primary: primary.as_ref().map_or(false, |p| p.name() == m.name()),
+        }
+    }).collect())
+}
+
+#[tauri::command]
+pub async fn open_projection_window(app: AppHandle, monitor_name: Option<String>) -> Result<(), String> {
+    println!("Opening projection window - {:?}", monitor_name);
     // 1. Vérifier si la fenêtre existe déjà
     if app.get_webview_window("projection").is_some() {
         // On sort silencieusement si la fenêtre est déjà là
         return Ok(());
     }
 
-    // 2. Identifier l'écran actuel (celui de la fenêtre principale)
-    let main_window = app.get_webview_window("main")
-        .ok_or("Fenêtre principale non trouvée")?;
-    let current_monitor = main_window.current_monitor()
-        .map_err(|e| e.to_string())?;
-
-    // 3. Récupérer tous les écrans
+    // 2. Recupérer les écrans disponibles
     let monitors = app.available_monitors().map_err(|e| e.to_string())?;
-
-    // 4. Chercher un écran qui n'est pas l'actuel
+    let main_monitor = app.get_webview_window("main")
+        .and_then(|w| w.current_monitor().ok())
+        .flatten();
+    
+    // 2. Recherche du moniteur cible
     let target_monitor = monitors.iter().find(|&m| {
-        // On compare les noms ou les positions pour être sûr que c'est un écran différent
-        match (&current_monitor, Some(m)) {
-            (Some(curr), Some(target)) => curr.name() != target.name(),
-            _ => false
+        match &monitor_name {
+            // Cas A : L'utilisateur a choisi un écran spécifique par son nom
+            Some(name) => m.name() == Some(name),
+
+            // Cas B : Pas de choix, on cherche le premier écran qui n'est pas le principal
+            None => match (&main_monitor, Some(m)) {
+                (Some(main), Some(target)) => main.name() != target.name(),
+                _ => false, // Si on n'arrive pas à déterminer, on ne valide pas ce moniteur
+            }
         }
     });
 
-    // 5. Définir les paramètres selon si on a trouvé un écran secondaire ou non
-    let (monitor_to_use, is_external) = match target_monitor {
-        Some(m) => (m, true), // On a trouvé un autre écran
-        None => (current_monitor.as_ref().ok_or("Aucun écran détecté")?, false), // On reste sur le même
+    let monitor = target_monitor.ok_or("Écran cible non trouvé")?;
+    let pos = monitor.position();
+    let size = monitor.size();
+    
+    let is_external = match (&main_monitor, Some(monitor)) {
+        (Some(main), Some(target)) => main.name() != target.name(),
+        _ => false,
     };
-
-    let pos = monitor_to_use.position();
-    let size = monitor_to_use.size();
 
     // 6. Construction de la fenêtre
     let mut builder = WebviewWindowBuilder::new(&app, "projection", WebviewUrl::App("/projection".into()))

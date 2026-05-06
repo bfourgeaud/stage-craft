@@ -218,3 +218,10 @@ export interface ActiveProcess {
   label: string
   startTime: number
 }
+
+export type MonitorDescriptor = {
+  name: String
+  width: number
+  height: number
+  is_primary: boolean
+}

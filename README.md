@@ -16,6 +16,8 @@ PlayBackMode
 -> Handle end of video/music (Wait node -> Wait for previous ended)
 -> Do not open Projection sceen if there is no video to be played in sequence.
 
+Ask to select screen for projection : Only if some video.
+
 Clear Console Logs + println!
 
 gemini --resume '09821453-f65f-40c2-8a26-f7efcd8861a7'

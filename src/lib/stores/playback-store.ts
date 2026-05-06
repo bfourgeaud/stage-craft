@@ -3,6 +3,7 @@ import type {
   AudioData,
   DelayData,
   LightPresetData,
+  MonitorDescriptor,
   Scene,
   SceneNode,
   StartData,
@@ -55,6 +56,33 @@ const easings = {
   "ease-in-out": (t: number) => (t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t),
 }
 
+const selectPlaybackScreen = async (): Promise<
+  MonitorDescriptor | undefined
+> => {
+  const monitors = await invoke<MonitorDescriptor[]>("get_available_monitors")
+
+  // Has only one screen
+  if (monitors.length === 1) {
+    return monitors.at(0)
+  }
+
+  // Has multiple screens
+  if (monitors.length > 1) {
+    const choices = monitors
+      .map((m, i) => `${i}: ${m.name} (${m.width}x${m.height})`)
+      .join("\n")
+    const choice = prompt(
+      `Choisir un écran de projection :\n${choices}\nLaissez vide pour annuler la projection.`,
+    )
+    if (choice !== null && choice !== "") {
+      const index = parseInt(choice)
+      if (!isNaN(index) && monitors[index]) {
+        return monitors[index]
+      }
+    }
+  }
+}
+
 // Store for manual trigger resolutions
 let manualTriggerResolves: (() => void)[] = []
 
@@ -73,8 +101,10 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
   init: async () => {
     try {
       console.log("[Playback] Init ...")
+
+      const monitor = await selectPlaybackScreen()
       // On ouvre la fenêtre de projection
-      await invoke("open_projection_window")
+      await invoke("open_projection_window", { monitorName: monitor?.name })
 
       // On met le projecteur en blackout
       await useDMXStore.getState().setUniverse(new Uint8Array(512).fill(0))
