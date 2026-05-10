@@ -11,7 +11,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { useProjectStore } from "@/lib/stores/project-store"
-import type { MediaAsset } from "@/lib/types"
+import type { MediaAsset, MediaAssetType } from "@/lib/types"
 import { convertFileSrc } from "@tauri-apps/api/core"
 import { basename, extname } from "@tauri-apps/api/path"
 import { open as openDialog } from "@tauri-apps/plugin-dialog"
@@ -29,8 +29,6 @@ import {
 } from "lucide-react"
 import { useRef, useState } from "react"
 
-type MediaType = "audio" | "video" | "image"
-
 export function MediaManager() {
   const { project, addAsset, removeAsset } = useProjectStore()
 
@@ -42,16 +40,20 @@ export function MediaManager() {
   const audioRef = useRef<HTMLAudioElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
 
-  const imageExtensions = ["png", "jpg", "jpeg", "webp"]
-  const audioExtensions = ["mp3", "wav", "ogg"]
-  const videoExtensions = ["mp4", "mkv"]
+  const MEDIA_CONFIG: Record<MediaAssetType, string[]> = {
+    audio: ["mp3", "wav", "ogg", "aac", "flac", "m4a"],
+    video: ["mp4", "webm", "mkv", "mov", "avi"],
+    image: ["png", "jpg", "jpeg", "webp", "gif", "svg", "avif"],
+  } as const
 
-  const assertFileType = (ext: string): MediaType => {
+  const allExtensions = Object.values(MEDIA_CONFIG).flat()
+
+  const assertFileType = (ext: string): MediaAssetType => {
     ext = ext.toLowerCase()
 
-    if (audioExtensions.includes(ext)) return "audio"
-    if (videoExtensions.includes(ext)) return "video"
-    if (imageExtensions.includes(ext)) return "image"
+    for (const [type, extensions] of Object.entries(MEDIA_CONFIG)) {
+      if (extensions.includes(ext)) return type as MediaAssetType
+    }
 
     throw new Error(`Unsupported file type: ${ext}`)
   }
@@ -61,31 +63,33 @@ export function MediaManager() {
       multiple: true,
       directory: false,
       filters: [
-        {
-          name: "Media",
-          extensions: [
-            ...audioExtensions,
-            ...videoExtensions,
-            ...imageExtensions,
-          ],
-        },
+        { name: "Images", extensions: MEDIA_CONFIG.image },
+        { name: "Audio", extensions: MEDIA_CONFIG.audio },
+        { name: "Vidéos", extensions: MEDIA_CONFIG.video },
+        { name: "Tous les médias", extensions: allExtensions },
       ],
     })
 
     if (!selected) return
 
-    selected.forEach(async (path) => {
-      const ext = await extname(path)
-      const name = await basename(path, `.${ext}`)
-      const type = assertFileType(ext)
+    await Promise.all(
+      selected.map(async (path) => {
+        try {
+          const ext = await extname(path)
+          const name = await basename(path, `.${ext}`)
+          const type = assertFileType(ext)
 
-      addAsset({
-        name,
-        type,
-        source: "local",
-        url: path.trim(),
-      })
-    })
+          addAsset({
+            name,
+            type,
+            source: "local",
+            url: path.trim(),
+          })
+        } catch (error) {
+          console.error(`Erreur sur le fichier ${path}:`, error)
+        }
+      }),
+    )
   }
 
   const handlePreview = (asset: MediaAsset) => {
