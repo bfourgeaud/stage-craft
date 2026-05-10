@@ -16,6 +16,7 @@ import {
   PopoverTrigger,
 } from "./components/ui/popover"
 
+import { ScreenSelectorDialog } from "./components/blocks/screen-selector"
 import { DMXConnectionDialog } from "./components/serial-connection"
 import { FixtureConfig } from "./components/views/fixture-config"
 import { LiveMode } from "./components/views/live-mode"
@@ -62,7 +63,7 @@ function App() {
   ]
 
   return (
-    <div className="flex h-screen bg-background">
+    <div className="relative flex h-screen bg-background">
       {/* Sidebar */}
       <aside className="w-64 border-r border-border bg-sidebar flex flex-col">
         {/* Logo */}
@@ -248,6 +249,8 @@ function App() {
         {currentView === "media" && project && <MediaManager />}
         {currentView === "live" && project && <LiveMode />}
       </main>
+
+      <ScreenSelectorDialog />
     </div>
   )
 }

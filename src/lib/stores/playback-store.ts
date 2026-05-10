@@ -11,10 +11,11 @@ import type {
   VideoData,
 } from "@/lib/types"
 import { invoke } from "@tauri-apps/api/core"
-import { emit, once } from "@tauri-apps/api/event"
+import { emit } from "@tauri-apps/api/event"
 import { create } from "zustand"
 import { Events } from "../constants"
 import { decompressUniverse } from "../dmx-utils"
+import { openProjectionWindow, selectPlaybackScreen } from "../screen-utils"
 import { useDMXStore } from "./dmx-store"
 import { useProjectStore } from "./project-store"
 
@@ -28,6 +29,11 @@ interface PlaybackState {
   executionStack: string[]
   activeProcesses: ActiveProcess[]
 
+  monitorRequest: {
+    available: MonitorDescriptor[]
+    resolve: (monitor: MonitorDescriptor | undefined) => void
+  } | null
+
   // Waiting state for conditions/delays
   waitingFor: {
     type: "manual" | "time" | "audio-end" | "video-end" | null
@@ -36,7 +42,7 @@ interface PlaybackState {
   }
 
   // Actions
-  init: () => Promise<void>
+  init: () => Promise<boolean>
   goLive: () => void
   quit: () => void
   play: (sceneId: string) => void
@@ -46,41 +52,6 @@ interface PlaybackState {
   goToNode: (nodeId: string) => void
   triggerNext: () => void
   executeNode: (node: SceneNode, scene: Scene) => Promise<void>
-}
-
-// Easing functions
-const easings = {
-  linear: (t: number) => t,
-  "ease-in": (t: number) => t * t,
-  "ease-out": (t: number) => t * (2 - t),
-  "ease-in-out": (t: number) => (t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t),
-}
-
-const selectPlaybackScreen = async (): Promise<
-  MonitorDescriptor | undefined
-> => {
-  const monitors = await invoke<MonitorDescriptor[]>("get_available_monitors")
-
-  // Has only one screen
-  if (monitors.length === 1) {
-    return monitors.at(0)
-  }
-
-  // Has multiple screens
-  if (monitors.length > 1) {
-    const choices = monitors
-      .map((m, i) => `${i}: ${m.name} (${m.width}x${m.height})`)
-      .join("\n")
-    const choice = prompt(
-      `Choisir un écran de projection :\n${choices}\nLaissez vide pour annuler la projection.`,
-    )
-    if (choice !== null && choice !== "") {
-      const index = parseInt(choice)
-      if (!isNaN(index) && monitors[index]) {
-        return monitors[index]
-      }
-    }
-  }
 }
 
 // Store for manual trigger resolutions
@@ -97,44 +68,34 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
   waitingFor: { type: null },
   executionStack: [],
   activeProcesses: [],
+  monitorRequest: null,
 
   init: async () => {
     try {
       console.log("[Playback] Init ...")
 
+      // Recherche de l'écran de projection
       const monitor = await selectPlaybackScreen()
-      // On ouvre la fenêtre de projection
-      await invoke("open_projection_window", { monitorName: monitor?.name })
+      set({ monitorRequest: null })
+      if (!monitor) {
+        console.log("[Playback] No monitor selected.")
+        return false
+      }
+      await openProjectionWindow(monitor)
 
       // On met le projecteur en blackout
       await useDMXStore.getState().setUniverse(new Uint8Array(512).fill(0))
-
-      // 3. Attente avec Timeout
-      await new Promise<void>(async (resolve, reject) => {
-        const timeout = setTimeout(() => {
-          // On ne rejette pas forcément, on peut juste warn et resolve
-          // pour ne pas bloquer tout le démarrage
-          console.warn("Le projecteur a mis trop de temps à répondre.")
-          unlisten() // Nettoyage de l'écouteur
-          resolve()
-        }, 3000)
-
-        // Une fois l'événement reçu, on nettoie le timeout et on resolve
-        const unlisten = await once(Events.PROJECTION_READY, () => {
-          console.log("Projection screen ready")
-          clearTimeout(timeout)
-          resolve()
-        })
-      })
+      return true
     } catch (e) {
       console.error("Erreur lors de l'ouverture du projecteur", e)
+      return false
     }
   },
 
   goLive: () =>
     get()
       .init()
-      .then(() => set({ isLive: true })),
+      .then((success) => success && set({ isLive: true })),
 
   quit: () =>
     get()

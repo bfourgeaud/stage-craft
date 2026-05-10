@@ -1,41 +1,81 @@
+import { usePlaybackStore } from "@/lib/stores/playback-store"
 import { MonitorDescriptor } from "@/lib/types"
-import { invoke } from "@tauri-apps/api/core"
-import { emit } from "@tauri-apps/api/event"
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow"
+import { cn } from "@/lib/utils"
 import { useEffect, useState } from "react"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../ui/alert-dialog"
 
-export const ScreenSelector = () => {
-  const [monitors, setMonitors] = useState<MonitorDescriptor[]>([])
+export const ScreenSelectorDialog = () => {
+  const request = usePlaybackStore((s) => s.monitorRequest)
+  const setRequest = (val: any) =>
+    usePlaybackStore.setState({ monitorRequest: val })
+
+  const [selectedScreen, setSelectedScreen] = useState<MonitorDescriptor>()
 
   useEffect(() => {
-    invoke<MonitorDescriptor[]>("get_available_monitors").then(setMonitors)
-  }, [])
+    if (request?.available) {
+      const defaultScreen =
+        request.available.find((m) => !m.is_primary) || request.available[0]
+      setSelectedScreen(defaultScreen)
+    }
+  }, [request])
 
-  const select = (monitor: MonitorDescriptor) => {
-    // On renvoie le choix à la fenêtre principale via un événement
-    emit("screen-selected", { name: monitor.name })
-    // On ferme la fenêtre de sélection
-    getCurrentWebviewWindow().close()
+  const handleOpenChange = (open: boolean) => {
+    if (!open) {
+      request?.resolve(undefined)
+      setRequest(null)
+      setSelectedScreen(undefined)
+    }
   }
 
   return (
-    <div className="p-4 bg-zinc-900 text-white h-screen">
-      <h1 className="text-lg font-bold mb-4">Écran de projection</h1>
-      <div className="space-y-2">
-        {monitors.map((m, idx) => (
-          <button
-            key={`${idx}-${m.name}`}
-            onClick={() => select(m)}
-            className="w-full p-3 bg-zinc-800 hover:bg-blue-600 rounded text-left transition-colors"
+    <AlertDialog open={!!request} onOpenChange={handleOpenChange}>
+      <AlertDialogContent className="max-w-xl w-fit" data-size="none">
+        <AlertDialogHeader>
+          <AlertDialogTitle>Écran de projection</AlertDialogTitle>
+          <AlertDialogDescription>
+            Choisissez l'écran de projection
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <div className="flex gap-2">
+          {request?.available.map((m, idx) => (
+            <button
+              key={`${idx}-${m.name}`}
+              onClick={() => setSelectedScreen(m)}
+              className={cn(
+                "aspect-video flex flex-col items-center bg-muted rounded-md p-6 hover:bg-primary/80 hover:text-primary-foreground text-sm",
+                {
+                  "bg-primary text-primary-foreground":
+                    selectedScreen?.name === m.name,
+                },
+              )}
+            >
+              <span className="text-xl font-bold">{idx + 1}</span>
+              <span className="opacity-50">
+                {m.width}x{m.height}
+              </span>
+              {m.is_primary && <span>Principal</span>}
+            </button>
+          ))}
+        </div>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Annuler</AlertDialogCancel>
+          <AlertDialogAction
+            onClick={() => request?.resolve(selectedScreen)}
+            disabled={!selectedScreen}
           >
-            {m.name}{" "}
-            <span className="text-xs opacity-50">
-              ({m.width}x{m.height})
-            </span>
-            {m.is_primary && " (Principal)"}
-          </button>
-        ))}
-      </div>
-    </div>
+            Confirmer
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }
