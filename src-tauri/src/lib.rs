@@ -8,7 +8,8 @@ use dmx::DmxManager;
 pub fn run() {
     let dmx_manager = DmxManager {
         universe: Arc::new(Mutex::new(vec![0; 512])),
-        port: Arc::new(Mutex::new(None)),
+        write_port: Arc::new(Mutex::new(None)),
+        read_port: Arc::new(Mutex::new(None)),
         current_transition: Arc::new(Mutex::new(None)),
     };
 

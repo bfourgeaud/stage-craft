@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use serialport::SerialPort;
 use tauri::{State};
+use std::io::{BufRead, BufReader, Write};
 
 pub struct Transition {
     pub start_universe: Vec<u8>,
@@ -14,7 +15,8 @@ pub struct Transition {
 
 pub struct DmxManager {
     pub universe: Arc<Mutex<Vec<u8>>>,
-    pub port: Arc<Mutex<Option<Box<dyn SerialPort>>>>,
+    pub read_port: Arc<Mutex<Option<BufReader<Box<dyn SerialPort>>>>>,
+    pub write_port: Arc<Mutex<Option<Box<dyn SerialPort>>>>,
     pub current_transition: Arc<Mutex<Option<Transition>>>,
 }
 
@@ -24,7 +26,7 @@ pub fn start_dmx_transition(state: State<'_, DmxManager>, target_universe: Vec<u
     let mut target = target_universe;
     target.resize(512, 0);
 
-    println!("[DMX]: Start transtition ({}ms - {})", duration_ms, easing);
+    //println!("[DMX]: Start transtition ({}ms - {})", duration_ms, easing);
     //println!("Target universe: {:?}", &target[0..24]);
     
     let mut transition_lock = state.current_transition.lock().unwrap();
@@ -66,28 +68,38 @@ pub fn open_dmx_port(state: State<'_, DmxManager>, path: String) -> Result<(), S
         .open()
         .map_err(|e| e.to_string())?;
 
-    let mut lock = state.port.lock().unwrap();
-    *lock = Some(port);
+    let read_port_clone = port.try_clone().map_err(|e| format!("Erreur clonage lecture: {}", e))?;
+
+    let mut write_lock = state.write_port.lock().unwrap();
+    *write_lock = Some(port);
+
+    let mut read_lock = state.read_port.lock().unwrap();
+    *read_lock = Some(BufReader::new(read_port_clone));
+
+    println!("[DMX Port]: Port ouvert avec succès en mode Full-Duplex.");
     Ok(())
 }
 
 #[tauri::command]
 pub fn get_dmx_state(state: State<'_, DmxManager>) -> (bool, Vec<u8>) {
-    let port_lock = state.port.lock().unwrap();
+    let port_lock = state.write_port.lock().unwrap();
     let universe_lock = state.universe.lock().unwrap();
     (port_lock.is_some(), universe_lock.clone())
 }
 
 #[tauri::command]
 pub fn close_dmx_port(state: State<'_, DmxManager>) -> Result<(), String> {
-    let mut lock = state.port.lock().unwrap();
-    *lock = None; 
+    let mut write_lock = state.write_port.lock().unwrap();
+    *write_lock = None; 
+
+    let mut read_lock = state.read_port.lock().unwrap();
+    *read_lock = None;
     Ok(())
 }
 
 #[tauri::command]
 pub fn update_dmx_universe(state: State<'_, DmxManager>, new_universe: Vec<u8>) {
-    println!("[DMX]: Update");
+    //println!("[DMX]: Update");
     let mut universe = state.universe.lock().unwrap();
     // On s'assure de toujours avoir 512 canaux
     let mut sanitized = new_universe;
@@ -132,7 +144,8 @@ fn interpolate_state(t: &Transition) -> (Vec<u8>, bool) {
 // Le moteur de rendu DMX (Thread séparé)
 pub fn spawn_dmx_thread(manager: &DmxManager) {
     let universe_clone = Arc::clone(&manager.universe);
-    let port_clone = Arc::clone(&manager.port);
+    let write_port_clone = Arc::clone(&manager.write_port);
+    let read_port_clone = Arc::clone(&manager.read_port);
     let transition_clone = Arc::clone(&manager.current_transition);
 
     thread::spawn(move || {
@@ -162,7 +175,7 @@ pub fn spawn_dmx_thread(manager: &DmxManager) {
             };
 
             // 3. Tentative d'envoi si le port existe
-            let mut port_lock = port_clone.lock().unwrap();
+            let mut port_lock = write_port_clone.lock().unwrap();
             if let Some(port) = port_lock.as_mut() {
                 let mut packet = Vec::with_capacity(current_universe.len() + 5);
                 packet.push(0x7E); // Start
@@ -184,6 +197,48 @@ pub fn spawn_dmx_thread(manager: &DmxManager) {
             // 4. Fréquence de rafraîchissement (30ms = ~33Hz)
             // C'est le compromis idéal pour du théâtre (fluide et stable)
             thread::sleep(Duration::from_millis(30));
+        }
+    });
+
+    // --- THREAD 2 : LECTURE DES LOGS ARDUINO (Totalement asynchrone) ---
+    thread::spawn(move || {
+        println!("[DMX-Logger] Thread d'écoute démarré.");
+        let mut line = String::new();
+        
+        loop {
+            // On ne prend le verrou que pour vérifier s'il y a un lecteur prêt
+            let mut read_lock = read_port_clone.lock().unwrap();
+            
+            if let Some(reader) = read_lock.as_mut() {
+                line.clear();
+                // Grâce au timeout de 10ms fixé dans open_dmx_port,
+                // cette ligne ne bloquera pas le thread indéfiniment si l'Arduino ne dit rien
+                if reader.read_line(&mut line).is_ok() {
+                    let trimmed = line.trim();
+                    if !trimmed.is_empty() {
+                        
+                        if trimmed.contains("[ERROR]") {
+                            // Log d'erreur critique en rouge dans ton terminal de build
+                            eprintln!("\x1b[93m[Arduino-Hardware-Error]\x1b[0m {}", trimmed);
+                        } else if trimmed.contains("[STATUS]") {
+                            // Changement d'état de la connexion (Utile pour l'UI)
+                            println!("\x1b[92m[DMX Link]\x1b[0m {}", trimmed);
+                            
+                            // Exemple si tu veux envoyer l'info au frontend Tauri plus tard :
+                            // app_handle.emit("dmx-status", trimmed).unwrap();
+                        } else {
+                            // Log standard (le BOOT_SUCCESS par exemple)
+                            println!("[Arduino] {}", trimmed);
+                        }
+                    }
+                }
+            }
+            
+            // On relâche le verrou manuellement à chaque fin de boucle
+            drop(read_lock);
+
+            // Sommeil ultra-léger pour ne pas saturer le CPU si le port n'est pas connecté
+            thread::sleep(Duration::from_millis(5));
         }
     });
 }
