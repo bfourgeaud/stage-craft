@@ -3,6 +3,7 @@ import type {
   AudioData,
   DelayData,
   LightPresetData,
+  MediaAsset,
   MonitorDescriptor,
   Scene,
   SceneNode,
@@ -52,6 +53,10 @@ interface PlaybackState {
   goToNode: (nodeId: string) => void
   triggerNext: () => void
   executeNode: (node: SceneNode, scene: Scene) => Promise<void>
+  playMedia: (asset: MediaAsset) => Promise<void>
+  pauseMedia: (asset: MediaAsset) => Promise<void>
+  resumeMedia: (asset: MediaAsset) => Promise<void>
+  stopMedia: (asset: MediaAsset) => Promise<void>
 }
 
 // Store for manual trigger resolutions
@@ -165,14 +170,24 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
   },
 
   pause: () => {
-    set({ isPaused: true })
+    set((state) => ({
+      isPaused: true,
+      activeProcesses: state.activeProcesses.map((p) =>
+        ["audio", "video"].includes(p.type) ? { ...p, isPaused: true } : p,
+      ),
+    }))
     invoke("pause_all_audio")
     emit(Events.PAUSE_MEDIA)
     console.log("Playback paused")
   },
 
   resume: () => {
-    set({ isPaused: false })
+    set((state) => ({
+      isPaused: false,
+      activeProcesses: state.activeProcesses.map((p) =>
+        ["audio", "video"].includes(p.type) ? { ...p, isPaused: false } : p,
+      ),
+    }))
     invoke("resume_all_audio")
     emit(Events.PLAY_MEDIA)
     console.log("Playback resumed")
@@ -213,6 +228,110 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
     resolves.forEach((resolve) => resolve())
 
     console.log("Trigger next")
+  },
+
+  playMedia: async (asset: MediaAsset) => {
+    if (asset.type === "audio") {
+      await invoke("play_audio", {
+        assetId: asset.id,
+        path: asset.url,
+        volume: 1,
+        loopAsset: false,
+      })
+      set((state) => ({
+        activeProcesses: [
+          ...state.activeProcesses.filter((p) => p.mediaId !== asset.id),
+          {
+            nodeId: `live-${asset.id}`,
+            mediaId: asset.id,
+            type: "audio",
+            label: asset.name,
+            startTime: Date.now(),
+            isPaused: false,
+          },
+        ],
+      }))
+    } else {
+      // Video or image
+      if (!get().isLive) {
+        await get().init()
+        set({ isLive: true })
+      }
+      await emit(Events.SHOW_MEDIA, {
+        asset,
+        fadeIn: 0.5,
+        loop: false,
+        volume: 1,
+        timestamp: Date.now(),
+      })
+      set((state) => ({
+        activeProcesses: [
+          ...state.activeProcesses.filter((p) => p.type !== "video"),
+          {
+            nodeId: `live-${asset.id}`,
+            mediaId: asset.id,
+            type: "video",
+            label: asset.name,
+            startTime: Date.now(),
+            isPaused: false,
+          },
+        ],
+      }))
+    }
+  },
+
+  pauseMedia: async (asset: MediaAsset) => {
+    if (asset.type === "audio") {
+      await invoke("pause_audio", { assetId: asset.id })
+      set((state) => ({
+        activeProcesses: state.activeProcesses.map((p) =>
+          p.mediaId === asset.id ? { ...p, isPaused: true } : p,
+        ),
+      }))
+    } else if (asset.type === "video") {
+      await emit(Events.PAUSE_MEDIA)
+      set((state) => ({
+        activeProcesses: state.activeProcesses.map((p) =>
+          p.type === "video" ? { ...p, isPaused: true } : p,
+        ),
+      }))
+    }
+  },
+
+  resumeMedia: async (asset: MediaAsset) => {
+    if (asset.type === "audio") {
+      await invoke("resume_audio", { assetId: asset.id })
+      set((state) => ({
+        activeProcesses: state.activeProcesses.map((p) =>
+          p.mediaId === asset.id ? { ...p, isPaused: false } : p,
+        ),
+      }))
+    } else if (asset.type === "video") {
+      await emit(Events.PLAY_MEDIA)
+      set((state) => ({
+        activeProcesses: state.activeProcesses.map((p) =>
+          p.type === "video" ? { ...p, isPaused: false } : p,
+        ),
+      }))
+    }
+  },
+
+  stopMedia: async (asset: MediaAsset) => {
+    if (asset.type === "audio") {
+      await invoke("stop_audio", { assetId: asset.id })
+      set((state) => ({
+        activeProcesses: state.activeProcesses.filter(
+          (p) => p.mediaId !== asset.id,
+        ),
+      }))
+    } else {
+      await emit(Events.STOP_MEDIA)
+      set((state) => ({
+        activeProcesses: state.activeProcesses.filter(
+          (p) => p.type !== "video",
+        ),
+      }))
+    }
   },
 
   executeNode: async (node, scene) => {
@@ -297,14 +416,27 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
                   type: data.type,
                   label: data.label,
                   startTime: Date.now(),
+                  isPaused: false,
                 },
               ],
             }))
             break
           case "pause":
-            asset
-              ? await invoke("pause_audio", { assetId: asset.id })
-              : await invoke("pause_all_audio")
+            if (asset) {
+              await invoke("pause_audio", { assetId: asset.id })
+              set((state) => ({
+                activeProcesses: state.activeProcesses.map((p) =>
+                  p.mediaId === asset.id ? { ...p, isPaused: true } : p,
+                ),
+              }))
+            } else {
+              await invoke("pause_all_audio")
+              set((state) => ({
+                activeProcesses: state.activeProcesses.map((p) =>
+                  p.type === "audio" ? { ...p, isPaused: true } : p,
+                ),
+              }))
+            }
             break
           case "stop":
             if (asset) {
@@ -364,6 +496,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
                   type: data.type,
                   label: data.label,
                   startTime: Date.now(),
+                  isPaused: false,
                 },
               ],
             }))
@@ -372,6 +505,11 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
           case "pause":
             if (mode === "video") {
               await emit(Events.PAUSE_MEDIA)
+              set((state) => ({
+                activeProcesses: state.activeProcesses.map((p) =>
+                  p.type === "video" ? { ...p, isPaused: true } : p,
+                ),
+              }))
             }
             break
           case "stop":

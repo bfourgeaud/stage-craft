@@ -223,6 +223,7 @@ export interface ActiveProcess {
   type: "audio" | "video" | "light-preset"
   label: string
   startTime: number
+  isPaused?: boolean
 }
 
 export type MonitorDescriptor = {

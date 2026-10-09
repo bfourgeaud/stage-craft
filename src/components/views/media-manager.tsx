@@ -63,10 +63,10 @@ export function MediaManager() {
       multiple: true,
       directory: false,
       filters: [
+        { name: "Tous les médias", extensions: allExtensions },
         { name: "Images", extensions: MEDIA_CONFIG.image },
         { name: "Audio", extensions: MEDIA_CONFIG.audio },
         { name: "Vidéos", extensions: MEDIA_CONFIG.video },
-        { name: "Tous les médias", extensions: allExtensions },
       ],
     })
 

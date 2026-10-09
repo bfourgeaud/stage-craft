@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -9,12 +10,13 @@ import {
   ChevronRight,
   Grid3X3,
   Lightbulb,
+  Pencil,
   Save,
   Settings2,
   Theater,
 } from "lucide-react"
-import { useState } from "react"
-import { FixtureAddNew } from "../forms/fixture-forms"
+import { useMemo, useState } from "react"
+import { FixtureAddNew, FixtureEditDialog } from "../forms/fixture-forms"
 import { DmxUniverseOverview } from "./dmx-universe"
 import { FixtureControls } from "./fixture-controls"
 import { AddPresetButton, LightPresets } from "./lightening-presets"
@@ -23,8 +25,13 @@ import { StageOverview } from "./stage-overview"
 export function FixtureConfig() {
   const { project } = useProjectStore()
   const { universe } = useDMXStore()
-  const [selectedFixture, setSelectedFixture] = useState<DMXFixture | null>(
+  const [selectedFixtureId, setSelectedFixtureId] = useState<string | null>(
     null,
+  )
+
+  const selectedFixture = useMemo(
+    () => project?.fixtures.find((f) => f.id === selectedFixtureId) || null,
+    [project?.fixtures, selectedFixtureId],
   )
 
   return (
@@ -59,16 +66,16 @@ export function FixtureConfig() {
             ) : (
               <div className="p-1">
                 {project?.fixtures.map((fixture) => (
-                  <button
+                  <div
                     key={fixture.id}
                     onClick={() =>
-                      setSelectedFixture(
-                        selectedFixture?.id === fixture.id ? null : fixture,
+                      setSelectedFixtureId(
+                        selectedFixtureId === fixture.id ? null : fixture.id,
                       )
                     }
                     className={cn(
-                      "w-full flex items-center gap-2 p-2 rounded-md text-left text-sm transition-colors",
-                      selectedFixture?.id === fixture.id
+                      "w-full flex items-center gap-2 p-2 rounded-md text-left text-sm transition-colors cursor-pointer group",
+                      selectedFixtureId === fixture.id
                         ? "bg-primary/10 text-primary"
                         : "hover:bg-muted",
                     )}
@@ -77,16 +84,32 @@ export function FixtureConfig() {
                     <div className="flex-1 min-w-0">
                       <p className="font-medium truncate">{fixture.name}</p>
                       <p className="text-[10px] text-muted-foreground">
-                        {fixture.name} · Ch {fixture.startChannel}
+                        Ch {fixture.startChannel} · {fixture.channelCount} ch
                       </p>
                     </div>
-                    <ChevronRight
-                      className={cn(
-                        "h-4 w-4 text-muted-foreground transition-transform",
-                        selectedFixture?.id === fixture.id && "rotate-90",
-                      )}
-                    />
-                  </button>
+                    <div className="flex items-center gap-1">
+                      <FixtureEditDialog
+                        fixture={fixture}
+                        trigger={
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"
+                            onClick={(e) => e.stopPropagation()}
+                            title="Edit fixture"
+                          >
+                            <Pencil className="h-3 w-3" />
+                          </Button>
+                        }
+                      />
+                      <ChevronRight
+                        className={cn(
+                          "h-4 w-4 text-muted-foreground transition-transform",
+                          selectedFixtureId === fixture.id && "rotate-90",
+                        )}
+                      />
+                    </div>
+                  </div>
                 ))}
               </div>
             )}
@@ -144,7 +167,7 @@ export function FixtureConfig() {
                 <div className="flex-1">
                   <StageOverview
                     selectedFixtureId={selectedFixture?.id}
-                    onFixtureSelect={(f) => setSelectedFixture(f)}
+                    onFixtureSelect={(f) => setSelectedFixtureId(f?.id ?? null)}
                     className="shrink-0"
                   />
                 </div>
@@ -162,7 +185,9 @@ export function FixtureConfig() {
                 <CardContent>
                   <DmxUniverseOverview
                     selectedFixture={selectedFixture}
-                    setSelectedFixture={setSelectedFixture}
+                    setSelectedFixture={(f) =>
+                      setSelectedFixtureId(f?.id ?? null)
+                    }
                     universe={universe}
                     fixtures={project?.fixtures ?? []}
                   />
@@ -178,7 +203,7 @@ export function FixtureConfig() {
             <FixtureControls
               fixture={selectedFixture}
               //orientation={"vertical"}
-              onDelete={() => setSelectedFixture(null)}
+              onDelete={() => setSelectedFixtureId(null)}
             />
           </div>
         </Tabs>

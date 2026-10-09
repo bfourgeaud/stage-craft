@@ -19,6 +19,7 @@ import {
   GripIcon,
   Layers,
   Lightbulb,
+  Pencil,
   Plus,
   Trash2,
 } from "lucide-react"
@@ -538,3 +539,169 @@ const transformer = (
 
   return { channels, channelCount: currentOffset }
 }
+
+export const fixtureToFormValues = (fixture: DMXFixture): FixtureFormValues => ({
+  name: fixture.name,
+  startChannel: fixture.startChannel,
+  layout: fixture.layout || { type: "line", spacing: 2 },
+  channels: fixture.channels.map((item) => {
+    if (item.type === "group") {
+      return {
+        type: "group" as const,
+        label: item.label,
+        instances: item.instances || 1,
+        channels: item.channels.map((c) => ({
+          label: c.label,
+          type: c.type,
+        })),
+      }
+    } else {
+      return {
+        type: item.type,
+        label: item.label,
+      }
+    }
+  }),
+})
+
+export function FixtureEditDialog({
+  fixture,
+  trigger,
+  open: controlledOpen,
+  onOpenChange: setControlledOpen,
+}: {
+  fixture: DMXFixture
+  trigger?: React.ReactNode
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+}) {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
+  const isOpen = controlledOpen !== undefined ? controlledOpen : uncontrolledOpen
+  const setIsOpen =
+    setControlledOpen !== undefined ? setControlledOpen : setUncontrolledOpen
+
+  const [savePreset, setSavePreset] = useState(false)
+  const { addDefinition: addPreset } = useFixtureLibraryStore()
+  const { updateFixture } = useProjectStore()
+
+  const form = useForm({
+    resolver: zodResolver(fixtureFormSchema),
+    defaultValues: fixtureToFormValues(fixture),
+  })
+
+  useEffect(() => {
+    if (isOpen) {
+      form.reset(fixtureToFormValues(fixture))
+      setSavePreset(false)
+    }
+  }, [isOpen, fixture, form.reset])
+
+  const onSubmit: SubmitHandler<any> = (data) => {
+    const values = transformStackToFixture(data)
+    updateFixture(fixture.id, values)
+
+    if (savePreset) {
+      addPreset(values)
+    }
+    setIsOpen(false)
+  }
+
+  const startChannel = form.watch("startChannel")
+
+  const nbChannels = useWatch({
+    control: form.control,
+    name: "channels",
+    compute: (channels) =>
+      channels.reduce(
+        (acc, item) => acc + (item.type === "group" ? item.channels.length : 1),
+        0,
+      ),
+  })
+
+  return (
+    <Dialog open={isOpen} onOpenChange={setIsOpen}>
+      {trigger !== undefined ? (
+        <DialogTrigger asChild>{trigger}</DialogTrigger>
+      ) : (
+        <DialogTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7"
+            title="Edit fixture"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </Button>
+        </DialogTrigger>
+      )}
+      <DialogContent>
+        <FormProvider {...form}>
+          <form onSubmit={form.handleSubmit(onSubmit)}>
+            <DialogHeader>
+              <DialogTitle>Edit Fixture</DialogTitle>
+              <DialogDescription>
+                Modify configuration for {fixture.name}.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-4 py-4">
+              <div className="grid gap-2">
+                <Label htmlFor="name">Fixture Name</Label>
+                <Input
+                  placeholder="Front Wash 1"
+                  {...form.register("name", { required: true })}
+                />
+              </div>
+
+              <div className="grid gap-2">
+                <Label htmlFor="startChannel">Start Channel (1-512)</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={512}
+                  {...form.register("startChannel", {
+                    valueAsNumber: true,
+                    required: true,
+                  })}
+                />
+                <p className="text-xs text-muted-foreground">
+                  {`Will use channels ${startChannel} - ${startChannel + nbChannels - 1}`}
+                </p>
+              </div>
+
+              <div className="grid gap-2">
+                <Label>Layout</Label>
+                <FixtureLayoutField />
+              </div>
+
+              {/* Custom channel configuration */}
+              <FixtureStackEditor />
+            </div>
+            <DialogFooter className="justify-between">
+              <div className="flex items-center space-x-2">
+                <Switch
+                  id={`save-preset-edit-${fixture.id}`}
+                  checked={savePreset}
+                  onCheckedChange={setSavePreset}
+                />
+                <Label htmlFor={`save-preset-edit-${fixture.id}`}>
+                  Save as preset
+                </Label>
+              </div>
+              <div className="flex gap-2 items-center">
+                <DialogClose asChild>
+                  <Button type="reset" variant="outline">
+                    Cancel
+                  </Button>
+                </DialogClose>
+                <Button type="submit" disabled={!form.formState.isValid}>
+                  Save Changes
+                </Button>
+              </div>
+            </DialogFooter>
+          </form>
+        </FormProvider>
+      </DialogContent>
+    </Dialog>
+  )
+}
+

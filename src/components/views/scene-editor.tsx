@@ -23,6 +23,7 @@ import {
   Lightbulb,
   Music,
   PauseIcon,
+  Pencil,
   Play,
   PlayIcon,
   SkipForwardIcon,
@@ -45,6 +46,7 @@ import { VideoNode } from "../nodes/video-node"
 import { Button } from "../ui/button"
 import { ButtonGroup } from "../ui/button-group"
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card"
+import { EditableText } from "../ui/editable-text"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty"
 
 export function FlowEditor({ scene }: { scene: Scene | null }) {
@@ -54,6 +56,7 @@ export function FlowEditor({ scene }: { scene: Scene | null }) {
     updateNode,
     addEdge: addNodeEdge,
     removeEdge: removeNodeEdge,
+    updateScene,
   } = useProjectStore()
 
   if (!scene) return <EmptyCue />
@@ -286,11 +289,20 @@ export function FlowEditor({ scene }: { scene: Scene | null }) {
 
           {/* Scene Info */}
           <Panel position="top-right" className="m-4!">
-            <Card className="w-48">
+            <Card className="w-56">
               <CardContent className="p-3">
-                <p className="text-sm font-medium text-foreground">
-                  {scene.name}
-                </p>
+                <div className="flex items-center justify-between gap-1">
+                  <EditableText
+                    value={scene.name}
+                    onSave={(newName) => {
+                      if (newName.trim() && newName.trim() !== scene.name) {
+                        updateScene(scene.id, { name: newName.trim() })
+                      }
+                    }}
+                    className="text-sm font-medium text-foreground truncate flex-1"
+                  />
+                  <Pencil className="h-3 w-3 text-muted-foreground shrink-0" />
+                </div>
                 <p className="text-xs text-muted-foreground mt-1">
                   {nodes.length} nodes / {edges.length} connections
                 </p>

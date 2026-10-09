@@ -497,44 +497,64 @@ interface MediaPreviewItemProps {
 }
 
 function MediaPreviewItem({ asset }: MediaPreviewItemProps) {
-  const { activeProcesses } = usePlaybackStore()
+  const { activeProcesses, playMedia, pauseMedia, resumeMedia, stopMedia } =
+    usePlaybackStore()
 
-  const isPlaying = useMemo(() => {
-    return activeProcesses.some((p) => p.mediaId === asset.id)
+  const activeProcess = useMemo(() => {
+    return activeProcesses.find((p) => p.mediaId === asset.id)
   }, [activeProcesses, asset.id])
+
+  const isActive = !!activeProcess
+  const isPaused = activeProcess?.isPaused ?? false
 
   return (
     <div
       className={cn(
         "flex items-center gap-3 p-2 rounded-md transition-colors",
-        isPlaying ? "bg-accent/10 border border-accent/30" : "bg-muted/30",
+        isActive
+          ? isPaused
+            ? "bg-yellow-500/10 border border-yellow-500/30"
+            : "bg-accent/10 border border-accent/30"
+          : "bg-muted/30",
       )}
     >
       <div
         className={cn(
-          "w-8 h-8 rounded-full flex items-center justify-center",
-          isPlaying ? "bg-accent/20" : "bg-muted",
+          "w-8 h-8 rounded-full flex items-center justify-center shrink-0",
+          isActive
+            ? isPaused
+              ? "bg-yellow-500/20"
+              : "bg-accent/20"
+            : "bg-muted",
         )}
       >
         {asset.type === "audio" ? (
           <Music
             className={cn(
               "h-4 w-4",
-              isPlaying ? "text-accent" : "text-muted-foreground",
+              isActive
+                ? isPaused
+                  ? "text-yellow-500"
+                  : "text-accent"
+                : "text-muted-foreground",
             )}
           />
         ) : asset.type === "image" ? (
           <ImageIcon
             className={cn(
               "h-4 w-4",
-              isPlaying ? "text-accent" : "text-muted-foreground",
+              isActive ? "text-accent" : "text-muted-foreground",
             )}
           />
         ) : (
           <Video
             className={cn(
               "h-4 w-4",
-              isPlaying ? "text-accent" : "text-muted-foreground",
+              isActive
+                ? isPaused
+                  ? "text-yellow-500"
+                  : "text-accent"
+                : "text-muted-foreground",
             )}
           />
         )}
@@ -544,11 +564,94 @@ function MediaPreviewItem({ asset }: MediaPreviewItemProps) {
         <p className="text-sm font-medium truncate">{asset.name}</p>
       </div>
 
-      {isPlaying && (
-        <Badge variant="secondary" className="bg-accent/20 text-accent text-xs">
-          Playing
-        </Badge>
-      )}
+      <div className="flex items-center gap-1 shrink-0">
+        {asset.type === "image" ? (
+          <div className="flex items-center gap-2">
+            {isActive && (
+              <Badge
+                variant="secondary"
+                className="bg-accent/20 text-accent text-xs"
+              >
+                Showing
+              </Badge>
+            )}
+            <Button
+              variant={isActive ? "secondary" : "ghost"}
+              size="sm"
+              className="h-7 px-2 text-xs gap-1"
+              onClick={() => (isActive ? stopMedia(asset) : playMedia(asset))}
+              title="Show image on screen"
+            >
+              {isActive ? (
+                <Square className="h-3.5 w-3.5" />
+              ) : (
+                <Play className="h-3.5 w-3.5" />
+              )}
+            </Button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1">
+            {isActive && (
+              <Badge
+                variant="secondary"
+                className={cn(
+                  "text-xs mr-1",
+                  isPaused
+                    ? "bg-yellow-500/20 text-yellow-500"
+                    : "bg-accent/20 text-accent",
+                )}
+              >
+                {isPaused ? "Paused" : "Playing"}
+              </Badge>
+            )}
+
+            {isActive ? (
+              <>
+                {isPaused ? (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7"
+                    onClick={() => resumeMedia(asset)}
+                    title="Resume"
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                  </Button>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7"
+                    onClick={() => pauseMedia(asset)}
+                    title="Pause"
+                  >
+                    <Pause className="h-3.5 w-3.5" />
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 text-destructive hover:text-destructive"
+                  onClick={() => stopMedia(asset)}
+                  title="Stop"
+                >
+                  <Square className="h-3.5 w-3.5" />
+                </Button>
+              </>
+            ) : (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7"
+                onClick={() => playMedia(asset)}
+                title="Play on the fly"
+              >
+                <Play className="h-3.5 w-3.5" />
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   )
 }

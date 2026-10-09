@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils"
 import { throttle } from "@tanstack/pacer"
 import { Lightbulb, MinusIcon, PlusIcon, Trash2 } from "lucide-react"
 import { useMemo, useOptimistic, useRef } from "react"
+import { FixtureEditDialog } from "../forms/fixture-forms"
 import { Button } from "../ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card"
 import {
@@ -94,6 +95,7 @@ export function FixtureControls({
             {fixture.name}
           </CardTitle>
           <div className="flex items-center gap-1">
+            <FixtureEditDialog fixture={fixture} />
             <Button
               variant="ghost"
               size="icon"
