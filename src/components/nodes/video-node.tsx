@@ -72,7 +72,7 @@ export function VideoNode({
         </Select>
         {assets.length === 0 && (
           <p className="text-xs text-muted-foreground">
-            No video assets. Add them in Live Mode.
+            No video assets available.
           </p>
         )}
       </div>
