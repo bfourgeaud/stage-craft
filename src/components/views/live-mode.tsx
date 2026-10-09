@@ -49,6 +49,8 @@ export function LiveMode() {
     executionStack,
     activeProcesses,
     waitingFor,
+    masterVolume,
+    setMasterVolume,
     goLive,
     quit,
     play,
@@ -59,7 +61,6 @@ export function LiveMode() {
   } = usePlaybackStore()
 
   const [masterIntensity, setMasterIntensity] = useState(100)
-  const [masterVolume, setMasterVolume] = useState(100)
 
   const currentScene = project?.scenes.find((s) => s.id === currentSceneId)
   const currentNode = currentScene?.nodes.find((n) => n.id === currentNodeId)
@@ -94,7 +95,6 @@ export function LiveMode() {
   }
 
   const handleMasterVolumeChange = (value: number) => {
-    invoke("set_master_volume", { volume: value / 100 })
     setMasterVolume(value)
   }
 
@@ -497,8 +497,14 @@ interface MediaPreviewItemProps {
 }
 
 function MediaPreviewItem({ asset }: MediaPreviewItemProps) {
-  const { activeProcesses, playMedia, pauseMedia, resumeMedia, stopMedia } =
-    usePlaybackStore()
+  const {
+    activeProcesses,
+    playMedia,
+    pauseMedia,
+    resumeMedia,
+    stopMedia,
+    setMediaVolume,
+  } = usePlaybackStore()
 
   const activeProcess = useMemo(() => {
     return activeProcesses.find((p) => p.mediaId === asset.id)
@@ -510,7 +516,7 @@ function MediaPreviewItem({ asset }: MediaPreviewItemProps) {
   return (
     <div
       className={cn(
-        "flex items-center gap-3 p-2 rounded-md transition-colors",
+        "flex flex-col p-2 rounded-md transition-colors",
         isActive
           ? isPaused
             ? "bg-yellow-500/10 border border-yellow-500/30"
@@ -518,140 +524,158 @@ function MediaPreviewItem({ asset }: MediaPreviewItemProps) {
           : "bg-muted/30",
       )}
     >
-      <div
-        className={cn(
-          "w-8 h-8 rounded-full flex items-center justify-center shrink-0",
-          isActive
-            ? isPaused
-              ? "bg-yellow-500/20"
-              : "bg-accent/20"
-            : "bg-muted",
-        )}
-      >
-        {asset.type === "audio" ? (
-          <Music
-            className={cn(
-              "h-4 w-4",
-              isActive
-                ? isPaused
-                  ? "text-yellow-500"
-                  : "text-accent"
-                : "text-muted-foreground",
-            )}
-          />
-        ) : asset.type === "image" ? (
-          <ImageIcon
-            className={cn(
-              "h-4 w-4",
-              isActive ? "text-accent" : "text-muted-foreground",
-            )}
-          />
-        ) : (
-          <Video
-            className={cn(
-              "h-4 w-4",
-              isActive
-                ? isPaused
-                  ? "text-yellow-500"
-                  : "text-accent"
-                : "text-muted-foreground",
-            )}
-          />
-        )}
-      </div>
-
-      <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium truncate">{asset.name}</p>
-      </div>
-
-      <div className="flex items-center gap-1 shrink-0">
-        {asset.type === "image" ? (
-          <div className="flex items-center gap-2">
-            {isActive && (
-              <Badge
-                variant="secondary"
-                className="bg-accent/20 text-accent text-xs"
-              >
-                Showing
-              </Badge>
-            )}
-            <Button
-              variant={isActive ? "secondary" : "ghost"}
-              size="sm"
-              className="h-7 px-2 text-xs gap-1"
-              onClick={() => (isActive ? stopMedia(asset) : playMedia(asset))}
-              title="Show image on screen"
-            >
-              {isActive ? (
-                <Square className="h-3.5 w-3.5" />
-              ) : (
-                <Play className="h-3.5 w-3.5" />
+      <div className="flex items-center gap-3">
+        <div
+          className={cn(
+            "w-8 h-8 rounded-full flex items-center justify-center shrink-0",
+            isActive
+              ? isPaused
+                ? "bg-yellow-500/20"
+                : "bg-accent/20"
+              : "bg-muted",
+          )}
+        >
+          {asset.type === "audio" ? (
+            <Music
+              className={cn(
+                "h-4 w-4",
+                isActive
+                  ? isPaused
+                    ? "text-yellow-500"
+                    : "text-accent"
+                  : "text-muted-foreground",
               )}
-            </Button>
-          </div>
-        ) : (
-          <div className="flex items-center gap-1">
-            {isActive && (
-              <Badge
-                variant="secondary"
-                className={cn(
-                  "text-xs mr-1",
-                  isPaused
-                    ? "bg-yellow-500/20 text-yellow-500"
-                    : "bg-accent/20 text-accent",
-                )}
-              >
-                {isPaused ? "Paused" : "Playing"}
-              </Badge>
-            )}
+            />
+          ) : asset.type === "image" ? (
+            <ImageIcon
+              className={cn(
+                "h-4 w-4",
+                isActive ? "text-accent" : "text-muted-foreground",
+              )}
+            />
+          ) : (
+            <Video
+              className={cn(
+                "h-4 w-4",
+                isActive
+                  ? isPaused
+                    ? "text-yellow-500"
+                    : "text-accent"
+                  : "text-muted-foreground",
+              )}
+            />
+          )}
+        </div>
 
-            {isActive ? (
-              <>
-                {isPaused ? (
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-medium truncate">{asset.name}</p>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          {asset.type === "image" ? (
+            <div className="flex items-center gap-2">
+              {isActive && (
+                <Badge
+                  variant="secondary"
+                  className="bg-accent/20 text-accent text-xs"
+                >
+                  Showing
+                </Badge>
+              )}
+              <Button
+                variant={isActive ? "secondary" : "ghost"}
+                size="sm"
+                className="h-7 px-2 text-xs gap-1"
+                onClick={() => playMedia(asset)}
+                title="Show image on screen"
+              >
+                <Play className="h-3 w-3" />
+                Show
+              </Button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1">
+              {isActive && (
+                <Badge
+                  variant="secondary"
+                  className={cn(
+                    "text-xs mr-1",
+                    isPaused
+                      ? "bg-yellow-500/20 text-yellow-500"
+                      : "bg-accent/20 text-accent",
+                  )}
+                >
+                  {isPaused ? "Paused" : "Playing"}
+                </Badge>
+              )}
+
+              {isActive ? (
+                <>
+                  {isPaused ? (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7"
+                      onClick={() => resumeMedia(asset)}
+                      title="Resume"
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7"
+                      onClick={() => pauseMedia(asset)}
+                      title="Pause"
+                    >
+                      <Pause className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-7 w-7"
-                    onClick={() => resumeMedia(asset)}
-                    title="Resume"
+                    className="h-7 w-7 text-destructive hover:text-destructive"
+                    onClick={() => stopMedia(asset)}
+                    title="Stop"
                   >
-                    <Play className="h-3.5 w-3.5" />
+                    <Square className="h-3.5 w-3.5" />
                   </Button>
-                ) : (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-7 w-7"
-                    onClick={() => pauseMedia(asset)}
-                    title="Pause"
-                  >
-                    <Pause className="h-3.5 w-3.5" />
-                  </Button>
-                )}
+                </>
+              ) : (
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-7 w-7 text-destructive hover:text-destructive"
-                  onClick={() => stopMedia(asset)}
-                  title="Stop"
+                  className="h-7 w-7"
+                  onClick={() => playMedia(asset)}
+                  title="Play on the fly"
                 >
-                  <Square className="h-3.5 w-3.5" />
+                  <Play className="h-3.5 w-3.5" />
                 </Button>
-              </>
-            ) : (
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7"
-                onClick={() => playMedia(asset)}
-                title="Play on the fly"
-              >
-                <Play className="h-3.5 w-3.5" />
-              </Button>
-            )}
-          </div>
-        )}
+              )}
+            </div>
+          )}
+        </div>
       </div>
+
+      {/* Relative Volume Slider for Active Audio and Video */}
+      {isActive && (asset.type === "audio" || asset.type === "video") && (
+        <div className="w-full mt-2 pt-2 border-t border-border/40 flex items-center gap-2">
+          <Volume2 className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+          <Slider
+            value={[Math.round((activeProcess?.volume ?? 1) * 100)]}
+            onValueChange={([val]) => {
+              setMediaVolume(asset.id, val / 100)
+            }}
+            max={100}
+            step={1}
+            className="flex-1"
+          />
+          <span className="text-xs font-mono text-muted-foreground w-8 text-right shrink-0">
+            {Math.round((activeProcess?.volume ?? 1) * 100)}%
+          </span>
+        </div>
+      )}
     </div>
   )
 }

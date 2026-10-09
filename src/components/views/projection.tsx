@@ -44,12 +44,20 @@ export const Projection = () => {
         setCurrentMedia(null)
       })
 
+      // 5. SET VOLUME
+      const unlistenVolume = await listen(Events.SET_MEDIA_VOLUME, (event: any) => {
+        if (videoRef.current && typeof event.payload?.volume === "number") {
+          videoRef.current.volume = Math.max(0, Math.min(1, event.payload.volume))
+        }
+      })
+
       // Nettoyage de tous les listeners
       return () => {
         unlistenShow()
         unlistenPause()
         unlistenResume()
         unlistenStop()
+        unlistenVolume()
       }
     }
 

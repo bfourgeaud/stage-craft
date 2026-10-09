@@ -57,6 +57,9 @@ interface PlaybackState {
   pauseMedia: (asset: MediaAsset) => Promise<void>
   resumeMedia: (asset: MediaAsset) => Promise<void>
   stopMedia: (asset: MediaAsset) => Promise<void>
+  masterVolume: number
+  setMasterVolume: (volume: number) => Promise<void>
+  setMediaVolume: (assetId: string, volume: number) => Promise<void>
 }
 
 // Store for manual trigger resolutions
@@ -74,6 +77,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
   executionStack: [],
   activeProcesses: [],
   monitorRequest: null,
+  masterVolume: 100,
 
   init: async () => {
     try {
@@ -232,10 +236,11 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
 
   playMedia: async (asset: MediaAsset) => {
     if (asset.type === "audio") {
+      const initialVol = 1
       await invoke("play_audio", {
         assetId: asset.id,
         path: asset.url,
-        volume: 1,
+        volume: initialVol,
         loopAsset: false,
       })
       set((state) => ({
@@ -248,6 +253,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
             label: asset.name,
             startTime: Date.now(),
             isPaused: false,
+            volume: initialVol,
           },
         ],
       }))
@@ -257,11 +263,13 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
         await get().init()
         set({ isLive: true })
       }
+      const initialVol = 1
+      const masterFactor = get().masterVolume / 100
       await emit(Events.SHOW_MEDIA, {
         asset,
         fadeIn: 0.5,
         loop: false,
-        volume: 1,
+        volume: asset.type === "video" ? initialVol * masterFactor : 0,
         timestamp: Date.now(),
       })
       set((state) => ({
@@ -274,6 +282,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
             label: asset.name,
             startTime: Date.now(),
             isPaused: false,
+            volume: initialVol,
           },
         ],
       }))
@@ -331,6 +340,36 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
           (p) => p.type !== "video",
         ),
       }))
+    }
+  },
+
+  setMasterVolume: async (volume: number) => {
+    set({ masterVolume: volume })
+    await invoke("set_master_volume", { volume: volume / 100 })
+    const activeVideo = get().activeProcesses.find((p) => p.type === "video")
+    if (activeVideo) {
+      const videoRelativeVol = activeVideo.volume ?? 1
+      await emit(Events.SET_MEDIA_VOLUME, {
+        volume: videoRelativeVol * (volume / 100),
+      })
+    }
+  },
+
+  setMediaVolume: async (assetId: string, volume: number) => {
+    set((state) => ({
+      activeProcesses: state.activeProcesses.map((p) =>
+        p.mediaId === assetId ? { ...p, volume } : p,
+      ),
+    }))
+
+    const project = useProjectStore.getState().project
+    const asset = project?.mediaAssets.find((a) => a.id === assetId)
+
+    if (asset?.type === "audio") {
+      await invoke("set_volume_audio", { assetId, volume })
+    } else if (asset?.type === "video") {
+      const masterFactor = get().masterVolume / 100
+      await emit(Events.SET_MEDIA_VOLUME, { volume: volume * masterFactor })
     }
   },
 
@@ -417,6 +456,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
                   label: data.label,
                   startTime: Date.now(),
                   isPaused: false,
+                  volume: data.volume ?? 1,
                 },
               ],
             }))
@@ -478,11 +518,14 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
               projectionAsset = asset
             }
 
+            const videoRelativeVol = data.volume ?? 1
+            const masterFactor = get().masterVolume / 100
+
             await emit(Events.SHOW_MEDIA, {
               asset: projectionAsset,
               fadeIn: data.transition?.duration,
               loop: mode === "video" ? data.loop : false,
-              volume: mode === "video" ? data.volume : 0,
+              volume: mode === "video" ? videoRelativeVol * masterFactor : 0,
               timestamp: Date.now(),
             })
 
@@ -497,6 +540,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
                   label: data.label,
                   startTime: Date.now(),
                   isPaused: false,
+                  volume: mode === "video" ? videoRelativeVol : 1,
                 },
               ],
             }))

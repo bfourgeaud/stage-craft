@@ -224,6 +224,7 @@ export interface ActiveProcess {
   label: string
   startTime: number
   isPaused?: boolean
+  volume?: number
 }
 
 export type MonitorDescriptor = {

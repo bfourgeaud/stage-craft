@@ -24,6 +24,7 @@ export enum Events {
   PAUSE_MEDIA = "pause-media",
   STOP_MEDIA = "stop-media",
   PROJECTION_READY = "projection-ready",
+  SET_MEDIA_VOLUME = "set-media-volume",
 }
 
 export const DEFAULT_TRANSITION: Transition = {
