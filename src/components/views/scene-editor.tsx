@@ -445,7 +445,7 @@ const nodeTypeConfig: Record<
     color: "node-audio",
   },
   video: {
-    label: "Video",
+    label: "Projection",
     icon: <Video className="h-4 w-4" />,
     color: "node-video",
   },
@@ -478,7 +478,8 @@ function getDefaultNodeData(type: NodeType): NodeData {
     case "video":
       return {
         type: "video",
-        label: "Video Cue",
+        label: "Projection Cue",
+        mode: "video",
         volume: 1,
         loop: false,
         action: "play",

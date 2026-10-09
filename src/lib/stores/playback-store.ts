@@ -329,24 +329,38 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
 
       case "video": {
         const data = node.data as VideoData
+        const mode = data.mode || "video"
 
         switch (data.action) {
-          case "play":
-            const asset = project.mediaAssets.find((a) => a.id === data.assetId)
-            if (!asset) break
+          case "play": {
+            let projectionAsset: any = null
+
+            if (mode === "color") {
+              projectionAsset = {
+                type: "color",
+                value: data.color || "#000000",
+              }
+            } else {
+              const asset = project.mediaAssets.find((a) => a.id === data.assetId)
+              if (!asset) break
+              projectionAsset = asset
+            }
+
             await emit(Events.SHOW_MEDIA, {
-              asset,
+              asset: projectionAsset,
               fadeIn: data.transition?.duration,
-              loop: data.loop,
-              volume: data.volume,
+              loop: mode === "video" ? data.loop : false,
+              volume: mode === "video" ? data.volume : 0,
+              timestamp: Date.now(),
             })
+
             set((state) => ({
               activeProcesses: [
-                // Only one video at a time
+                // Only one projector output at a time
                 ...state.activeProcesses.filter((p) => p.type !== "video"),
                 {
                   nodeId: node.id,
-                  mediaId: asset.id,
+                  mediaId: mode !== "color" ? data.assetId : undefined,
                   type: data.type,
                   label: data.label,
                   startTime: Date.now(),
@@ -354,8 +368,11 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
               ],
             }))
             break
+          }
           case "pause":
-            await emit(Events.PAUSE_MEDIA)
+            if (mode === "video") {
+              await emit(Events.PAUSE_MEDIA)
+            }
             break
           case "stop":
             await emit(Events.STOP_MEDIA)

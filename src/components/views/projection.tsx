@@ -5,13 +5,14 @@ import { emit, listen } from "@tauri-apps/api/event"
 import { AnimatePresence, motion, Variants } from "framer-motion"
 import { Ref, useEffect, useRef, useState } from "react"
 
-type ProjectionItem = MediaAsset | { type: "color"; value: string }
+export type ProjectionItem = MediaAsset | { type: "color"; value: string }
 
-interface ShowMediaEvent {
+export interface ShowMediaEvent {
   asset: ProjectionItem
   fadeIn?: number
   loop?: boolean
   volume?: number
+  timestamp?: number
 }
 
 export const Projection = () => {
@@ -79,9 +80,11 @@ export const Projection = () => {
         {currentMedia && (
           <motion.div
             key={
-              currentMedia.asset.type === "color"
-                ? currentMedia.asset.value
-                : currentMedia.asset.id
+              currentMedia.timestamp
+                ? `${currentMedia.asset.type === "color" ? currentMedia.asset.value : currentMedia.asset.id}-${currentMedia.timestamp}`
+                : currentMedia.asset.type === "color"
+                  ? currentMedia.asset.value
+                  : currentMedia.asset.id
             }
             custom={currentMedia.fadeIn}
             initial={{ opacity: 0 }}

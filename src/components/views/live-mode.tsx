@@ -17,9 +17,11 @@ import {
   Circle,
   Clock,
   Hand,
+  Image as ImageIcon,
   Layers,
   Lightbulb,
   Music,
+  Palette,
   Pause,
   Play,
   SkipForward,
@@ -117,8 +119,14 @@ export function LiveMode() {
         return <Hand className="h-4 w-4 text-node-trigger" />
       case "audio":
         return <Music className="h-4 w-4 text-node-audio" />
-      case "video":
+      case "video": {
+        const mode = (node.data as any)?.mode
+        if (mode === "image")
+          return <ImageIcon className="h-4 w-4 text-node-video" />
+        if (mode === "color")
+          return <Palette className="h-4 w-4 text-node-video" />
         return <Video className="h-4 w-4 text-node-video" />
+      }
       case "delay":
         return <Clock className="h-4 w-4 text-node-delay" />
       default:
@@ -510,6 +518,13 @@ function MediaPreviewItem({ asset }: MediaPreviewItemProps) {
       >
         {asset.type === "audio" ? (
           <Music
+            className={cn(
+              "h-4 w-4",
+              isPlaying ? "text-accent" : "text-muted-foreground",
+            )}
+          />
+        ) : asset.type === "image" ? (
+          <ImageIcon
             className={cn(
               "h-4 w-4",
               isPlaying ? "text-accent" : "text-muted-foreground",

@@ -165,14 +165,20 @@ export interface AudioData extends WithTransition {
   action: "play" | "pause" | "stop"
 }
 
+export type ProjectionMode = "video" | "image" | "color"
+
 export interface VideoData extends WithTransition {
   type: "video"
   label: string
+  mode?: ProjectionMode
   assetId?: string
+  color?: string
   volume: number
   loop: boolean
   action: "play" | "pause" | "stop"
 }
+
+export type ProjectionData = VideoData
 
 export interface DelayData {
   type: "delay"

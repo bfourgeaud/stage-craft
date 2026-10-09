@@ -70,6 +70,7 @@ interface BaseNodeProps {
   selected: boolean
   label?: string
   subLabel?: string
+  icon?: React.ComponentType<{ className?: string }>
   onSave?: () => void
   onOpen?: () => void
   className?: string
@@ -82,12 +83,13 @@ export function BaseNode({
   data,
   label,
   subLabel,
+  icon,
   onSave,
   onOpen,
   children,
   readOnly,
 }: PropsWithChildren<BaseNodeProps>) {
-  const NodeIcon = resolveIcon(data)
+  const NodeIcon = icon ?? resolveIcon(data)
   const [isOpen, setIsOpen] = useState(false)
 
   const handleSave = () => {

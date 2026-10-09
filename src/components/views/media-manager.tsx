@@ -347,12 +347,36 @@ export function MediaManager() {
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     {imageAssets.map((asset) => (
-                      <img
+                      <div
                         key={asset.id}
-                        src={convertFileSrc(asset.url)}
-                        alt={asset.name}
-                        className="size-full object-cover aspect-square rounded-md"
-                      />
+                        className="bg-muted/50 rounded-lg overflow-hidden group"
+                      >
+                        <div className="aspect-video bg-black/40 relative flex items-center justify-center overflow-hidden">
+                          <img
+                            src={convertFileSrc(asset.url)}
+                            alt={asset.name}
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
+                        <div className="p-3 flex items-center justify-between">
+                          <div className="min-w-0 flex-1 mr-2">
+                            <p className="text-sm font-medium truncate">
+                              {asset.name}
+                            </p>
+                            <Badge variant="outline" className="text-xs mt-1">
+                              {asset.source === "url" ? "URL" : "Local"}
+                            </Badge>
+                          </div>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-destructive hover:text-destructive shrink-0"
+                            onClick={() => removeAsset(asset.id)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </div>
                     ))}
                   </div>
                 )}
