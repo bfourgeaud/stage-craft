@@ -14,7 +14,6 @@ Rename and dragDrop scene order
 
 PlayBackMode
 -> AutoFollow scenes (Create sequence object for autoFollows, and then play(scene | sequence))
--> Permit manual stop/pause/play of media
 -> Handle end of video/music (Wait node -> Wait for previous ended)
 -> Do not open Projection sceen if there is no video to be played in sequence.
 
@@ -22,7 +21,6 @@ Ask to select screen for projection : Only if some video.
 
 Clear Console Logs + println!
 
-Edit Fixturers (Name, adresses)
 Edit Fixture Presets
 
 ---

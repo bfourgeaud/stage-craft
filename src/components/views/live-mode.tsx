@@ -586,11 +586,14 @@ function MediaPreviewItem({ asset }: MediaPreviewItemProps) {
                 variant={isActive ? "secondary" : "ghost"}
                 size="sm"
                 className="h-7 px-2 text-xs gap-1"
-                onClick={() => playMedia(asset)}
+                onClick={() => (isActive ? stopMedia(asset) : playMedia(asset))}
                 title="Show image on screen"
               >
-                <Play className="h-3 w-3" />
-                Show
+                {isActive ? (
+                  <Square className="h-3 w-3" />
+                ) : (
+                  <Play className="h-3 w-3" />
+                )}
               </Button>
             </div>
           ) : (
