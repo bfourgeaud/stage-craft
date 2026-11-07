@@ -1,9 +1,30 @@
 use std::thread;
-use std::sync::{Arc, Mutex};
+use std::panic::{self, AssertUnwindSafe};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use serialport::SerialPort;
 use tauri::{State};
 use std::io::{BufRead, BufReader, Write};
+
+// ---------------------------------------------------------------------------
+// Règles de verrouillage (à respecter pour éviter tout deadlock)
+//
+// - Ne JAMAIS prendre `current_transition` en tenant déjà `universe`.
+//   Ordre autorisé quand deux verrous sont imbriqués : `current_transition` -> `universe`.
+// - `write_port` -> `read_port` (open / close du port).
+// - `write_port` -> `universe` (get_dmx_state). Le thread d'émission relâche
+//   `universe` avant de prendre `write_port`.
+//
+// Tous les verrous passent par `lock_or_recover` : si un thread a paniqué en
+// tenant un verrou (mutex "empoisonné"), on récupère quand même la donnée au
+// lieu de propager la panique. Pour le DMX, mieux vaut continuer à émettre le
+// dernier univers connu que s'arrêter net en pleine représentation.
+// ---------------------------------------------------------------------------
+
+/// Verrouille un mutex en ignorant l'empoisonnement.
+fn lock_or_recover<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 pub struct Transition {
     pub start_universe: Vec<u8>,
@@ -20,23 +41,45 @@ pub struct DmxManager {
     pub current_transition: Arc<Mutex<Option<Transition>>>,
 }
 
+impl DmxManager {
+    /// Démarre une transition depuis l'univers courant vers `target_universe`.
+    fn begin_transition(&self, target_universe: Vec<u8>, duration_ms: u64, easing: String) {
+        // Copie de l'univers courant : le verrou est relâché à la fin de l'instruction,
+        // avant de prendre `current_transition`.
+        let current_u = lock_or_recover(&self.universe).clone();
+        let mut target = target_universe;
+        target.resize(512, 0);
+
+        *lock_or_recover(&self.current_transition) = Some(Transition {
+            start_universe: current_u,
+            target_universe: target,
+            start_time: Instant::now(),
+            duration: Duration::from_millis(duration_ms),
+            easing,
+        });
+    }
+
+    /// Remplace immédiatement l'univers et annule toute transition en cours.
+    fn set_universe(&self, new_universe: Vec<u8>) {
+        // On s'assure de toujours avoir 512 canaux
+        let mut sanitized = new_universe;
+        sanitized.resize(512, 0);
+
+        // 1. Annuler la transition en cours, et relâcher ce verrou AVANT de prendre
+        //    `universe` (le thread d'émission les prend dans l'ordre transition -> universe).
+        //    Comme le thread écrit l'univers interpolé en tenant `current_transition`,
+        //    une fois ce verrou obtenu, plus aucune frame de transition ne peut
+        //    écraser la valeur écrite ci-dessous.
+        *lock_or_recover(&self.current_transition) = None;
+
+        // 2. Écrire le nouvel univers.
+        *lock_or_recover(&self.universe) = sanitized;
+    }
+}
+
 #[tauri::command]
 pub fn start_dmx_transition(state: State<'_, DmxManager>, target_universe: Vec<u8>, duration_ms: u64, easing: String) {
-    let current_u = state.universe.lock().unwrap().clone();
-    let mut target = target_universe;
-    target.resize(512, 0);
-
-    //println!("[DMX]: Start transtition ({}ms - {})", duration_ms, easing);
-    //println!("Target universe: {:?}", &target[0..24]);
-    
-    let mut transition_lock = state.current_transition.lock().unwrap();
-    *transition_lock = Some(Transition {
-        start_universe: current_u,
-        target_universe: target,
-        start_time: Instant::now(),
-        duration: Duration::from_millis(duration_ms),
-        easing,
-    });
+    state.begin_transition(target_universe, duration_ms, easing);
 }
 
 // Fonction d'easing mathématique
@@ -70,10 +113,10 @@ pub fn open_dmx_port(state: State<'_, DmxManager>, path: String) -> Result<(), S
 
     let read_port_clone = port.try_clone().map_err(|e| format!("Erreur clonage lecture: {}", e))?;
 
-    let mut write_lock = state.write_port.lock().unwrap();
+    let mut write_lock = lock_or_recover(&state.write_port);
     *write_lock = Some(port);
 
-    let mut read_lock = state.read_port.lock().unwrap();
+    let mut read_lock = lock_or_recover(&state.read_port);
     *read_lock = Some(BufReader::new(read_port_clone));
 
     println!("[DMX Port]: Port ouvert avec succès en mode Full-Duplex.");
@@ -82,36 +125,24 @@ pub fn open_dmx_port(state: State<'_, DmxManager>, path: String) -> Result<(), S
 
 #[tauri::command]
 pub fn get_dmx_state(state: State<'_, DmxManager>) -> (bool, Vec<u8>) {
-    let port_lock = state.write_port.lock().unwrap();
-    let universe_lock = state.universe.lock().unwrap();
+    let port_lock = lock_or_recover(&state.write_port);
+    let universe_lock = lock_or_recover(&state.universe);
     (port_lock.is_some(), universe_lock.clone())
 }
 
 #[tauri::command]
 pub fn close_dmx_port(state: State<'_, DmxManager>) -> Result<(), String> {
-    let mut write_lock = state.write_port.lock().unwrap();
-    *write_lock = None; 
+    let mut write_lock = lock_or_recover(&state.write_port);
+    *write_lock = None;
 
-    let mut read_lock = state.read_port.lock().unwrap();
+    let mut read_lock = lock_or_recover(&state.read_port);
     *read_lock = None;
     Ok(())
 }
 
 #[tauri::command]
 pub fn update_dmx_universe(state: State<'_, DmxManager>, new_universe: Vec<u8>) {
-    //println!("[DMX]: Update");
-    let mut universe = state.universe.lock().unwrap();
-    // On s'assure de toujours avoir 512 canaux
-    let mut sanitized = new_universe;
-    sanitized.resize(512, 0);
-
-    //println!("Target universe: {:?}", &sanitized[0..24]);
-    // 1. Annuler toute transition en cours d'abord !
-    let mut transition = state.current_transition.lock().unwrap();
-    *transition = None;
-    drop(transition);
-
-    *universe = sanitized;
+    state.set_universe(new_universe);
 }
 
 /// Calcule l'univers intermédiaire à un instant T
@@ -119,19 +150,14 @@ pub fn update_dmx_universe(state: State<'_, DmxManager>, new_universe: Vec<u8>) 
 fn interpolate_state(t: &Transition) -> (Vec<u8>, bool) {
     let elapsed = t.start_time.elapsed().as_secs_f32();
     let duration = t.duration.as_secs_f32();
-    
+
     // On sature le progrès à 1.0
-    let mut progress = if duration > 0.0 { (elapsed / duration).min(1.0) } else { 1.0 };
+    let progress = if duration > 0.0 { (elapsed / duration).min(1.0) } else { 1.0 };
     let eased = apply_easing(progress, &t.easing);
     let is_finished = progress >= 1.0;
 
-    if is_finished { progress = 1.0; } // On cap à 1.0
-
-    // Log de debug pour voir le temps s'écouler
-    println!("[DMX]: Transition Progress: {:.2}%", progress * 100.0);
-
     let mut calculated_universe = vec![0; 512];
-    
+
     for i in 0..512 {
         let start = *t.start_universe.get(i).unwrap_or(&0) as f32;
         let end = *t.target_universe.get(i).unwrap_or(&0) as f32;
@@ -141,6 +167,77 @@ fn interpolate_state(t: &Transition) -> (Vec<u8>, bool) {
     (calculated_universe, is_finished)
 }
 
+/// Une itération du moteur d'émission : avance la transition éventuelle,
+/// puis envoie l'univers courant sur le port série s'il est ouvert.
+fn output_tick(
+    universe: &Mutex<Vec<u8>>,
+    write_port: &Mutex<Option<Box<dyn SerialPort>>>,
+    transition: &Mutex<Option<Transition>>,
+) {
+    // --- 1. LOGIQUE DE TRANSITION & MISE À JOUR ---
+    // Ordre des verrous : current_transition -> universe.
+    {
+        let mut trans_lock = lock_or_recover(transition);
+        if let Some(t) = trans_lock.as_ref() {
+            let (computed_universe, is_finished) = interpolate_state(t);
+
+            // Mettre à jour l'univers réel avec le calcul de l'interpolation
+            *lock_or_recover(universe) = computed_universe;
+
+            if is_finished {
+                println!("[DMX]: Transition finished.");
+                *trans_lock = None;
+            }
+        }
+    }
+
+    // --- 2. Récupération des données (verrouillage court) ---
+    let current_universe = lock_or_recover(universe).clone();
+
+    // --- 3. Tentative d'envoi si le port existe ---
+    let mut port_lock = lock_or_recover(write_port);
+    if let Some(port) = port_lock.as_mut() {
+        let mut packet = Vec::with_capacity(current_universe.len() + 5);
+        packet.push(0x7E); // Start
+        packet.push(6);    // Label DMX Output
+        packet.push((current_universe.len() & 0xFF) as u8);
+        packet.push(((current_universe.len() >> 8) & 0xFF) as u8);
+        packet.extend_from_slice(&current_universe);
+        packet.push(0xE7); // End
+
+        if let Err(e) = port.write_all(&packet) {
+            eprintln!("[DMX] Erreur d'écriture: {}", e);
+            // Optionnel : on pourrait forcer la déconnexion ici si l'erreur est fatale
+        }
+    }
+}
+
+/// Une itération du lecteur de logs Arduino.
+fn read_tick(read_port: &Mutex<Option<BufReader<Box<dyn SerialPort>>>>, line: &mut String) {
+    let mut read_lock = lock_or_recover(read_port);
+
+    if let Some(reader) = read_lock.as_mut() {
+        line.clear();
+        // Grâce au timeout de 10ms fixé dans open_dmx_port,
+        // cette ligne ne bloquera pas le thread indéfiniment si l'Arduino ne dit rien
+        if reader.read_line(line).is_ok() {
+            let trimmed = line.trim();
+            if !trimmed.is_empty() {
+                if trimmed.contains("[ERROR]") {
+                    eprintln!("\x1b[93m[Arduino-Hardware-Error]\x1b[0m {}", trimmed);
+                } else if trimmed.contains("[STATUS]") {
+                    println!("\x1b[92m[DMX Link]\x1b[0m {}", trimmed);
+                    // Exemple si tu veux envoyer l'info au frontend Tauri plus tard :
+                    // app_handle.emit("dmx-status", trimmed)
+                } else {
+                    // Log standard (le BOOT_SUCCESS par exemple)
+                    println!("[Arduino] {}", trimmed);
+                }
+            }
+        }
+    }
+}
+
 // Le moteur de rendu DMX (Thread séparé)
 pub fn spawn_dmx_thread(manager: &DmxManager) {
     let universe_clone = Arc::clone(&manager.universe);
@@ -148,53 +245,19 @@ pub fn spawn_dmx_thread(manager: &DmxManager) {
     let read_port_clone = Arc::clone(&manager.read_port);
     let transition_clone = Arc::clone(&manager.current_transition);
 
+    // --- THREAD 1 : ÉMISSION DMX ---
     thread::spawn(move || {
         loop {
-
-            // --- 1. LOGIC DE TRANSITION & MISE À JOUR ---
-            {
-                let mut trans_lock = transition_clone.lock().unwrap();
-                if let Some(transition) = trans_lock.as_ref() {
-                    let (computed_universe, is_finished) = interpolate_state(transition);
-                    
-                    // CRUCIAL : Mettre à jour l'univers réel avec le calcul de l'interpolation
-                    let mut universe_lock = universe_clone.lock().unwrap();
-                    *universe_lock = computed_universe.clone(); 
-
-                    if is_finished {
-                        println!("[DMX]: Transition finished.");
-                        *trans_lock = None;
-                    }
-                }
+            // Une panique dans une itération ne doit jamais tuer le thread :
+            // on la journalise et on repart à la frame suivante.
+            let result = panic::catch_unwind(AssertUnwindSafe(|| {
+                output_tick(&universe_clone, &write_port_clone, &transition_clone)
+            }));
+            if result.is_err() {
+                eprintln!("[DMX] Panique dans le thread d'émission, reprise à la frame suivante.");
             }
 
-            // 2. Récupération des données (verrouillage court)
-            let current_universe = {
-                let universe_lock = universe_clone.lock().unwrap();
-                universe_lock.clone()
-            };
-
-            // 3. Tentative d'envoi si le port existe
-            let mut port_lock = write_port_clone.lock().unwrap();
-            if let Some(port) = port_lock.as_mut() {
-                let mut packet = Vec::with_capacity(current_universe.len() + 5);
-                packet.push(0x7E); // Start
-                packet.push(6);    // Label DMX Output
-                packet.push((current_universe.len() & 0xFF) as u8);
-                packet.push(((current_universe.len() >> 8) & 0xFF) as u8);
-                packet.extend_from_slice(&current_universe);
-                packet.push(0xE7); // End
-
-                if let Err(e) = port.write_all(&packet) {
-                    eprintln!("[DMX] Erreur d'écriture: {}", e);
-                    // Optionnel : on pourrait forcer la déconnexion ici si l'erreur est fatale
-                }
-            }
-            
-            // 3. Libération explicite du verrou avant le sleep pour laisser la main à open/close
-            drop(port_lock);
-            
-            // 4. Fréquence de rafraîchissement (30ms = ~33Hz)
+            // Fréquence de rafraîchissement (30ms = ~33Hz)
             // C'est le compromis idéal pour du théâtre (fluide et stable)
             thread::sleep(Duration::from_millis(30));
         }
@@ -204,41 +267,114 @@ pub fn spawn_dmx_thread(manager: &DmxManager) {
     thread::spawn(move || {
         println!("[DMX-Logger] Thread d'écoute démarré.");
         let mut line = String::new();
-        
+
         loop {
-            // On ne prend le verrou que pour vérifier s'il y a un lecteur prêt
-            let mut read_lock = read_port_clone.lock().unwrap();
-            
-            if let Some(reader) = read_lock.as_mut() {
+            let result = panic::catch_unwind(AssertUnwindSafe(|| {
+                read_tick(&read_port_clone, &mut line)
+            }));
+            if result.is_err() {
+                eprintln!("[DMX-Logger] Panique dans le thread de lecture, reprise.");
                 line.clear();
-                // Grâce au timeout de 10ms fixé dans open_dmx_port,
-                // cette ligne ne bloquera pas le thread indéfiniment si l'Arduino ne dit rien
-                if reader.read_line(&mut line).is_ok() {
-                    let trimmed = line.trim();
-                    if !trimmed.is_empty() {
-                        
-                        if trimmed.contains("[ERROR]") {
-                            // Log d'erreur critique en rouge dans ton terminal de build
-                            eprintln!("\x1b[93m[Arduino-Hardware-Error]\x1b[0m {}", trimmed);
-                        } else if trimmed.contains("[STATUS]") {
-                            // Changement d'état de la connexion (Utile pour l'UI)
-                            println!("\x1b[92m[DMX Link]\x1b[0m {}", trimmed);
-                            
-                            // Exemple si tu veux envoyer l'info au frontend Tauri plus tard :
-                            // app_handle.emit("dmx-status", trimmed).unwrap();
-                        } else {
-                            // Log standard (le BOOT_SUCCESS par exemple)
-                            println!("[Arduino] {}", trimmed);
-                        }
-                    }
-                }
             }
-            
-            // On relâche le verrou manuellement à chaque fin de boucle
-            drop(read_lock);
 
             // Sommeil ultra-léger pour ne pas saturer le CPU si le port n'est pas connecté
             thread::sleep(Duration::from_millis(5));
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    fn new_manager() -> DmxManager {
+        DmxManager {
+            universe: Arc::new(Mutex::new(vec![0; 512])),
+            write_port: Arc::new(Mutex::new(None)),
+            read_port: Arc::new(Mutex::new(None)),
+            current_transition: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    fn clone_manager(m: &DmxManager) -> DmxManager {
+        DmxManager {
+            universe: Arc::clone(&m.universe),
+            write_port: Arc::clone(&m.write_port),
+            read_port: Arc::clone(&m.read_port),
+            current_transition: Arc::clone(&m.current_transition),
+        }
+    }
+
+    /// Régression : `set_universe` pendant une transition en cours ne doit pas
+    /// provoquer de deadlock avec le thread d'émission.
+    #[test]
+    fn no_deadlock_between_manual_update_and_transition() {
+        let manager = new_manager();
+        let engine = clone_manager(&manager);
+        let ui = clone_manager(&manager);
+        let (done_tx, done_rx) = mpsc::channel();
+
+        let tx = done_tx.clone();
+        thread::spawn(move || {
+            for _ in 0..20_000 {
+                engine.begin_transition(vec![255; 512], 10_000, "linear".into());
+                output_tick(&engine.universe, &engine.write_port, &engine.current_transition);
+            }
+            let _ = tx.send(());
+        });
+
+        thread::spawn(move || {
+            for i in 0..20_000u32 {
+                ui.set_universe(vec![(i % 256) as u8; 512]);
+            }
+            let _ = done_tx.send(());
+        });
+
+        for _ in 0..2 {
+            done_rx
+                .recv_timeout(Duration::from_secs(20))
+                .expect("deadlock: les threads ne se sont pas terminés");
+        }
+    }
+
+    /// Après `set_universe`, aucune frame de transition ne doit écraser la valeur.
+    #[test]
+    fn manual_update_cancels_transition() {
+        let manager = new_manager();
+        manager.begin_transition(vec![255; 512], 10_000, "linear".into());
+        manager.set_universe(vec![42; 512]);
+        output_tick(&manager.universe, &manager.write_port, &manager.current_transition);
+
+        assert!(lock_or_recover(&manager.current_transition).is_none());
+        assert!(lock_or_recover(&manager.universe).iter().all(|&v| v == 42));
+    }
+
+    /// Un mutex empoisonné (panique d'un autre thread en tenant le verrou)
+    /// ne doit pas arrêter le moteur DMX.
+    #[test]
+    fn poisoned_mutex_does_not_stop_output() {
+        let manager = new_manager();
+
+        let universe = Arc::clone(&manager.universe);
+        let _ = thread::spawn(move || {
+            let _guard = universe.lock().unwrap();
+            panic!("panique volontaire pour empoisonner le mutex");
+        })
+        .join();
+        assert!(manager.universe.is_poisoned());
+
+        manager.set_universe(vec![7; 512]);
+        output_tick(&manager.universe, &manager.write_port, &manager.current_transition);
+        assert!(lock_or_recover(&manager.universe).iter().all(|&v| v == 7));
+    }
+
+    #[test]
+    fn short_universe_is_padded_to_512() {
+        let manager = new_manager();
+        manager.set_universe(vec![1, 2, 3]);
+        let u = lock_or_recover(&manager.universe);
+        assert_eq!(u.len(), 512);
+        assert_eq!(&u[..3], &[1, 2, 3]);
+    }
 }

@@ -1,38 +1,202 @@
 # TODO
 
-Roadmap and ideas for StageCraft. Items are roughly grouped by area.
+Roadmap for StageCraft, from the current prototype (v0.1.0) to a stable, marketable **v1.0**.
 
-## Scene management
+The app, the Arduino firmware and the hardware (PCB and enclosure) ship together as one product, so many items touch several of them. Each item is tagged with the parts it affects: `[app]`, `[fw]` (firmware), `[hw]` (PCB / enclosure), `[ci]`, `[doc]`.
 
-- [ ] Rename scenes and reorder them with drag and drop.
+**Priorities**
 
-## Playback engine
+- **P0**: required for v1.0. A show must never fail because of StageCraft.
+- **P1**: makes the product marketable: install, update, documentation, support.
+- **P2**: after v1.0: market reach and comfort features.
 
-- [ ] Auto-follow across scenes: add a _sequence_ object that groups auto-follow scenes, then `play(scene | sequence)`.
-- [ ] Handle the end of a video or music track: a wait node that waits for the previous media to finish.
-- [ ] Don't open the projection screen if the sequence has no video to play.
+---
 
-## Media
+## Milestones (target: v1.0 on 31 December 2026)
 
-- [ ] Apply the `transition` field of audio and video nodes (fade-in / fade-out). It exists in the data model but playback ignores it for now.
+| Date | Milestone | Content |
+|---|---|---|
+| 22 Nov | **M1: Stable core** | All "Known bugs" fixed, single repository, CI running on every push. |
+| 6 Dec | **M2: Live-proof** | P0 reliability items, autosave, versioned project files, firmware handshake. |
+| 20 Dec | **M3: Release candidate** | Signed installers, auto-update, user manual, 8-hour soak test passed. |
+| 31 Dec | **v1.0** | Public release: app, firmware and hardware revision tagged together. |
 
-## Projection
+Anything not done by M3 moves to P2. Feature work (cues, sequences…) comes after reliability.
 
-- [ ] Only ask the user to pick a projection screen when the project actually contains video.
+---
 
-## Fixtures
+## 1. Known bugs (P0)
 
-- [ ] Allow editing fixture presets (fixture library definitions).
+Found in a code review of `src-tauri/src/dmx.rs` and the live view.
 
-## Code hygiene
+- [x] `[app]` **Possible deadlock in the DMX engine.** `update_dmx_universe` holds the `universe` lock while it takes the `current_transition` lock, but the DMX thread takes them in the opposite order (`current_transition`, then `universe`). If a manual change arrives during a transition, both can block forever and the lights freeze. Fix: always take the locks in the same order, or merge the universe and transition state behind a single mutex.
+- [x] `[app]` **Mutex poisoning stops the DMX thread.** Fixed in `dmx.rs` (`lock_or_recover` and `catch_unwind` around each frame). `audio.rs` still has about 13 `unwrap()` calls to clean up. There were about 30 `.lock().unwrap()` / `.unwrap()` calls in the Rust code. If one panic poisons a mutex, the output thread dies silently and DMX output stops. Use `lock().unwrap_or_else(|e| e.into_inner())` or `parking_lot::Mutex` (it has no poisoning), and run the output loop inside `catch_unwind` with automatic restart.
+- [ ] `[app]` **A failed serial write never disconnects.** If the USB cable is pulled, `write_all` fails every 30 ms but the port stays "connected" in the UI. Detect the failure, close the port, notify the frontend and try to reconnect automatically.
+- [x] `[app]` **`println!` on every frame during a transition** (`interpolate_state`). Remove it, or move it behind a debug log level.
+- [ ] `[app]` **Master intensity conflicts with playback.** The master fader sends a full universe with `update_dmx_universe`, which cancels any running transition, and the next preset then overwrites the master. Apply the master inside the Rust output thread, as a last stage just before sending.
+- [ ] `[app]` Interface messages (`[STATUS]`, `[ERROR]`) only go to the terminal. Emit them as Tauri events so the UI shows the real link state, not just "port open".
 
-- [ ] Clean up console logs and `println!` calls.
-- [ ] Add auto-update feature to push updates to clients
+---
 
-## Exploration: a cue-based system
+## 2. Live reliability (P0)
+
+- [ ] `[app]` **Autosave and crash recovery**: save a recovery copy every N seconds and after every change; offer to restore it on the next launch.
+- [ ] `[app]` **Atomic saves**: write to a temporary file, then rename it, so a crash during a save can't corrupt the `.theatre` file. Keep the last 5 versions as backups.
+- [ ] `[app]` **Pre-show check** before going live: DMX interface connected and answering, all media files found, projection screen present, audio output available. Show a clear go / no-go list.
+- [ ] `[app]` **USB hot-plug**: detect when the interface is unplugged or plugged back in (poll `available_ports`) and reconnect on its own to the same port (match by USB VID/PID or serial number).
+- [ ] `[app]` **Blackout and emergency stop in Rust**: the `B` / `Esc` path should call one dedicated backend command that sets every channel to 0 at once, without depending on the React state or the playback store.
+- [ ] `[app]` Prevent the OS from sleeping, dimming the screen or starting the screensaver while live (Windows `SetThreadExecutionState`, macOS `IOPMAssertion`).
+- [ ] `[app]` Ask for confirmation before closing the window or the app while live.
+- [ ] `[app]` Global panic hook: write a crash report (Rust backtrace and frontend error) to the log folder; add a React error boundary so a UI crash never takes the live screen down.
+- [ ] `[app]` Persistent log file with rotation (`tauri-plugin-log` targets), including interface messages with timestamps. Add a "Open logs folder" menu item for support.
+- [ ] `[app]` Preload and decode audio when going live, so the first GO has no delay.
+- [ ] `[app]` Measure and display output health: real DMX frame rate, dropped frames, last message from the interface.
+- [ ] `[app]` Test with a long show (100+ scenes, 50+ media, several fixtures) and fix any UI slowdown.
+
+---
+
+## 3. Project files and data model (P0)
+
+- [ ] `[app]` Add a `schemaVersion` field to `.theatre` files and a migration chain (`v1 → v2 → …`) run on load. Keep `demo-v2.theatre` and `demo-v1.theatre` as migration test fixtures.
+- [ ] `[app]` **Validate files on load** with a zod schema (today the file is only `JSON.parse`d and cast to `Project`). Report clear errors instead of crashing on a broken file.
+- [ ] `[app]` **Portable projects**: store media paths relative to the project file, and add a "Collect and package" export (a zip with the project and all its media) to move a show to another computer.
+- [ ] `[app]` Relink missing media: when a file isn't found, ask for its new location and fix the matching paths.
+
+---
+
+## 4. Firmware (P0 / P1)
+
+- [ ] `[fw][app]` **P0 – Version handshake**: add a request/response label (on the model of the Enttec "Get Widget Parameters" label 3) that returns the firmware version, hardware revision and serial number. The app refuses to go live with an incompatible firmware and says why. Update `dmx.rs` and `DMX_interface.ino` together.
+- [ ] `[fw]` **P0 – Watchdog** (`avr/wdt.h`): reset the board if the loop hangs.
+- [ ] `[fw]` **P0 – Signal-loss behaviour**: after the 2-second timeout, hold the last frame (theatre default) or fade to black, as set by the app. Document the choice.
+- [ ] `[fw]` Define the firmware version once (`#define FW_VERSION "1.0.0"`), filled in by CI from the git tag.
+- [ ] `[fw][app]` **P1 – Firmware update from the app**: bundle `avrdude` and the compiled `.hex` with the installer, detect an outdated board and offer a one-click update.
+- [ ] `[fw]` Move the prototype sketches (`DMX_send`, `DMX_receive`) to a `tools/` folder. Keep `DMX_receive` as a DMX sniffer for automated hardware tests (see section 7).
+
+---
+
+## 5. Hardware (P1)
+
+- [ ] `[hw]` Version the board: a revision number printed on the silkscreen (e.g. `Rev B`) and returned by the firmware handshake.
+- [ ] `[hw]` **Opto-isolated DMX output** (isolated RS-485 transceiver, or optocouplers and an isolated DC-DC), the norm for professional DMX devices to protect the PC from ground loops and faults on the line.
+- [ ] `[hw]` ESD and surge protection on the DMX lines (TVS diodes), and a footprint for an optional 120 Ω termination.
+- [ ] `[hw]` Consider a **5-pin XLR** output (the DMX512 standard) next to, or instead of, the 3-pin XLR.
+- [ ] `[hw]` Long-term: replace the Arduino Nano module with an on-board MCU and a native USB chip with its own VID/PID and serial number (needed for reliable auto-detection and professional manufacturing).
+- [ ] `[hw][doc]` Bill of materials with supplier references and unit cost; assembly instructions.
+- [ ] `[hw]` Version the enclosure together with the PCB revision; export STEP and 3MF files for each release.
+- [ ] `[hw][doc]` Find out which certifications apply before selling (CE marking / EMC in the EU, WEEE, RoHS).
+
+---
+
+## 6. Repository and CI/CD (P0 / P1)
+
+### Single repository (P0)
+
+Today only `Interface/stage-craft/` is under git: **the firmware and the hardware files are not versioned**. Move everything into one repository so that one tag describes one consistent product:
+
+```
+stagecraft/
+├── app/            # Tauri + React (current Interface/stage-craft)
+├── firmware/       # Arduino sketch, with the version filled in by CI
+├── hardware/
+│   ├── pcb/        # KiCad project
+│   └── enclosure/  # FreeCAD sources + 3MF / STEP exports
+├── protocol/       # Serial protocol spec: the single reference for app and firmware
+├── docs/           # User manual, website
+└── .github/workflows/
+```
+
+- [ ] `[ci]` Create the repository; use Git LFS for binary files (`.FCStd`, `.3mf`, `.step`, Gerber zip).
+- [ ] `[ci][doc]` Write `protocol/PROTOCOL.md` (frame formats, labels, messages, version) as the single source of truth, plus a **compatibility matrix**: app version ↔ firmware version ↔ hardware revision.
+- [ ] `[ci]` One version number for the whole product (`1.0.0`), set in `package.json`, `Cargo.toml`, `tauri.conf.json` and the firmware by a single script.
+- [ ] `[ci]` Conventional commits and an automatic changelog (`release-please` or `changesets`).
+
+### Continuous integration on every push / pull request (P0)
+
+Run only the jobs for the folders that changed (path filters).
+
+- [ ] `[ci]` **App**: `pnpm install --frozen-lockfile`, `pnpm check`, ESLint, Prettier, Vitest; `cargo fmt --check`, `cargo clippy -- -D warnings` (with a lint that forbids `unwrap` in `dmx.rs` and `audio.rs`), `cargo test`.
+- [ ] `[ci]` **Firmware**: build with `arduino-cli compile` for the Nano, fail if flash or RAM use goes over a threshold (the Nano has 2 KB of RAM), publish the `.hex` file as an artifact.
+- [ ] `[ci]` **Hardware**: `kicad-cli sch erc` and `kicad-cli pcb drc` must pass; export Gerbers, drill files, BOM, PDF schematic and STEP as artifacts.
+- [ ] `[ci]` **Protocol contract test**: a Rust test builds frames with the same code as `dmx.rs` and checks them against `protocol/` test vectors; the firmware decoding logic is compiled for the host and tested against the same vectors.
+- [ ] `[ci]` Branch protection on `main`: CI must pass before merging.
+- [ ] `[ci]` Dependabot or Renovate for npm, Cargo and GitHub Actions updates.
+
+### Release (P1)
+
+- [ ] `[ci]` Release workflow triggered by a `v*` tag: build Windows (and macOS if targeted) installers with `tauri-action`, bundle the firmware `.hex`, attach the hardware fabrication files, publish a GitHub release with the changelog.
+- [ ] `[ci]` **Code signing**: Windows Authenticode certificate (without it, SmartScreen warns every user); Apple Developer ID and notarization for macOS.
+- [ ] `[app][ci]` **Auto-update** with `tauri-plugin-updater` (signed update manifest published with each release). **Never** update during a show: check at startup, install only on demand and never while live. Offer a stable / beta channel.
+- [ ] `[ci]` Firmware update included in the app update (see section 4).
+
+---
+
+## 7. Tests (P0 / P1)
+
+There are no automated tests yet. Start with the parts where a bug shows on stage.
+
+- [ ] `[app]` **P0 – Rust unit tests**: easing and interpolation, frame building (start byte, label, length, 512 bytes, end byte), lock behaviour under concurrent calls (regression test for the deadlock).
+- [ ] `[app]` **P0 – Playback engine tests** (Vitest): scene graph traversal, auto-follow, delays, manual triggers, stop, blackout, with Tauri `invoke` mocked.
+- [ ] `[app]` **P0 – Project file tests**: load, migrate and save the real `.theatre` files; save → load must give back the same project.
+- [ ] `[app]` P1 – End-to-end tests of the main user flows with WebdriverIO and `tauri-driver`.
+- [ ] `[fw][ci]` P1 – **Hardware-in-the-loop bench**: a self-hosted runner with an interface board connected to a second Nano running `DMX_receive`; CI sends known universes and checks what comes out on the DMX line.
+- [ ] `[app]` P0 – **Soak test** before every release: an 8-hour automatic show loop with the real interface, checking memory, frame rate and logs.
+- [ ] `[app]` P1 – Test matrix: Windows 10 / 11, several USB ports and hubs, single screen and dual screen, high-DPI screens.
+
+---
+
+## 8. Using AI in development (P0, ongoing)
+
+- [ ] `[ci]` Keep a `CLAUDE.md` at the repository root and one per part (`app/`, `firmware/`, `hardware/`) with the rules that matter: protocol contract, live-safety rules, RAM limits of the Nano, which files must never be edited by hand.
+- [ ] `[ci]` **AI code review on every pull request** (Claude Code GitHub Action) with a checklist dedicated to this project: protocol changes made on both sides, no `unwrap` in hot paths, no blocking work in the DMX thread or the UI, compatibility of `.theatre` files.
+- [ ] `[ci]` Local hooks that run `pnpm check` / `cargo check` / `arduino-cli compile` after every AI edit, so broken code is caught at once.
+- [ ] `[ci]` Use AI to write the missing tests first (sections 7 and 1), then to refactor with the tests as a safety net.
+- [ ] `[ci]` Ground rule: any AI change to live-critical code (`dmx.rs`, `audio.rs`, playback store, firmware) needs a human review **and** a test on the real interface before release.
+- [ ] `[doc]` Generate and keep the user manual and the protocol docs up to date with AI, from the code and the spec.
+
+---
+
+## 9. Product and marketing (P1)
+
+- [ ] `[doc]` **Check that the name "StageCraft" is available** (trademarks, domain, existing software) before investing in branding.
+- [ ] `[doc]` Choose the licences: app (proprietary, open source, or open core), firmware, and hardware (e.g. CERN-OHL if open hardware). Add `LICENSE` files.
+- [ ] `[app]` **French and English interface** (i18n): the first market is French-speaking theatres, but the UI is in English only.
+- [ ] `[app]` First-launch onboarding and a demo project you can play without any hardware (mock mode).
+- [ ] `[doc]` User manual (setup, patching, building a show, live), FAQ, short video tutorials.
+- [ ] `[doc]` Product website: features, download, hardware purchase, contact.
+- [ ] `[app]` Opt-in crash reports (e.g. Sentry) to fix problems seen by users. Nothing sent without consent (GDPR).
+- [ ] `[app]` "About" window with the app, firmware and hardware versions; "Export diagnostics" button for support.
+- [ ] `[doc]` Pricing and sales model: software alone, interface sold assembled or as a kit, bundle.
+
+---
+
+## 10. Features
+
+### Existing backlog
+
+- [ ] `[app]` Rename scenes and reorder them with drag and drop.
+- [ ] `[app]` Auto-follow across scenes: add a _sequence_ object that groups auto-follow scenes, then `play(scene | sequence)`.
+- [ ] `[app]` Handle the end of a video or music track: a wait node that waits for the previous media to finish.
+- [ ] `[app]` Don't open the projection screen if the sequence has no video to play.
+- [ ] `[app]` Only ask the user to pick a projection screen when the project actually contains video.
+- [ ] `[app]` Apply the `transition` field of audio and video nodes (fade-in / fade-out). It exists in the data model but playback ignores it for now.
+- [ ] `[app]` Allow editing fixture presets (fixture library definitions).
+- [ ] `[app]` Clean up console logs and `println!` calls.
+
+### Exploration: a cue-based system
 
 Consider replacing the node-wiring system with a **cue list**, closer to what lighting and sound operators already use:
 
 - Create light scenes.
 - Add media (images, sounds).
 - Create cues: each line is either **auto-follow** or **wait for GO** (with a hint for the operator). Every scene or media added to a cue can have its own fade-in.
+
+This is a change to the data model: plan a migration of existing `.theatre` files (section 3).
+
+### Market reach (P2)
+
+- [ ] `[app]` Support other DMX interfaces: real **Enttec DMX USB Pro** (the protocol is already close), Enttec Open DMX, and network protocols **Art-Net** and **sACN**. Users could then start without the StageCraft box.
+- [ ] `[app]` Several DMX universes.
+- [ ] `[app]` MIDI controller support (physical GO button, faders) and OSC for remote control from a tablet or another app (QLab…).
+- [ ] `[app]` Import fixture definitions from the Open Fixture Library.
+- [ ] `[app]` Print or export the cue sheet as PDF for the stage manager.
