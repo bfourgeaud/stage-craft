@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "stage-craft",
+  "productName": "StageCraft",
   "version": "0.1.0",
   "identifier": "com.webcreateur.stage-craft",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "stage-craft",
+        "title": "StageCraft",
         "width": 800,
         "height": 600
       }

@@ -64,7 +64,7 @@ pub async fn open_projection_window(app: AppHandle, monitor_name: Option<String>
 
     // 6. Construction de la fenêtre
     let mut builder = WebviewWindowBuilder::new(&app, "projection", WebviewUrl::App("/projection".into()))
-        .title("Stage-Craft Projection")
+        .title("StageCraft Projection")
         .position(pos.x as f64, pos.y as f64)
         .inner_size(size.width as f64, size.height as f64);
     

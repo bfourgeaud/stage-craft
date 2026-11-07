@@ -8,7 +8,7 @@ Roadmap and ideas for StageCraft. Items are roughly grouped by area.
 
 ## Playback engine
 
-- [ ] Auto-follow across scenes: add a *sequence* object that groups auto-follow scenes, then `play(scene | sequence)`.
+- [ ] Auto-follow across scenes: add a _sequence_ object that groups auto-follow scenes, then `play(scene | sequence)`.
 - [ ] Handle the end of a video or music track: a wait node that waits for the previous media to finish.
 - [ ] Don't open the projection screen if the sequence has no video to play.
 
@@ -27,6 +27,7 @@ Roadmap and ideas for StageCraft. Items are roughly grouped by area.
 ## Code hygiene
 
 - [ ] Clean up console logs and `println!` calls.
+- [ ] Add auto-update feature to push updates to clients
 
 ## Exploration: a cue-based system
 
