@@ -6,6 +6,9 @@
 # For branch protection, require only the `CI OK` check: it passes when
 # every job that ran passed, and when a job was skipped because its part
 # did not change.
+#
+# On a push to `main` that changes the app, the `release` job then builds the
+# Windows installer and publishes it as a GitHub pre-release.
 
 name: CI
 
@@ -19,9 +22,10 @@ permissions:
   contents: read
 
 concurrency:
-  # A new push on the same branch / PR cancels the run still in progress.
+  # A new push on the same branch / PR cancels the run still in progress,
+  # except on `main`, so that a release being published is never cut short.
   group: ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -295,6 +299,69 @@ jobs:
         with:
           name: hardware-${{ github.sha }}
           path: ${{ env.OUT }}/
+
+  # ---------------------------------------------------------------------------
+  # Release: Windows installer published as a GitHub pre-release
+  # ---------------------------------------------------------------------------
+  # Runs only on a push to `main` that changed the app, and only if all the
+  # app checks above passed (firmware and hardware results do not block it).
+  release:
+    name: Release (Windows installer)
+    needs: [changes, frontend, rust-fmt, rust]
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.changes.outputs.app == 'true'
+    runs-on: windows-latest
+    permissions:
+      contents: write # create the tag and the release
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+          key: release
+
+      - name: Install dependencies
+        working-directory: app
+        run: pnpm install --frozen-lockfile
+
+      # Builds the release exe and the NSIS installer (StageCraft_<version>_x64-setup.exe),
+      # then creates the tag and the pre-release and uploads the installer.
+      # Only NSIS is built: an MSI cannot be reinstalled over the same version,
+      # and every build here shares the version from tauri.conf.json.
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: app
+          tauriScript: pnpm tauri
+          args: --bundles nsis
+          tagName: app-v__VERSION__-build.${{ github.run_number }}
+          releaseName: StageCraft __VERSION__ (build ${{ github.run_number }})
+          releaseCommitish: ${{ github.sha }}
+          releaseBody: |
+            Automatic build from `main`, commit ${{ github.sha }}.
+
+            > ${{ github.event.head_commit.message }}
+
+            **Pre-release, not signed.** Windows SmartScreen will warn on install
+            ("More info" → "Run anyway"). Test it before using it for a show.
+          prerelease: true
+          releaseDraft: false
 
   # ---------------------------------------------------------------------------
   # Single status for branch protection
