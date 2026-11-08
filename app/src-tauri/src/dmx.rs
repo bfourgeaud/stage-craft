@@ -1,10 +1,13 @@
-use std::thread;
+// Pas de panique dans le moteur DMX : vérifié par clippy en CI.
+#![deny(clippy::unwrap_used, clippy::expect_used)]
+
+use serialport::SerialPort;
+use std::io::{BufRead, BufReader, Write};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
 use std::time::{Duration, Instant};
-use serialport::SerialPort;
-use tauri::{State};
-use std::io::{BufRead, BufReader, Write};
+use tauri::State;
 
 // ---------------------------------------------------------------------------
 // Règles de verrouillage (à respecter pour éviter tout deadlock)
@@ -22,8 +25,10 @@ use std::io::{BufRead, BufReader, Write};
 // ---------------------------------------------------------------------------
 
 /// Verrouille un mutex en ignorant l'empoisonnement.
-fn lock_or_recover<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+pub(crate) fn lock_or_recover<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 pub struct Transition {
@@ -34,9 +39,12 @@ pub struct Transition {
     pub easing: String,
 }
 
+/// Côté lecture du port série (logs de l'Arduino).
+pub type SerialReader = BufReader<Box<dyn SerialPort>>;
+
 pub struct DmxManager {
     pub universe: Arc<Mutex<Vec<u8>>>,
-    pub read_port: Arc<Mutex<Option<BufReader<Box<dyn SerialPort>>>>>,
+    pub read_port: Arc<Mutex<Option<SerialReader>>>,
     pub write_port: Arc<Mutex<Option<Box<dyn SerialPort>>>>,
     pub current_transition: Arc<Mutex<Option<Transition>>>,
 }
@@ -78,7 +86,12 @@ impl DmxManager {
 }
 
 #[tauri::command]
-pub fn start_dmx_transition(state: State<'_, DmxManager>, target_universe: Vec<u8>, duration_ms: u64, easing: String) {
+pub fn start_dmx_transition(
+    state: State<'_, DmxManager>,
+    target_universe: Vec<u8>,
+    duration_ms: u64,
+    easing: String,
+) {
     state.begin_transition(target_universe, duration_ms, easing);
 }
 
@@ -87,7 +100,13 @@ fn apply_easing(t: f32, easing: &str) -> f32 {
     match easing {
         "ease-in" => t * t,
         "ease-out" => t * (2.0 - t),
-        "ease-in-out" => if t < 0.5 { 2.0 * t * t } else { -1.0 + (4.0 - 2.0 * t) * t },
+        "ease-in-out" => {
+            if t < 0.5 {
+                2.0 * t * t
+            } else {
+                -1.0 + (4.0 - 2.0 * t) * t
+            }
+        }
         _ => t, // linear
     }
 }
@@ -111,7 +130,9 @@ pub fn open_dmx_port(state: State<'_, DmxManager>, path: String) -> Result<(), S
         .open()
         .map_err(|e| e.to_string())?;
 
-    let read_port_clone = port.try_clone().map_err(|e| format!("Erreur clonage lecture: {}", e))?;
+    let read_port_clone = port
+        .try_clone()
+        .map_err(|e| format!("Erreur clonage lecture: {}", e))?;
 
     let mut write_lock = lock_or_recover(&state.write_port);
     *write_lock = Some(port);
@@ -152,16 +173,20 @@ fn interpolate_state(t: &Transition) -> (Vec<u8>, bool) {
     let duration = t.duration.as_secs_f32();
 
     // On sature le progrès à 1.0
-    let progress = if duration > 0.0 { (elapsed / duration).min(1.0) } else { 1.0 };
+    let progress = if duration > 0.0 {
+        (elapsed / duration).min(1.0)
+    } else {
+        1.0
+    };
     let eased = apply_easing(progress, &t.easing);
     let is_finished = progress >= 1.0;
 
     let mut calculated_universe = vec![0; 512];
 
-    for i in 0..512 {
+    for (i, value) in calculated_universe.iter_mut().enumerate() {
         let start = *t.start_universe.get(i).unwrap_or(&0) as f32;
         let end = *t.target_universe.get(i).unwrap_or(&0) as f32;
-        calculated_universe[i] = (start + (end - start) * eased).round() as u8;
+        *value = (start + (end - start) * eased).round() as u8;
     }
 
     (calculated_universe, is_finished)
@@ -199,7 +224,7 @@ fn output_tick(
     if let Some(port) = port_lock.as_mut() {
         let mut packet = Vec::with_capacity(current_universe.len() + 5);
         packet.push(0x7E); // Start
-        packet.push(6);    // Label DMX Output
+        packet.push(6); // Label DMX Output
         packet.push((current_universe.len() & 0xFF) as u8);
         packet.push(((current_universe.len() >> 8) & 0xFF) as u8);
         packet.extend_from_slice(&current_universe);
@@ -213,7 +238,7 @@ fn output_tick(
 }
 
 /// Une itération du lecteur de logs Arduino.
-fn read_tick(read_port: &Mutex<Option<BufReader<Box<dyn SerialPort>>>>, line: &mut String) {
+fn read_tick(read_port: &Mutex<Option<SerialReader>>, line: &mut String) {
     let mut read_lock = lock_or_recover(read_port);
 
     if let Some(reader) = read_lock.as_mut() {
@@ -269,9 +294,8 @@ pub fn spawn_dmx_thread(manager: &DmxManager) {
         let mut line = String::new();
 
         loop {
-            let result = panic::catch_unwind(AssertUnwindSafe(|| {
-                read_tick(&read_port_clone, &mut line)
-            }));
+            let result =
+                panic::catch_unwind(AssertUnwindSafe(|| read_tick(&read_port_clone, &mut line)));
             if result.is_err() {
                 eprintln!("[DMX-Logger] Panique dans le thread de lecture, reprise.");
                 line.clear();
@@ -284,6 +308,7 @@ pub fn spawn_dmx_thread(manager: &DmxManager) {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
     use std::sync::mpsc;
@@ -319,7 +344,11 @@ mod tests {
         thread::spawn(move || {
             for _ in 0..20_000 {
                 engine.begin_transition(vec![255; 512], 10_000, "linear".into());
-                output_tick(&engine.universe, &engine.write_port, &engine.current_transition);
+                output_tick(
+                    &engine.universe,
+                    &engine.write_port,
+                    &engine.current_transition,
+                );
             }
             let _ = tx.send(());
         });
@@ -344,7 +373,11 @@ mod tests {
         let manager = new_manager();
         manager.begin_transition(vec![255; 512], 10_000, "linear".into());
         manager.set_universe(vec![42; 512]);
-        output_tick(&manager.universe, &manager.write_port, &manager.current_transition);
+        output_tick(
+            &manager.universe,
+            &manager.write_port,
+            &manager.current_transition,
+        );
 
         assert!(lock_or_recover(&manager.current_transition).is_none());
         assert!(lock_or_recover(&manager.universe).iter().all(|&v| v == 42));
@@ -365,7 +398,11 @@ mod tests {
         assert!(manager.universe.is_poisoned());
 
         manager.set_universe(vec![7; 512]);
-        output_tick(&manager.universe, &manager.write_port, &manager.current_transition);
+        output_tick(
+            &manager.universe,
+            &manager.write_port,
+            &manager.current_transition,
+        );
         assert!(lock_or_recover(&manager.universe).iter().all(|&v| v == 7));
     }
 

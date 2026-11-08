@@ -30,7 +30,7 @@ Anything not done by M3 moves to P2. Feature work (cues, sequences…) comes aft
 Found in a code review of `src-tauri/src/dmx.rs` and the live view.
 
 - [x] `[app]` **Possible deadlock in the DMX engine.** `update_dmx_universe` holds the `universe` lock while it takes the `current_transition` lock, but the DMX thread takes them in the opposite order (`current_transition`, then `universe`). If a manual change arrives during a transition, both can block forever and the lights freeze. Fix: always take the locks in the same order, or merge the universe and transition state behind a single mutex.
-- [x] `[app]` **Mutex poisoning stops the DMX thread.** Fixed in `dmx.rs` (`lock_or_recover` and `catch_unwind` around each frame). `audio.rs` still has about 13 `unwrap()` calls to clean up. There were about 30 `.lock().unwrap()` / `.unwrap()` calls in the Rust code. If one panic poisons a mutex, the output thread dies silently and DMX output stops. Use `lock().unwrap_or_else(|e| e.into_inner())` or `parking_lot::Mutex` (it has no poisoning), and run the output loop inside `catch_unwind` with automatic restart.
+- [x] `[app]` **Mutex poisoning stops the DMX thread.** Fixed in `dmx.rs` (`lock_or_recover` and `catch_unwind` around each frame) and in `audio.rs` (`lock_or_recover`). Both files now deny `unwrap` / `expect` with clippy, checked in CI. There were about 30 `.lock().unwrap()` / `.unwrap()` calls in the Rust code. If one panic poisons a mutex, the output thread dies silently and DMX output stops. Use `lock().unwrap_or_else(|e| e.into_inner())` or `parking_lot::Mutex` (it has no poisoning), and run the output loop inside `catch_unwind` with automatic restart.
 - [ ] `[app]` **A failed serial write never disconnects.** If the USB cable is pulled, `write_all` fails every 30 ms but the port stays "connected" in the UI. Detect the failure, close the port, notify the frontend and try to reconnect automatically.
 - [x] `[app]` **`println!` on every frame during a transition** (`interpolate_state`). Remove it, or move it behind a debug log level.
 - [ ] `[app]` **Master intensity conflicts with playback.** The master fader sends a full universe with `update_dmx_universe`, which cancels any running transition, and the next preset then overwrites the master. Apply the master inside the Rust output thread, as a last stage just before sending.
@@ -116,12 +116,16 @@ stagecraft/
 
 Run only the jobs for the folders that changed (path filters).
 
-- [ ] `[ci]` **App**: `pnpm install --frozen-lockfile`, `pnpm check`, ESLint, Prettier, Vitest; `cargo fmt --check`, `cargo clippy -- -D warnings` (with a lint that forbids `unwrap` in `dmx.rs` and `audio.rs`), `cargo test`.
-- [ ] `[ci]` **Firmware**: build with `arduino-cli compile` for the Nano, fail if flash or RAM use goes over a threshold (the Nano has 2 KB of RAM), publish the `.hex` file as an artifact.
-- [ ] `[ci]` **Hardware**: `kicad-cli sch erc` and `kicad-cli pcb drc` must pass; export Gerbers, drill files, BOM, PDF schematic and STEP as artifacts.
+All jobs are in [.github/workflows/ci.yml](.github/workflows/ci.yml). Require only the `CI OK` check in branch protection.
+
+- [ ] `[ci]` **App**: `pnpm install --frozen-lockfile`, `pnpm check`, ESLint, Prettier, Vitest; `cargo fmt --check`, `cargo clippy -- -D warnings` (with a lint that forbids `unwrap` in `dmx.rs` and `audio.rs`), `cargo test`. Done except ESLint, Prettier and Vitest, which are not set up in `app/` yet: the CI already runs the `lint`, `format:check` and `test` scripts as soon as they exist in `package.json`.
+- [x] `[ci]` **Firmware**: build with `arduino-cli compile` for the Nano, fail if flash or RAM use goes over a threshold (the Nano has 2 KB of RAM), publish the `.hex` file as an artifact.
+- [x] `[ci]` **Hardware**: `kicad-cli sch erc` and `kicad-cli pcb drc` must pass; export Gerbers, drill files, BOM, PDF schematic as artifacts.
+  - [ ] `[hw]` Fix the 30 ERC errors so the job goes green: no-connect flags on the unused Nano pins (D0/RX, D1/TX, D4–D6, D9–D13, A0–A7, AREF, RESET, 3V3, VIN) and `PWR_FLAG` symbols on the power nets.
+  - [ ] `[hw]` Point the 3D models of the Nano, the MAX485 module and the XLR at `${KIPRJMOD}/../models/…` (they still use absolute paths to the old `Projects/DMX` folder), then add the STEP export to CI.
 - [ ] `[ci]` **Protocol contract test**: a Rust test builds frames with the same code as `dmx.rs` and checks them against `protocol/` test vectors; the firmware decoding logic is compiled for the host and tested against the same vectors.
 - [ ] `[ci]` Branch protection on `main`: CI must pass before merging.
-- [ ] `[ci]` Dependabot or Renovate for npm, Cargo and GitHub Actions updates.
+- [x] `[ci]` Dependabot or Renovate for npm, Cargo and GitHub Actions updates ([.github/dependabot.yml](.github/dependabot.yml)).
 
 ### Release (P1)
 

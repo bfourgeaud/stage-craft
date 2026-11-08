@@ -57,7 +57,17 @@ pnpm build          # build du front
 pnpm tauri build    # build de l'exécutable
 ```
 
-Pour le Rust seul : `cargo check` dans `src-tauri/`. Il n'y a pas encore de tests automatisés.
+Pour le Rust seul : `cargo check` dans `src-tauri/`. Les tests Rust (`cargo test`) sont pour l'instant dans [dmx.rs](app/src-tauri/src/dmx.rs) ; il n'y a pas encore de tests front.
+
+### Intégration continue
+
+[.github/workflows/ci.yml](.github/workflows/ci.yml) tourne à chaque push et à chaque PR, et ne lance que les jobs des briques modifiées. Pour qu'un changement passe la CI :
+
+- **App** : `pnpm check`, `vite build`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` et `cargo test` (Linux et Windows). Lance `cargo fmt` avant de committer du Rust.
+- `dmx.rs` et `audio.rs` interdisent `unwrap` / `expect` (`#![deny(clippy::unwrap_used, clippy::expect_used)]`) : utiliser `lock_or_recover` pour les mutex et propager les erreurs. Une exception doit être justifiée par un `#[allow]` commenté.
+- **Firmware** : `arduino-cli compile` pour `arduino:avr:nano`, avec un plafond de 90 % de flash et 75 % de RAM pour `DMX_interface`.
+- **Hardware** : ERC et DRC KiCad 9 (les erreurs font échouer le job), plus export des Gerbers, du perçage, de la BOM et du schéma PDF en artefacts.
+- Le check à rendre obligatoire dans la protection de branche est `CI OK`.
 
 ### Backend Rust — [src-tauri/src/](app/src-tauri/src/)
 

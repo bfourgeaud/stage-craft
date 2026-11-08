@@ -1,8 +1,8 @@
+mod audio;
 mod dmx;
 mod video;
-mod audio;
-use std::sync::{Arc, Mutex};
 use dmx::DmxManager;
+use std::sync::{Arc, Mutex};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
