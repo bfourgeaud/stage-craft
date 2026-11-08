@@ -1,0 +1,112 @@
+# StageCraft — régie technique tout-en-un pour le théâtre
+
+## Scope du projet
+
+Le projet est né d'un besoin : avoir **un seul outil** pour la régie technique d'un spectacle de théâtre, qui gère :
+
+- **la lumière**, en DMX512 via un boîtier USB → DMX fait maison ;
+- **le son**, en lisant des fichiers audio avec gestion du volume et des fondus ;
+- **la projection vidéo**, sur un second écran (vidéo, image ou couleur unie).
+
+Il couvre quatre briques qui doivent rester cohérentes entre elles :
+
+| Brique | Emplacement | Techno |
+|---|---|---|
+| Application de régie | [app/](app/) | Tauri 2 (Rust) + React 19 / TypeScript |
+| Firmware de l'interface DMX | [firmware/](firmware/) | Arduino Nano (C++), lib `DmxSimple` |
+| Circuit imprimé | [hardware/pcb/](hardware/pcb/) | KiCad |
+| Boîtier | [hardware/enclosure/](hardware/enclosure/) | FreeCAD (`.FCStd`) / impression 3D (`.3mf`) |
+
+S'y ajoutent [protocol/](protocol/), pour la spécification du protocole série et les documents de référence, et [TODO.md](TODO.md), la feuille de route du produit.
+
+Le dossier racine est **un seul dépôt git** (remote `origin` : `bfourgeaud/stage-craft`) : app, firmware et hardware sont versionnés ensemble, et un tag décrit une version cohérente du produit. Les fichiers CAO binaires (`.FCStd`, `.3mf`, `.step`, `.stp`, `.zip`, `.pdf`) passent par **Git LFS** (voir [.gitattributes](.gitattributes)).
+
+## Architecture d'ensemble
+
+```
+[StageCraft (PC)] --USB série 115200 bauds, trames type Enttec DMX USB Pro--> [Arduino Nano]
+                                                                                  | DmxSimple (pin 8)
+                                                                                  v
+                                                                           [Module MAX485] --> XLR3 --> projecteurs DMX
+[StageCraft] --rodio--> carte son
+[StageCraft] --fenêtre webview "projection"--> second écran / vidéoprojecteur
+```
+
+### Protocole série PC ↔ Arduino (contrat à respecter des deux côtés)
+
+Inspiré de l'API Enttec DMX USB Pro (doc de référence : [DMX_USB_PRO_API.pdf](protocol/reference/DMX_USB_PRO_API.pdf)).
+
+- Liaison : **115200 bauds, 8 bits, sans parité, 2 bits de stop**.
+- Trame PC → Arduino : `0x7E` | label `6` (sortie DMX) | longueur LSB | longueur MSB | 512 octets de données | `0xE7`.
+- Le thread Rust envoie l'univers complet en continu, **toutes les 30 ms (~33 Hz)**.
+- Arduino → PC : des lignes de texte `[TYPE] MESSAGE`, par exemple `[SYSTEM] BOOT_SUCCESS`, `[STATUS] CONNECTED`, `[STATUS] DISCONNECTED` (après 2 s sans trame) ou `[ERROR] BAD_END_BYTE_x`. Le thread lecteur de [dmx.rs](app/src-tauri/src/dmx.rs) les journalise.
+
+Toute modification du protocole doit être faite **en même temps** dans [dmx.rs](app/src-tauri/src/dmx.rs) et dans [DMX_interface.ino](firmware/DMX_interface/DMX_interface.ino).
+
+## 1. Application — `app/`
+
+### Commandes (depuis `app/`, gestionnaire **pnpm**)
+
+```bash
+pnpm install
+pnpm tauri dev      # lance l'app complète (Vite sur :1420 + Rust)
+pnpm check          # vérification TypeScript (tsc --noEmit)
+pnpm build          # build du front
+pnpm tauri build    # build de l'exécutable
+```
+
+Pour le Rust seul : `cargo check` dans `src-tauri/`. Il n'y a pas encore de tests automatisés.
+
+### Backend Rust — [src-tauri/src/](app/src-tauri/src/)
+
+- [lib.rs](app/src-tauri/src/lib.rs) : point d'entrée Tauri, état partagé (`DmxManager`, `AudioHandler`), plugins (fs, dialog, log, opener) et **enregistrement de toutes les commandes `invoke`**. Une nouvelle commande doit être ajoutée dans `generate_handler!`.
+- [dmx.rs](app/src-tauri/src/dmx.rs) : univers de 512 canaux, ports série, thread d'émission à 33 Hz, transitions interpolées côté Rust (`start_dmx_transition`, avec l'easing linear, ease-in, ease-out ou ease-in-out) et thread de lecture des logs Arduino.
+- [audio.rs](app/src-tauri/src/audio.rs) : lecture audio avec `rodio` (play, pause, resume, stop par asset, volume par piste et volume master).
+- [video.rs](app/src-tauri/src/video.rs) : liste des écrans, ouverture et fermeture de la fenêtre `projection` sur l'écran choisi.
+
+### Frontend React — [src/](app/src/)
+
+- [main.tsx](app/src/main.tsx) : deux routes. `/` affiche l'app de régie, `/projection` affiche ce que voit le public (fenêtre séparée, pilotée par des événements Tauri, voir `Events` dans [constants.ts](app/src/lib/constants.ts)).
+- [App.tsx](app/src/App.tsx) : barre latérale avec les vues Projects, Fixtures, Scenes, Media et Live, plus l'état de la connexion DMX. La navigation est verrouillée pendant le live.
+- [lib/types.ts](app/src/lib/types.ts) : **modèle de données central** (Project, DMXFixture, FixtureChannel, DMXUniversePreset, Scene, SceneNode, MediaAsset, Transition…). C'est le point de départ de toute évolution fonctionnelle.
+- Stores Zustand ([lib/stores/](app/src/lib/stores/)) :
+  - `project-store/` : le projet courant, découpé en *slices* (fixture, preset, scene, sceneNode, media, default), avec immer et un undo/redo `zundo` (100 niveaux) ;
+  - `dmx-store.ts` : connexion série, univers et mode mock ;
+  - `playback-store.ts` : moteur de lecture du live (enchaînement des nœuds de scène) ;
+  - `fixture-library-store.ts` : bibliothèque de définitions de fixtures.
+- Vues : [components/views/](app/src/components/views/). Nœuds de l'éditeur de scène (React Flow, `@xyflow/react`) : [components/nodes/](app/src/components/nodes/), avec les types start, light-preset, audio, video, delay et trigger.
+- UI : composants **shadcn/ui** (style `radix-nova`) dans [components/ui/](app/src/components/ui/), Tailwind v4, icônes `lucide-react`, formulaires `react-hook-form` + `zod`. Alias d'import : `@/` pointe vers `src/`.
+
+### Concepts métier
+
+- **Fixture** : un appareil DMX (adresse de départ et canaux typés intensity, rgb, pan, tilt…). Les canaux peuvent être groupés et répétés (`FixtureChannelGroup`, par exemple pour les barres LED multi-segments).
+- **Preset** : un état d'univers DMX enregistré (`Record<canal, valeur>`).
+- **Scene** : un graphe de nœuds (React Flow) qui enchaîne presets lumière, sons, projections, délais et déclencheurs manuels. Le nœud `start` gère l'auto-follow.
+- **Projet** : un fichier JSON avec l'extension **`.theatre`**. Exemples réels, gardés comme fixtures de test : [demo-v2.theatre](app/tests/fixtures/demo-v2.theatre) et [demo-v1.theatre](app/tests/fixtures/demo-v1.theatre). Toute modification du modèle doit rester compatible avec ces fichiers, ou prévoir une migration.
+- La feuille de route et les idées (par exemple passer d'un système de câblage de nœuds à un système de **cues**) sont dans [TODO.md](TODO.md).
+
+## 2. Firmware Arduino — `firmware/`
+
+- [DMX_interface/DMX_interface.ino](firmware/DMX_interface/DMX_interface.ino) : **le firmware en production**. Il reçoit les trames série et les émet en DMX via `DmxSimple` sur la pin 8. LED de signal sur la pin 2 (activité), LED d'alimentation sur la pin 3.
+- [tools/DMX_send/](firmware/tools/DMX_send/) et [tools/DMX_receive/](firmware/tools/DMX_receive/) : sketches de test et de prototypage (test canal par canal, sniffer DMX). `OldCode.txt` est une archive.
+- Carte cible : Arduino Nano (ATmega328P). Dépendance : bibliothèque `DmxSimple`. Compilation et téléversement avec l'IDE Arduino ou `arduino-cli`.
+- Contraintes : 2 Ko de RAM et le port série USB est partagé avec les logs. Il faut éviter les `String` volumineux et les `delay()` dans `loop()`, et ne rien ajouter qui casse le timing de réception d'une trame de 517 octets.
+- Les pins utilisées doivent correspondre au schéma KiCad (voir ci-dessous).
+
+## 3. Hardware — `hardware/`
+
+- **PCB** (KiCad) : [circuit.kicad_pro](hardware/pcb/circuit.kicad_pro), avec le schéma [circuit.kicad_sch](hardware/pcb/circuit.kicad_sch) et le routage [circuit.kicad_pcb](hardware/pcb/circuit.kicad_pcb).
+  - Composants : Arduino Nano v3, module MAX485 (TTL vers RS-485), connecteurs XLR 3 broches, LEDs avec résistances et trous de fixation.
+  - Bibliothèques locales : [Modules.kicad_sym](hardware/pcb/Modules.kicad_sym) pour les symboles et [Library.pretty/](hardware/pcb/Library.pretty/) pour les empreintes.
+  - Fabrication : [Gerber/](hardware/pcb/Gerber/) (et `Gerber.zip`). Export 3D : `circuit.step`.
+- **Boîtier** : [Modele3D.FCStd](hardware/enclosure/Modele3D.FCStd) (source FreeCAD) et [Boitier3D.3mf](hardware/enclosure/Boitier3D.3mf) (pour l'impression). Les fichiers `*.FCBak` sont des sauvegardes automatiques, ignorées par git.
+- **Modèles 3D de composants** : [hardware/models/](hardware/models/) (Nano, MAX485, XLR Neutrik NC3FD-V…), utilisés par le PCB et pour ajuster le boîtier au PCB.
+- Ce sont des fichiers binaires ou générés : ne pas les éditer à la main. Pour une évolution hardware, décrire le changement (schéma, cotes) et le laisser faire dans KiCad ou FreeCAD. Les fichiers texte KiCad (`.kicad_sch`, `.kicad_pcb`) peuvent être **lus** pour répondre à des questions (brochage, net, composant).
+
+## Règles de travail pour Claude
+
+- **Langue** : l'utilisateur échange en français. Les commentaires de code existants mélangent français et anglais ; les noms dans le code (variables, types, UI) sont en anglais.
+- **Cohérence inter-briques** : un changement de protocole, de pin ou de nombre de canaux touche souvent l'app, le firmware **et** le PCB. Signale toujours l'impact sur les autres briques.
+- **Fiabilité avant tout** : l'outil sert en représentation, devant le public. Il faut privilégier la robustesse (pas de panique Rust avec `unwrap` dans les chemins chauds si on peut l'éviter, pas de blocage du thread DMX ni de l'UI pendant le live) et garder le blackout et l'arrêt d'urgence (`B` et `Échap` en mode live) fonctionnels.
+- Après une modification du front, lancer `pnpm check`. Après une modification du Rust, lancer `cargo check` dans `src-tauri/`.
+- Suivre les conventions existantes : les slices Zustand pour l'état du projet, les composants shadcn plutôt que du HTML brut, les commandes Tauri déclarées dans `lib.rs`.

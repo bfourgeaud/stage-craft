@@ -1,0 +1,24 @@
+# Root ignores. App-specific rules live in app/.gitignore and app/src-tauri/.gitignore.
+
+# OS / editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+
+# KiCad: backups, caches and lock files
+*-backups/
+fp-info-cache
+*.lck
+_autosave-*
+*.kicad_prl
+*.bak
+~*.kicad_sch
+~*.kicad_pcb
+
+# FreeCAD automatic backups
+*.FCBak
+*.FCStd1
+
+# Arduino build output
+firmware/**/build/

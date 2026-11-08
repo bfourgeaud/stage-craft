@@ -1,0 +1,4 @@
+(fp_lib_table
+  (version 7)
+  (lib (name "Arduino Nano2")(type "KiCad")(uri "$(KIPRJMOD)/Arduino Nano2.pretty")(options "")(descr ""))
+)
