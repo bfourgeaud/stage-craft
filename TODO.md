@@ -71,7 +71,7 @@ Found in a code review of `src-tauri/src/dmx.rs` and the live view.
 - [ ] `[fw]` **P0 – Signal-loss behaviour**: after the 2-second timeout, hold the last frame (theatre default) or fade to black, as set by the app. Document the choice.
 - [ ] `[fw]` Define the firmware version once (`#define FW_VERSION "1.0.0"`), filled in by CI from the git tag.
 - [ ] `[fw][app]` **P1 – Firmware update from the app**: bundle `avrdude` and the compiled `.hex` with the installer, detect an outdated board and offer a one-click update.
-- [ ] `[fw]` Move the prototype sketches (`DMX_send`, `DMX_receive`) to a `tools/` folder. Keep `DMX_receive` as a DMX sniffer for automated hardware tests (see section 7).
+- [x] `[fw]` Move the prototype sketches (`DMX_send`, `DMX_receive`) to a `tools/` folder. Keep `DMX_receive` as a DMX sniffer for automated hardware tests (see section 7).
 
 ---
 
@@ -92,7 +92,7 @@ Found in a code review of `src-tauri/src/dmx.rs` and the live view.
 
 ### Single repository (P0)
 
-Today only `Interface/stage-craft/` is under git: **the firmware and the hardware files are not versioned**. Move everything into one repository so that one tag describes one consistent product:
+Everything now lives in one repository (the former app repository, history kept), so that one tag describes one consistent product:
 
 ```
 stagecraft/
@@ -100,13 +100,14 @@ stagecraft/
 ├── firmware/       # Arduino sketch, with the version filled in by CI
 ├── hardware/
 │   ├── pcb/        # KiCad project
-│   └── enclosure/  # FreeCAD sources + 3MF / STEP exports
+│   ├── enclosure/  # FreeCAD sources + 3MF / STEP exports
+│   └── models/     # 3D models of third-party components (shared by pcb and enclosure)
 ├── protocol/       # Serial protocol spec: the single reference for app and firmware
 ├── docs/           # User manual, website
 └── .github/workflows/
 ```
 
-- [ ] `[ci]` Create the repository; use Git LFS for binary files (`.FCStd`, `.3mf`, `.step`, Gerber zip).
+- [x] `[ci]` Create the repository; use Git LFS for binary files (`.FCStd`, `.3mf`, `.step`, Gerber zip).
 - [ ] `[ci][doc]` Write `protocol/PROTOCOL.md` (frame formats, labels, messages, version) as the single source of truth, plus a **compatibility matrix**: app version ↔ firmware version ↔ hardware revision.
 - [ ] `[ci]` One version number for the whole product (`1.0.0`), set in `package.json`, `Cargo.toml`, `tauri.conf.json` and the firmware by a single script.
 - [ ] `[ci]` Conventional commits and an automatic changelog (`release-please` or `changesets`).

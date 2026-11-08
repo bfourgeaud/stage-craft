@@ -85,7 +85,7 @@ StageCraft lets a single operator run the full technical side of a theatre perfo
 
 ## Hardware
 
-StageCraft is designed to work with a home-made, open USB → DMX interface built around an **Arduino Nano** and a **MAX485** module. Its firmware, PCB (KiCad) and 3D-printed enclosure live alongside this application in the parent project.
+StageCraft is designed to work with a home-made, open USB → DMX interface built around an **Arduino Nano** and a **MAX485** module. Its firmware, PCB (KiCad) and 3D-printed enclosure live in the same repository: [`firmware/`](../firmware/), [`hardware/pcb/`](../hardware/pcb/) and [`hardware/enclosure/`](../hardware/enclosure/).
 
 Serial protocol (inspired by the Enttec DMX USB Pro API):
 
@@ -248,4 +248,4 @@ stage-craft/
 
 ## Roadmap
 
-Planned features and ideas, including a possible move from node wiring to a **cue list** system, are tracked in [TODO.md](TODO.md).
+Planned features and ideas, including a possible move from node wiring to a **cue list** system, are tracked in [TODO.md](../TODO.md) at the repository root.
