@@ -26,5 +26,5 @@ tauri-plugin-fs = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-log = "2"
 serialport = "4.9.0"
-rodio = "0.22.2"
+rodio = "0.23.0"
 
