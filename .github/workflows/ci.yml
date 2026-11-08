@@ -42,8 +42,8 @@ jobs:
       firmware: ${{ steps.filter.outputs.firmware }}
       hardware: ${{ steps.filter.outputs.hardware }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dorny/paths-filter@v3
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v4
         id: filter
         with:
           filters: |
@@ -71,13 +71,13 @@ jobs:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 10
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -112,7 +112,7 @@ jobs:
     if: needs.changes.outputs.app == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
@@ -135,7 +135,7 @@ jobs:
         working-directory: app/src-tauri
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Linux system libraries (Tauri, serialport, audio)
         if: runner.os == 'Linux'
@@ -183,12 +183,12 @@ jobs:
       MAX_FLASH_PERCENT: 90
       MAX_RAM_PERCENT: 75
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: arduino/setup-arduino-cli@v2
 
       - name: Cache Arduino cores and libraries
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.arduino15
@@ -239,7 +239,7 @@ jobs:
           done
 
       - name: Upload the firmware .hex
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: firmware-DMX_interface-${{ github.sha }}
           path: build/DMX_interface/*.hex
@@ -263,7 +263,7 @@ jobs:
       PCB: hardware/pcb/circuit.kicad_pcb
       OUT: out
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Prepare
         run: mkdir -p "$OUT/gerbers"
@@ -295,7 +295,7 @@ jobs:
 
       - name: Upload fabrication files and reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: hardware-${{ github.sha }}
           path: ${{ env.OUT }}/
