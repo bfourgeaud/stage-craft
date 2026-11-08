@@ -1,0 +1,31 @@
+#include <DmxSimple.h>
+
+void setup() {
+  Serial.begin(115200);
+  DmxSimple.usePin(3); 
+  
+  DmxSimple.maxChannel(512);
+}
+
+void loop() {
+  if (Serial.available() > 0) {
+    String data = Serial.readStringUntil('\n');
+
+    // Le Handshake pour Tauri
+    if (data == "CHECK") {
+      Serial.println("!");
+      return;
+    }
+
+    // Découpage du message "canal,valeur"
+    int commaIndex = data.indexOf(',');
+    if (commaIndex != -1) {
+      int channel = data.substring(0, commaIndex).toInt();
+      int value = data.substring(commaIndex + 1).toInt();
+      
+      if (channel >= 1 && channel <= 512) {
+        DmxSimple.write(channel, value);
+      }
+    }
+  }
+}

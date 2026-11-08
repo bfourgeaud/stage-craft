@@ -1,0 +1,793 @@
+{
+  "name": "PTLHQM",
+  "description": "",
+  "createdAt": "2026-04-17T16:21:54.924Z",
+  "updatedAt": "2026-05-05T13:10:52.091Z",
+  "fixtures": [
+    {
+      "id": "ee207ad2-2c0c-4a83-b119-c2b08e91a9b6",
+      "name": "Par RGB",
+      "startChannel": 16,
+      "layout": {
+        "type": "line",
+        "spacing": 4
+      },
+      "channels": [
+        {
+          "type": "group",
+          "label": "LED",
+          "instances": 1,
+          "channels": [
+            {
+              "label": "Red",
+              "type": "red",
+              "offset": 0
+            },
+            {
+              "label": "Green",
+              "type": "green",
+              "offset": 1
+            },
+            {
+              "label": "Blue",
+              "type": "mode",
+              "offset": 2
+            }
+          ]
+        },
+        {
+          "label": "Preset",
+          "type": "custom",
+          "offset": 3
+        },
+        {
+          "label": "Strobe",
+          "type": "strobe",
+          "offset": 4
+        },
+        {
+          "label": "Chase",
+          "type": "custom",
+          "offset": 5
+        }
+      ],
+      "channelCount": 6,
+      "stagePosition": {
+        "x": 68.36538461538461,
+        "y": 64.44444444444444
+      }
+    },
+    {
+      "id": "31fb1eca-bc60-406a-b723-47e4967dc3af",
+      "name": "Par White",
+      "startChannel": 22,
+      "layout": {
+        "type": "line",
+        "spacing": 4
+      },
+      "channels": [
+        {
+          "label": "Dimmer",
+          "type": "intensity",
+          "offset": 0
+        },
+        {
+          "label": "Strobe",
+          "type": "strobe",
+          "offset": 1
+        },
+        {
+          "label": "Mode",
+          "type": "mode",
+          "offset": 2
+        }
+      ],
+      "channelCount": 3,
+      "stagePosition": {
+        "x": 27.21153846153846,
+        "y": 63.760683760683754
+      }
+    },
+    {
+      "id": "28b5acbe-3108-4af1-876b-ae484b8630e2",
+      "name": "Stairville Stage TRI LED",
+      "startChannel": 1,
+      "layout": {
+        "type": "line",
+        "spacing": 2
+      },
+      "channels": [
+        {
+          "label": "Mode",
+          "type": "mode",
+          "offset": 0
+        },
+        {
+          "label": "Dimmer",
+          "type": "intensity",
+          "offset": 1
+        },
+        {
+          "label": "Strobe",
+          "type": "strobe",
+          "offset": 2
+        },
+        {
+          "id": "5912381b-2d94-4444-a467-95ab6034d175",
+          "type": "group",
+          "label": "LED 1",
+          "instances": 1,
+          "channels": [
+            {
+              "label": "Red",
+              "type": "red",
+              "offset": 3
+            },
+            {
+              "label": "Green",
+              "type": "green",
+              "offset": 4
+            },
+            {
+              "label": "Blue",
+              "type": "blue",
+              "offset": 5
+            }
+          ]
+        },
+        {
+          "id": "8cbbe913-3dcd-45e6-be96-e33dbb58a865",
+          "type": "group",
+          "label": "LED 2",
+          "instances": 1,
+          "channels": [
+            {
+              "label": "Red",
+              "type": "red",
+              "offset": 6
+            },
+            {
+              "label": "Green",
+              "type": "green",
+              "offset": 7
+            },
+            {
+              "label": "Blue",
+              "type": "blue",
+              "offset": 8
+            }
+          ]
+        },
+        {
+          "id": "587ad3b6-35f2-4df9-bd3d-ac1165d91ea9",
+          "type": "group",
+          "label": "LED 3",
+          "instances": 1,
+          "channels": [
+            {
+              "label": "Red",
+              "type": "red",
+              "offset": 9
+            },
+            {
+              "label": "Green",
+              "type": "green",
+              "offset": 10
+            },
+            {
+              "label": "Blue",
+              "type": "blue",
+              "offset": 11
+            }
+          ]
+        },
+        {
+          "id": "f07b8975-e938-4434-89e8-20d237d02bd7",
+          "type": "group",
+          "label": "LED 4",
+          "instances": 1,
+          "channels": [
+            {
+              "label": "Red",
+              "type": "red",
+              "offset": 12
+            },
+            {
+              "label": "Green",
+              "type": "green",
+              "offset": 13
+            },
+            {
+              "label": "Blue",
+              "type": "blue",
+              "offset": 14
+            }
+          ]
+        }
+      ],
+      "channelCount": 15,
+      "stagePosition": {
+        "x": 49.13461538461538,
+        "y": 48.376068376068375
+      }
+    }
+  ],
+  "scenes": [
+    {
+      "id": "e91b56e6-f79e-4064-a7c6-1d0ecc53ea33",
+      "name": "SCENE1",
+      "nodes": [
+        {
+          "id": "22f4bd6b-75fc-4191-8246-2e30b3b7390f",
+          "type": "start",
+          "position": {
+            "x": -934.9168940526079,
+            "y": -71.34848156126809
+          },
+          "data": {
+            "type": "start",
+            "label": "Start",
+            "autoFollow": true,
+            "stopMedia": true
+          }
+        },
+        {
+          "type": "light-preset",
+          "position": {
+            "x": -691.6692268591136,
+            "y": -138.50025307675122
+          },
+          "data": {
+            "type": "light-preset",
+            "label": "Light Preset",
+            "fixtures": [
+              {
+                "fixtureId": "ab6f6a8b-3b9c-4e51-b44d-63f7ab72b45b",
+                "channels": [
+                  {
+                    "offset": 0,
+                    "value": 148
+                  },
+                  {
+                    "offset": 1,
+                    "value": 123
+                  },
+                  {
+                    "offset": 2,
+                    "value": 54
+                  },
+                  {
+                    "offset": 3,
+                    "value": 255
+                  },
+                  {
+                    "offset": 4,
+                    "value": 0
+                  },
+                  {
+                    "offset": 5,
+                    "value": 0
+                  },
+                  {
+                    "offset": 6,
+                    "value": 0
+                  }
+                ]
+              },
+              {
+                "fixtureId": "979a5e46-0028-4370-92cb-180a259788f6",
+                "channels": [
+                  {
+                    "offset": 0,
+                    "value": 255
+                  },
+                  {
+                    "offset": 1,
+                    "value": 255
+                  },
+                  {
+                    "offset": 2,
+                    "value": 0
+                  },
+                  {
+                    "offset": 3,
+                    "value": 0
+                  },
+                  {
+                    "offset": 4,
+                    "value": 0
+                  },
+                  {
+                    "offset": 5,
+                    "value": 0
+                  }
+                ]
+              }
+            ],
+            "presetId": "1ea67b55-adc9-4968-a43a-7ab0b95c3c63",
+            "transition": {
+              "duration": 5,
+              "easing": "linear"
+            }
+          },
+          "id": "5117f2e0-4f6a-4286-8ab8-1e100b82a4d9"
+        },
+        {
+          "type": "audio",
+          "position": {
+            "x": -685.6494811645107,
+            "y": -22.697050226866846
+          },
+          "data": {
+            "type": "audio",
+            "label": "Play music",
+            "volume": 0.73,
+            "loop": false,
+            "action": "play",
+            "assetId": "c61253fe-eb29-466f-8107-031f0fbf8ea2",
+            "transition": {
+              "duration": 2,
+              "easing": "ease-in-out"
+            }
+          },
+          "id": "af209e3b-f14b-4f33-81d3-b6deaaf9d45b"
+        },
+        {
+          "type": "light-preset",
+          "position": {
+            "x": -146.65421848227263,
+            "y": -160.56560982156813
+          },
+          "data": {
+            "type": "light-preset",
+            "label": "Light Preset",
+            "fixtures": [
+              {
+                "fixtureId": "979a5e46-0028-4370-92cb-180a259788f6",
+                "channels": [
+                  {
+                    "offset": 0,
+                    "value": 0
+                  },
+                  {
+                    "offset": 1,
+                    "value": 255
+                  },
+                  {
+                    "offset": 2,
+                    "value": 255
+                  },
+                  {
+                    "offset": 3,
+                    "value": 0
+                  },
+                  {
+                    "offset": 4,
+                    "value": 0
+                  },
+                  {
+                    "offset": 5,
+                    "value": 0
+                  }
+                ]
+              }
+            ],
+            "presetId": "9d5a9216-35f4-4601-ac79-53699e1996d9",
+            "transition": {
+              "duration": 5,
+              "easing": "ease-in-out"
+            }
+          },
+          "id": "a8feca03-450c-41f5-8d32-02d1f2ad6050"
+        },
+        {
+          "type": "video",
+          "position": {
+            "x": -139.0288351993961,
+            "y": 9.337457591125094
+          },
+          "data": {
+            "type": "video",
+            "label": "Video Cue",
+            "volume": 0,
+            "loop": false,
+            "action": "play",
+            "transition": {
+              "duration": 10,
+              "easing": "ease-in-out"
+            },
+            "assetId": "e064d461-bd95-45b5-8f30-5d188b794cc6"
+          },
+          "id": "90a90475-ccc8-4935-b99f-f4be0a847e1b"
+        },
+        {
+          "type": "trigger",
+          "position": {
+            "x": -420.9875266566787,
+            "y": -87.63751814236329
+          },
+          "data": {
+            "type": "trigger",
+            "label": "Manual Trigger",
+            "helpText": "Pauline se lève"
+          },
+          "id": "74ad59c8-b100-48d6-bfff-e7ebc422f08f"
+        }
+      ],
+      "edges": [
+        {
+          "source": "22f4bd6b-75fc-4191-8246-2e30b3b7390f",
+          "target": "5117f2e0-4f6a-4286-8ab8-1e100b82a4d9",
+          "id": "bcef5e33-c8eb-4613-8f80-940bfab10e1c"
+        },
+        {
+          "source": "22f4bd6b-75fc-4191-8246-2e30b3b7390f",
+          "target": "af209e3b-f14b-4f33-81d3-b6deaaf9d45b",
+          "id": "0144d069-c322-4a25-8784-1b540b66f672"
+        },
+        {
+          "source": "74ad59c8-b100-48d6-bfff-e7ebc422f08f",
+          "target": "90a90475-ccc8-4935-b99f-f4be0a847e1b",
+          "id": "6898469b-e313-4e4e-9091-549b5c18e793"
+        },
+        {
+          "source": "74ad59c8-b100-48d6-bfff-e7ebc422f08f",
+          "target": "a8feca03-450c-41f5-8d32-02d1f2ad6050",
+          "id": "76f2432c-90d9-4d60-84e7-35bb02236973"
+        },
+        {
+          "source": "af209e3b-f14b-4f33-81d3-b6deaaf9d45b",
+          "target": "74ad59c8-b100-48d6-bfff-e7ebc422f08f",
+          "id": "0dc08956-126f-43f4-9f9d-c9ad77719511"
+        },
+        {
+          "source": "5117f2e0-4f6a-4286-8ab8-1e100b82a4d9",
+          "target": "74ad59c8-b100-48d6-bfff-e7ebc422f08f",
+          "id": "1a6b89a7-8439-4322-9187-74f7b9e8c695"
+        },
+        {
+          "source": "889db76a-3cdd-4561-9da9-6bfd112a8a30",
+          "target": "1c3c32dd-f3da-48a8-8da2-8252586abd18",
+          "id": "ecd62d31-7fa7-47ea-8c2f-71f452c81d9f"
+        },
+        {
+          "source": "1c3c32dd-f3da-48a8-8da2-8252586abd18",
+          "target": "d64871a2-9577-4217-a8d4-1e761fa9fbf3",
+          "id": "ba7d2c95-b167-479c-9070-2e8df4f36721"
+        },
+        {
+          "source": "889db76a-3cdd-4561-9da9-6bfd112a8a30",
+          "target": "1c3c32dd-f3da-48a8-8da2-8252586abd18",
+          "id": "83d4a6f5-1ca1-4321-b37c-eb6cd8ffbdb2"
+        },
+        {
+          "source": "1c3c32dd-f3da-48a8-8da2-8252586abd18",
+          "target": "d64871a2-9577-4217-a8d4-1e761fa9fbf3",
+          "id": "69d022d0-4b17-4634-b820-6cd8a6e05001"
+        },
+        {
+          "source": "889db76a-3cdd-4561-9da9-6bfd112a8a30",
+          "target": "1c3c32dd-f3da-48a8-8da2-8252586abd18",
+          "id": "e13aae59-30b3-4619-a158-d993b7962904"
+        },
+        {
+          "source": "1c3c32dd-f3da-48a8-8da2-8252586abd18",
+          "target": "d64871a2-9577-4217-a8d4-1e761fa9fbf3",
+          "id": "9356744e-1f86-4f1d-b92a-c8c3e9f4e79d"
+        },
+        {
+          "source": "9e10b44b-56a3-45f0-b776-9faac5031398",
+          "target": "70dad898-0caa-47e0-9592-2cf40f55d40d",
+          "id": "b6b42158-d704-49f8-be76-06d95fbb866e"
+        },
+        {
+          "source": "9e10b44b-56a3-45f0-b776-9faac5031398",
+          "target": "70dad898-0caa-47e0-9592-2cf40f55d40d",
+          "id": "5211830e-3745-464e-806a-e09a9caac96f"
+        },
+        {
+          "source": "9e10b44b-56a3-45f0-b776-9faac5031398",
+          "target": "70dad898-0caa-47e0-9592-2cf40f55d40d",
+          "id": "f02f35d0-8a79-43f2-a01a-56132b22ecfa"
+        }
+      ]
+    },
+    {
+      "id": "c1409070-4797-4232-822e-76fca0c773b1",
+      "name": "Scene2",
+      "nodes": [
+        {
+          "id": "889db76a-3cdd-4561-9da9-6bfd112a8a30",
+          "type": "start",
+          "position": {
+            "x": -1085.0622094134308,
+            "y": -482.78687749882147
+          },
+          "data": {
+            "type": "start",
+            "label": "Start",
+            "autoFollow": true,
+            "stopMedia": false
+          }
+        },
+        {
+          "type": "delay",
+          "position": {
+            "x": -588.420122609536,
+            "y": -310.33691284559364
+          },
+          "data": {
+            "type": "delay",
+            "label": "Delay",
+            "duration": 5
+          },
+          "id": "1c3c32dd-f3da-48a8-8da2-8252586abd18"
+        },
+        {
+          "type": "video",
+          "position": {
+            "x": -330.16469969185925,
+            "y": -225.13344460242558
+          },
+          "data": {
+            "type": "video",
+            "label": "Video Cue",
+            "volume": 0,
+            "loop": false,
+            "action": "play",
+            "assetId": "3b0d56fd-c6e0-403c-8477-8de51e16d06c",
+            "transition": {
+              "duration": 5,
+              "easing": "ease-in-out"
+            }
+          },
+          "id": "d64871a2-9577-4217-a8d4-1e761fa9fbf3"
+        },
+        {
+          "type": "trigger",
+          "position": {
+            "x": -848.3063588613746,
+            "y": -425.86872164708774
+          },
+          "data": {
+            "type": "trigger",
+            "label": "Manual Trigger",
+            "helpText": "Départ scène 2"
+          },
+          "id": "5988995f-7d73-4f6e-9e4e-145684797046"
+        }
+      ],
+      "edges": [
+        {
+          "source": "1c3c32dd-f3da-48a8-8da2-8252586abd18",
+          "target": "d64871a2-9577-4217-a8d4-1e761fa9fbf3",
+          "id": "5a4b28aa-637e-4b43-bd64-5a4781c4c79a"
+        },
+        {
+          "source": "889db76a-3cdd-4561-9da9-6bfd112a8a30",
+          "target": "5988995f-7d73-4f6e-9e4e-145684797046",
+          "id": "9036d66d-8b92-408e-91c1-6ec9458b949e"
+        },
+        {
+          "source": "5988995f-7d73-4f6e-9e4e-145684797046",
+          "target": "1c3c32dd-f3da-48a8-8da2-8252586abd18",
+          "id": "300f4bf3-26b4-4367-995a-38bcb8f6124d"
+        }
+      ]
+    },
+    {
+      "id": "f5585d30-36ca-4508-bd55-8c0ce901a88b",
+      "name": "Ending",
+      "nodes": [
+        {
+          "id": "9e10b44b-56a3-45f0-b776-9faac5031398",
+          "type": "start",
+          "position": {
+            "x": -42.77029238056437,
+            "y": 193.035595493631
+          },
+          "data": {
+            "type": "start",
+            "label": "Start",
+            "autoFollow": true,
+            "stopMedia": false
+          }
+        },
+        {
+          "type": "audio",
+          "position": {
+            "x": 449.169680542276,
+            "y": 99.89233498887597
+          },
+          "data": {
+            "type": "audio",
+            "label": "Stop Scorpions",
+            "volume": 1,
+            "loop": false,
+            "action": "stop",
+            "assetId": "c61253fe-eb29-466f-8107-031f0fbf8ea2"
+          },
+          "id": "70dad898-0caa-47e0-9592-2cf40f55d40d"
+        },
+        {
+          "type": "video",
+          "position": {
+            "x": 454.3696064853997,
+            "y": 270.328855472307
+          },
+          "data": {
+            "type": "video",
+            "label": "Video Cue",
+            "volume": 1,
+            "loop": false,
+            "action": "stop"
+          },
+          "id": "baf02de0-d6b5-4656-b72f-87317b25b14b"
+        },
+        {
+          "type": "trigger",
+          "position": {
+            "x": 173.67766586670018,
+            "y": 190.55356795547635
+          },
+          "data": {
+            "type": "trigger",
+            "label": "Manual Trigger",
+            "helpText": "Start Scene 3"
+          },
+          "id": "29098e43-9d5a-4592-a5cf-4da5e51ea5a8"
+        }
+      ],
+      "edges": [
+        {
+          "source": "9e10b44b-56a3-45f0-b776-9faac5031398",
+          "target": "29098e43-9d5a-4592-a5cf-4da5e51ea5a8",
+          "id": "267ae116-812c-435e-b6e5-f9b411aef994"
+        },
+        {
+          "source": "29098e43-9d5a-4592-a5cf-4da5e51ea5a8",
+          "target": "70dad898-0caa-47e0-9592-2cf40f55d40d",
+          "id": "563bbd40-75c9-4e14-81c8-53c254fd26af"
+        },
+        {
+          "source": "29098e43-9d5a-4592-a5cf-4da5e51ea5a8",
+          "target": "baf02de0-d6b5-4656-b72f-87317b25b14b",
+          "id": "50d5dd4f-67cf-46fb-9133-9482c35a05aa"
+        }
+      ]
+    },
+    {
+      "id": "e67732be-2ae3-4e18-9d88-8d55a64d3777",
+      "name": "Light Test",
+      "nodes": [
+        {
+          "id": "cb804d24-7601-458e-b8be-aa892e709e98",
+          "type": "start",
+          "position": {
+            "x": 67,
+            "y": 190
+          },
+          "data": {
+            "type": "start",
+            "label": "Start",
+            "autoFollow": true,
+            "stopMedia": true
+          }
+        },
+        {
+          "type": "light-preset",
+          "position": {
+            "x": 307.47177655967187,
+            "y": 187.94655981358477
+          },
+          "data": {
+            "type": "light-preset",
+            "label": "Light Preset",
+            "presetId": "9d5a9216-35f4-4601-ac79-53699e1996d9",
+            "transition": {
+              "duration": 2,
+              "easing": "ease-in-out"
+            }
+          },
+          "id": "e126f3e1-f56a-4c16-9dad-ea800b66c41a"
+        },
+        {
+          "type": "trigger",
+          "position": {
+            "x": 452.66147839691206,
+            "y": 331.86172137105626
+          },
+          "data": {
+            "type": "trigger",
+            "label": "Manual Trigger"
+          },
+          "id": "7044e878-f66c-4107-b53f-1e4c13d7ea70"
+        },
+        {
+          "type": "light-preset",
+          "position": {
+            "x": 484.8918861515203,
+            "y": 458.39245047473054
+          },
+          "data": {
+            "type": "light-preset",
+            "label": "Light Preset",
+            "presetId": "1ea67b55-adc9-4968-a43a-7ab0b95c3c63",
+            "transition": {
+              "duration": 2,
+              "easing": "ease-in-out"
+            }
+          },
+          "id": "236aac78-6c41-4a4e-9f3a-b5591e3eab40"
+        }
+      ],
+      "edges": [
+        {
+          "source": "cb804d24-7601-458e-b8be-aa892e709e98",
+          "target": "e126f3e1-f56a-4c16-9dad-ea800b66c41a",
+          "id": "5e43238d-2235-4901-b263-8555ae0e9cbf"
+        },
+        {
+          "source": "e126f3e1-f56a-4c16-9dad-ea800b66c41a",
+          "target": "7044e878-f66c-4107-b53f-1e4c13d7ea70",
+          "id": "99fb240c-faf9-4cce-b38f-701c8f5d8a23"
+        },
+        {
+          "source": "7044e878-f66c-4107-b53f-1e4c13d7ea70",
+          "target": "236aac78-6c41-4a4e-9f3a-b5591e3eab40",
+          "id": "426bc7be-10ae-4bb5-9003-0a7f19466d9a"
+        }
+      ]
+    }
+  ],
+  "presets": [
+    {
+      "label": "RedWhite",
+      "universe": {
+        "15": 255,
+        "21": 255
+      },
+      "id": "9d5a9216-35f4-4601-ac79-53699e1996d9"
+    },
+    {
+      "label": "YellowWhite",
+      "universe": {
+        "15": 255,
+        "16": 255,
+        "21": 255
+      },
+      "id": "1ea67b55-adc9-4968-a43a-7ab0b95c3c63"
+    }
+  ],
+  "mediaAssets": [
+    {
+      "name": "Scorpions-WhenYouCameIntoMyLife",
+      "type": "audio",
+      "source": "local",
+      "url": "C:\\Users\\Benjamin\\Music\\Scorpions-WhenYouCameIntoMyLife.ogg",
+      "id": "c61253fe-eb29-466f-8107-031f0fbf8ea2"
+    },
+    {
+      "name": "FILM AMANDINE ET JANNE",
+      "type": "video",
+      "source": "local",
+      "url": "C:\\Users\\Benjamin\\Videos\\FILM AMANDINE ET JANNE.mp4",
+      "id": "e064d461-bd95-45b5-8f30-5d188b794cc6"
+    },
+    {
+      "name": "PTLHQM_cover3",
+      "type": "image",
+      "source": "local",
+      "url": "C:\\Users\\Benjamin\\Pictures\\PTLHQM_cover3.png",
+      "id": "ae767543-0fde-4f7c-b5ec-08519c5a72d7"
+    },
+    {
+      "name": "DVA Quarduple",
+      "type": "video",
+      "source": "local",
+      "url": "C:\\Users\\Benjamin\\Videos\\Overwatch\\DVA Quarduple.mp4",
+      "id": "3b0d56fd-c6e0-403c-8477-8de51e16d06c"
+    }
+  ],
+  "id": "f2ca6006-d82c-44ca-a995-1f9a555dfed9"
+}
