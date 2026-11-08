@@ -160,6 +160,7 @@ There are no automated tests yet. Start with the parts where a bug shows on stag
 - [ ] `[ci]` Use AI to write the missing tests first (sections 7 and 1), then to refactor with the tests as a safety net.
 - [ ] `[ci]` Ground rule: any AI change to live-critical code (`dmx.rs`, `audio.rs`, playback store, firmware) needs a human review **and** a test on the real interface before release.
 - [ ] `[doc]` Generate and keep the user manual and the protocol docs up to date with AI, from the code and the spec.
+- [ ] `[hw]` Connect claude to KiCad and FreeCAD to authorize 3D Model creation and Circuit Board creation.
 
 ---
 
