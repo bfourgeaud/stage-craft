@@ -108,7 +108,7 @@ stagecraft/
 ```
 
 - [x] `[ci]` Create the repository; use Git LFS for binary files (`.FCStd`, `.3mf`, `.step`, Gerber zip).
-- [ ] `[ci][doc]` Write `protocol/PROTOCOL.md` (frame formats, labels, messages, version) as the single source of truth, plus a **compatibility matrix**: app version ↔ firmware version ↔ hardware revision.
+- [x] `[ci][doc]` Write `protocol/PROTOCOL.md` (frame formats, labels, messages, version) as the single source of truth, plus a **compatibility matrix**: app version ↔ firmware version ↔ hardware revision.
 - [ ] `[ci]` One version number for the whole product (`1.0.0`), set in `package.json`, `Cargo.toml`, `tauri.conf.json` and the firmware by a single script.
 - [ ] `[ci]` Conventional commits and an automatic changelog (`release-please` or `changesets`).
 

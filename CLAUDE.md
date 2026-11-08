@@ -17,7 +17,7 @@ Il couvre quatre briques qui doivent rester cohérentes entre elles :
 | Circuit imprimé | [hardware/pcb/](hardware/pcb/) | KiCad |
 | Boîtier | [hardware/enclosure/](hardware/enclosure/) | FreeCAD (`.FCStd`) / impression 3D (`.3mf`) |
 
-S'y ajoutent [protocol/](protocol/), pour la spécification du protocole série et les documents de référence, et [TODO.md](TODO.md), la feuille de route du produit.
+S'y ajoutent [protocol/](protocol/), avec la spécification du protocole série [PROTOCOL.md](protocol/PROTOCOL.md) et les documents de référence, et [TODO.md](TODO.md), la feuille de route du produit.
 
 Le dossier racine est **un seul dépôt git** (remote `origin` : `bfourgeaud/stage-craft`) : app, firmware et hardware sont versionnés ensemble, et un tag décrit une version cohérente du produit. Les fichiers CAO binaires (`.FCStd`, `.3mf`, `.step`, `.stp`, `.zip`, `.pdf`) passent par **Git LFS** (voir [.gitattributes](.gitattributes)).
 
@@ -34,14 +34,16 @@ Le dossier racine est **un seul dépôt git** (remote `origin` : `bfourgeaud/sta
 
 ### Protocole série PC ↔ Arduino (contrat à respecter des deux côtés)
 
-Inspiré de l'API Enttec DMX USB Pro (doc de référence : [DMX_USB_PRO_API.pdf](protocol/reference/DMX_USB_PRO_API.pdf)).
+**La spécification complète est dans [protocol/PROTOCOL.md](protocol/PROTOCOL.md) : c'est la source de vérité.** Lis-la avant toute question ou modification qui touche la liaison série, `dmx.rs` ou le firmware. Elle décrit le format des trames, les labels, les messages de l'Arduino, le timing, les écarts avec Enttec, les limites connues, les évolutions prévues (v1), les vecteurs de test et la matrice de compatibilité app ↔ firmware ↔ hardware.
+
+Le protocole est inspiré de l'API Enttec DMX USB Pro (doc de référence : [DMX_USB_PRO_API.pdf](protocol/reference/DMX_USB_PRO_API.pdf)). Résumé :
 
 - Liaison : **115200 bauds, 8 bits, sans parité, 2 bits de stop**.
 - Trame PC → Arduino : `0x7E` | label `6` (sortie DMX) | longueur LSB | longueur MSB | 512 octets de données | `0xE7`.
 - Le thread Rust envoie l'univers complet en continu, **toutes les 30 ms (~33 Hz)**.
 - Arduino → PC : des lignes de texte `[TYPE] MESSAGE`, par exemple `[SYSTEM] BOOT_SUCCESS`, `[STATUS] CONNECTED`, `[STATUS] DISCONNECTED` (après 2 s sans trame) ou `[ERROR] BAD_END_BYTE_x`. Le thread lecteur de [dmx.rs](app/src-tauri/src/dmx.rs) les journalise.
 
-Toute modification du protocole doit être faite **en même temps** dans [dmx.rs](app/src-tauri/src/dmx.rs) et dans [DMX_interface.ino](firmware/DMX_interface/DMX_interface.ino).
+Toute modification du protocole doit être faite **en même temps** dans [PROTOCOL.md](protocol/PROTOCOL.md), [dmx.rs](app/src-tauri/src/dmx.rs) et [DMX_interface.ino](firmware/DMX_interface/DMX_interface.ino), en suivant la checklist de la section 13 de PROTOCOL.md (version du protocole, matrice de compatibilité, vecteurs de test).
 
 ## 1. Application — `app/`
 
