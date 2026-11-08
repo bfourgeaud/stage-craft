@@ -11,6 +11,7 @@ import {
   Controls,
   Edge,
   Node,
+  OnNodeDrag,
   Panel,
   ReactFlow,
   useEdgesState,
@@ -130,8 +131,8 @@ export function FlowEditor({ scene }: { scene: Scene | null }) {
     [setEdges, addNodeEdge],
   )
 
-  const onNodeDragStop = useCallback(
-    (_event: React.MouseEvent, node: Node) => {
+  const onNodeDragStop = useCallback<OnNodeDrag>(
+    (_event, node) => {
       updateNode(scene.id, node.id, { position: node.position })
     },
     [scene, updateNode],
