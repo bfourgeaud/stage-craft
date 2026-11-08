@@ -1,5 +1,5 @@
-use tauri::{AppHandle, WebviewWindowBuilder, WebviewUrl, Manager};
 use serde::Serialize;
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 #[derive(Serialize)]
 pub struct MonitorDescriptor {
@@ -13,19 +13,26 @@ pub struct MonitorDescriptor {
 pub async fn get_available_monitors(app: AppHandle) -> Result<Vec<MonitorDescriptor>, String> {
     let monitors = app.available_monitors().map_err(|e| e.to_string())?;
     let primary = app.primary_monitor().ok().flatten();
-    
-    Ok(monitors.iter().map(|m| {
-        MonitorDescriptor {
-            name: m.name().map(|s| s.to_string()).unwrap_or_else(||"Écran inconnu".to_string()),
+
+    Ok(monitors
+        .iter()
+        .map(|m| MonitorDescriptor {
+            name: m
+                .name()
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| "Écran inconnu".to_string()),
             width: m.size().width,
             height: m.size().height,
-            is_primary: primary.as_ref().map_or(false, |p| p.name() == m.name()),
-        }
-    }).collect())
+            is_primary: primary.as_ref().is_some_and(|p| p.name() == m.name()),
+        })
+        .collect())
 }
 
 #[tauri::command]
-pub async fn open_projection_window(app: AppHandle, monitor_name: Option<String>) -> Result<(), String> {
+pub async fn open_projection_window(
+    app: AppHandle,
+    monitor_name: Option<String>,
+) -> Result<(), String> {
     println!("Opening projection window - {:?}", monitor_name);
     // 1. Vérifier si la fenêtre existe déjà
     if app.get_webview_window("projection").is_some() {
@@ -35,10 +42,11 @@ pub async fn open_projection_window(app: AppHandle, monitor_name: Option<String>
 
     // 2. Recupérer les écrans disponibles
     let monitors = app.available_monitors().map_err(|e| e.to_string())?;
-    let main_monitor = app.get_webview_window("main")
+    let main_monitor = app
+        .get_webview_window("main")
         .and_then(|w| w.current_monitor().ok())
         .flatten();
-    
+
     // 2. Recherche du moniteur cible
     let target_monitor = monitors.iter().find(|&m| {
         match &monitor_name {
@@ -49,25 +57,25 @@ pub async fn open_projection_window(app: AppHandle, monitor_name: Option<String>
             None => match (&main_monitor, Some(m)) {
                 (Some(main), Some(target)) => main.name() != target.name(),
                 _ => false, // Si on n'arrive pas à déterminer, on ne valide pas ce moniteur
-            }
+            },
         }
     });
 
     let monitor = target_monitor.ok_or("Écran cible non trouvé")?;
     let pos = monitor.position();
     let size = monitor.size();
-    
+
     let is_external = match (&main_monitor, Some(monitor)) {
         (Some(main), Some(target)) => main.name() != target.name(),
         _ => false,
     };
 
     // 6. Construction de la fenêtre
-    let mut builder = WebviewWindowBuilder::new(&app, "projection", WebviewUrl::App("/projection".into()))
-        .title("StageCraft Projection")
-        .position(pos.x as f64, pos.y as f64)
-        .inner_size(size.width as f64, size.height as f64);
-    
+    let mut builder =
+        WebviewWindowBuilder::new(&app, "projection", WebviewUrl::App("/projection".into()))
+            .title("StageCraft Projection")
+            .position(pos.x as f64, pos.y as f64)
+            .inner_size(size.width as f64, size.height as f64);
 
     if is_external {
         // Mode projection sur écran secondaire

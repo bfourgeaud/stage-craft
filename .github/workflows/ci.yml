@@ -1,0 +1,318 @@
+# Continuous integration: runs on every push and every pull request.
+#
+# Only the jobs for the parts that changed are run (see the `changes` job).
+# Editing this file runs every job.
+#
+# For branch protection, require only the `CI OK` check: it passes when
+# every job that ran passed, and when a job was skipped because its part
+# did not change.
+
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push on the same branch / PR cancels the run still in progress.
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Which parts of the repository changed?
+  # ---------------------------------------------------------------------------
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      app: ${{ steps.filter.outputs.app }}
+      firmware: ${{ steps.filter.outputs.firmware }}
+      hardware: ${{ steps.filter.outputs.hardware }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            app:
+              - "app/**"
+              - "protocol/**"
+              - ".github/workflows/ci.yml"
+            firmware:
+              - "firmware/**"
+              - "protocol/**"
+              - ".github/workflows/ci.yml"
+            hardware:
+              - "hardware/pcb/**"
+              - ".github/workflows/ci.yml"
+
+  # ---------------------------------------------------------------------------
+  # App: frontend (React / TypeScript)
+  # ---------------------------------------------------------------------------
+  frontend:
+    name: App / frontend
+    needs: changes
+    if: needs.changes.outputs.app == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check
+        run: pnpm check
+
+      # These steps run as soon as the matching script exists in package.json
+      # (`lint`, `format:check`, `test`). Until then they do nothing.
+      - name: Lint (ESLint)
+        run: pnpm run --if-present lint
+
+      - name: Format (Prettier)
+        run: pnpm run --if-present format:check
+
+      - name: Unit tests (Vitest)
+        run: pnpm run --if-present test
+
+      - name: Build
+        run: pnpm exec vite build
+
+  # ---------------------------------------------------------------------------
+  # App: backend (Rust / Tauri)
+  # ---------------------------------------------------------------------------
+  rust-fmt:
+    name: App / rust fmt
+    needs: changes
+    if: needs.changes.outputs.app == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: cargo fmt --check
+        working-directory: app/src-tauri
+        run: cargo fmt --check
+
+  rust:
+    name: App / rust (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.app == 'true' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows is the platform the app ships on; Linux is the fast check.
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: app/src-tauri
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux system libraries (Tauri, serialport, audio)
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev \
+            libudev-dev libasound2-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+
+      # tauri-build expects `frontendDist` (../dist) to exist. The Rust checks
+      # do not need the real frontend, so an empty folder is enough.
+      - name: Create an empty frontend dist
+        run: mkdir -p ../dist
+
+      # `-D warnings` also enforces the `#![deny(clippy::unwrap_used,
+      # clippy::expect_used)]` set at the top of dmx.rs and audio.rs.
+      - name: cargo clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: cargo test
+        run: cargo test --locked
+
+  # ---------------------------------------------------------------------------
+  # Firmware (Arduino Nano)
+  # ---------------------------------------------------------------------------
+  firmware:
+    name: Firmware
+    needs: changes
+    if: needs.changes.outputs.firmware == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    env:
+      FQBN: arduino:avr:nano
+      # Limits for the production firmware, in percent of the ATmega328P.
+      # RAM: keep room for the stack (the Nano has only 2 KB).
+      MAX_FLASH_PERCENT: 90
+      MAX_RAM_PERCENT: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      - name: Cache Arduino cores and libraries
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.arduino15
+            ~/Arduino/libraries
+          key: arduino-avr-dmxsimple-v1
+
+      - name: Install the AVR core and DmxSimple
+        run: |
+          arduino-cli core update-index
+          arduino-cli core install arduino:avr
+          arduino-cli lib install DmxSimple
+
+      - name: Build the production firmware (DMX_interface)
+        run: |
+          arduino-cli compile --fqbn "$FQBN" --warnings all \
+            --output-dir build/DMX_interface \
+            --format json firmware/DMX_interface > compile.json \
+            || { jq -r '.compiler_out // empty, .compiler_err // empty' compile.json; exit 1; }
+          jq -r '.compiler_out // empty, .compiler_err // empty' compile.json
+
+      - name: Check flash and RAM use
+        run: |
+          sections='(.builder_result.executable_sections_size // .executable_sections_size)'
+          read -r flash flash_max < <(jq -r "$sections[] | select(.name==\"text\") | \"\(.size) \(.max_size)\"" compile.json)
+          read -r ram ram_max < <(jq -r "$sections[] | select(.name==\"data\") | \"\(.size) \(.max_size)\"" compile.json)
+          flash_pct=$(( flash * 100 / flash_max ))
+          ram_pct=$(( ram * 100 / ram_max ))
+          {
+            echo "### Firmware size"
+            echo "| | Used | Max | % | Limit |"
+            echo "|---|---|---|---|---|"
+            echo "| Flash | $flash | $flash_max | $flash_pct % | $MAX_FLASH_PERCENT % |"
+            echo "| RAM (globals) | $ram | $ram_max | $ram_pct % | $MAX_RAM_PERCENT % |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Flash: $flash / $flash_max bytes ($flash_pct %)"
+          echo "RAM:   $ram / $ram_max bytes ($ram_pct %)"
+          fail=0
+          if [ "$flash_pct" -gt "$MAX_FLASH_PERCENT" ]; then echo "::error::Flash use $flash_pct % is over $MAX_FLASH_PERCENT %"; fail=1; fi
+          if [ "$ram_pct" -gt "$MAX_RAM_PERCENT" ]; then echo "::error::RAM use $ram_pct % is over $MAX_RAM_PERCENT %"; fail=1; fi
+          exit $fail
+
+      - name: Build the test sketches (tools/)
+        run: |
+          for sketch in firmware/tools/*/; do
+            echo "::group::$sketch"
+            arduino-cli compile --fqbn "$FQBN" --warnings all "$sketch"
+            echo "::endgroup::"
+          done
+
+      - name: Upload the firmware .hex
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-DMX_interface-${{ github.sha }}
+          path: build/DMX_interface/*.hex
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # Hardware (KiCad)
+  # ---------------------------------------------------------------------------
+  hardware:
+    name: Hardware (KiCad)
+    needs: changes
+    if: needs.changes.outputs.hardware == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    container:
+      # Same major version as the project files (generator_version "9.0").
+      image: kicad/kicad:9.0
+      # The image runs as user `kicad`, which cannot write to the workspace.
+      options: --user root
+    env:
+      SCH: hardware/pcb/circuit.kicad_sch
+      PCB: hardware/pcb/circuit.kicad_pcb
+      OUT: out
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare
+        run: mkdir -p "$OUT/gerbers"
+
+      # Only errors fail the job; warnings are kept in the report.
+      - name: ERC (schematic)
+        run: |
+          kicad-cli sch erc --severity-error --exit-code-violations \
+            -o "$OUT/erc.rpt" "$SCH" || { cat "$OUT/erc.rpt"; exit 1; }
+
+      - name: DRC (board, with schematic parity)
+        if: always()
+        run: |
+          kicad-cli pcb drc --severity-error --schematic-parity --exit-code-violations \
+            -o "$OUT/drc.rpt" "$PCB" || { cat "$OUT/drc.rpt"; exit 1; }
+
+      # Fabrication outputs, exported even if a check failed, to help debugging.
+      - name: Export Gerbers and drill files
+        if: always()
+        run: |
+          kicad-cli pcb export gerbers --board-plot-params -o "$OUT/gerbers/" "$PCB"
+          kicad-cli pcb export drill -o "$OUT/gerbers/" "$PCB"
+
+      - name: Export BOM and PDF schematic
+        if: always()
+        run: |
+          kicad-cli sch export bom -o "$OUT/bom.csv" "$SCH"
+          kicad-cli sch export pdf -o "$OUT/schematic.pdf" "$SCH"
+
+      - name: Upload fabrication files and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hardware-${{ github.sha }}
+          path: ${{ env.OUT }}/
+
+  # ---------------------------------------------------------------------------
+  # Single status for branch protection
+  # ---------------------------------------------------------------------------
+  ci-ok:
+    name: CI OK
+    if: always()
+    needs: [changes, frontend, rust-fmt, rust, firmware, hardware]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the results of all jobs
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for r in $RESULTS; do
+            if [ "$r" = "failure" ] || [ "$r" = "cancelled" ]; then
+              echo "::error::At least one CI job failed or was cancelled."
+              exit 1
+            fi
+          done
