@@ -68,6 +68,7 @@ Pour le Rust seul : `cargo check` dans `src-tauri/`. Les tests Rust (`cargo test
 - **Firmware** : `arduino-cli compile` pour `arduino:avr:nano`, avec un plafond de 90 % de flash et 75 % de RAM pour `DMX_interface`.
 - **Hardware** : ERC et DRC KiCad 9 (les erreurs font échouer le job), plus export des Gerbers, du perçage, de la BOM et du schéma PDF en artefacts.
 - Le check à rendre obligatoire dans la protection de branche est `CI OK`.
+- **Release** : chaque push sur `main` qui touche l'app (et dont les checks app passent) publie l'installeur Windows NSIS en pré-release GitHub `app-v<version>-build.<n>`. Tout ce qui est mergé dans `main` part donc chez les utilisateurs des pré-releases.
 
 ### Backend Rust — [src-tauri/src/](app/src-tauri/src/)
 

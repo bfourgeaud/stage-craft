@@ -14,12 +14,12 @@ The app, the Arduino firmware and the hardware (PCB and enclosure) ship together
 
 ## Milestones (target: v1.0 on 31 December 2026)
 
-| Date | Milestone | Content |
-|---|---|---|
-| 22 Nov | **M1: Stable core** | All "Known bugs" fixed, single repository, CI running on every push. |
-| 6 Dec | **M2: Live-proof** | P0 reliability items, autosave, versioned project files, firmware handshake. |
-| 20 Dec | **M3: Release candidate** | Signed installers, auto-update, user manual, 8-hour soak test passed. |
-| 31 Dec | **v1.0** | Public release: app, firmware and hardware revision tagged together. |
+| Date   | Milestone                 | Content                                                                      |
+| ------ | ------------------------- | ---------------------------------------------------------------------------- |
+| 22 Nov | **M1: Stable core**       | All "Known bugs" fixed, single repository, CI running on every push.         |
+| 6 Dec  | **M2: Live-proof**        | P0 reliability items, autosave, versioned project files, firmware handshake. |
+| 20 Dec | **M3: Release candidate** | Signed installers, auto-update, user manual, 8-hour soak test passed.        |
+| 31 Dec | **v1.0**                  | Public release: app, firmware and hardware revision tagged together.         |
 
 Anything not done by M3 moves to P2. Feature work (cues, sequences…) comes after reliability.
 
@@ -121,13 +121,15 @@ All jobs are in [.github/workflows/ci.yml](.github/workflows/ci.yml). Require on
 - [ ] `[ci]` **App**: `pnpm install --frozen-lockfile`, `pnpm check`, ESLint, Prettier, Vitest; `cargo fmt --check`, `cargo clippy -- -D warnings` (with a lint that forbids `unwrap` in `dmx.rs` and `audio.rs`), `cargo test`. Done except ESLint, Prettier and Vitest, which are not set up in `app/` yet: the CI already runs the `lint`, `format:check` and `test` scripts as soon as they exist in `package.json`.
 - [x] `[ci]` **Firmware**: build with `arduino-cli compile` for the Nano, fail if flash or RAM use goes over a threshold (the Nano has 2 KB of RAM), publish the `.hex` file as an artifact.
 - [x] `[ci]` **Hardware**: `kicad-cli sch erc` and `kicad-cli pcb drc` must pass; export Gerbers, drill files, BOM, PDF schematic as artifacts.
-  - [ ] `[hw]` Fix the 30 ERC errors so the job goes green: no-connect flags on the unused Nano pins (D0/RX, D1/TX, D4–D6, D9–D13, A0–A7, AREF, RESET, 3V3, VIN) and `PWR_FLAG` symbols on the power nets.
+  - [x] `[hw]` Fix the 30 ERC errors so the job goes green: no-connect flags on the unused Nano pins (D0/RX, D1/TX, D4–D6, D9–D13, A0–A7, AREF, RESET, 3V3, VIN) and `PWR_FLAG` symbols on the power nets.
   - [ ] `[hw]` Point the 3D models of the Nano, the MAX485 module and the XLR at `${KIPRJMOD}/../models/…` (they still use absolute paths to the old `Projects/DMX` folder), then add the STEP export to CI.
 - [ ] `[ci]` **Protocol contract test**: a Rust test builds frames with the same code as `dmx.rs` and checks them against `protocol/` test vectors; the firmware decoding logic is compiled for the host and tested against the same vectors.
-- [ ] `[ci]` Branch protection on `main`: CI must pass before merging.
+- [x] `[ci]` Branch protection on `main`: CI must pass before merging.
 - [x] `[ci]` Dependabot or Renovate for npm, Cargo and GitHub Actions updates ([.github/dependabot.yml](.github/dependabot.yml)).
 
 ### Release (P1)
+
+- [x] `[ci]` **Continuous pre-releases**: every push to `main` that changes the app, once the app checks pass, builds the Windows NSIS installer and publishes it as a GitHub pre-release `app-v<version>-build.<n>` (`release` job in [ci.yml](.github/workflows/ci.yml)). Not signed, and the installed app still reports the version from `tauri.conf.json`.
 
 - [ ] `[ci]` Release workflow triggered by a `v*` tag: build Windows (and macOS if targeted) installers with `tauri-action`, bundle the firmware `.hex`, attach the hardware fabrication files, publish a GitHub release with the changelog.
 - [ ] `[ci]` **Code signing**: Windows Authenticode certificate (without it, SmartScreen warns every user); Apple Developer ID and notarization for macOS.

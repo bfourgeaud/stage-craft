@@ -1,0 +1,6 @@
+{
+  // Mono-repo: the Rust crate is two levels deep, rust-analyzer does not find it on its own.
+  "rust-analyzer.linkedProjects": ["app/src-tauri/Cargo.toml"],
+  // Use the TypeScript version installed in the app.
+  "js/ts.tsdk.path": "app\\node_modules\\typescript\\lib"
+}
