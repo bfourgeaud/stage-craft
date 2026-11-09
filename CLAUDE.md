@@ -36,14 +36,15 @@ Le dossier racine est **un seul dépôt git** (remote `origin` : `bfourgeaud/sta
 
 **La spécification complète est dans [protocol/PROTOCOL.md](protocol/PROTOCOL.md) : c'est la source de vérité.** Lis-la avant toute question ou modification qui touche la liaison série, `dmx.rs` ou le firmware. Elle décrit le format des trames, les labels, les messages de l'Arduino, le timing, les écarts avec Enttec, les limites connues, les évolutions prévues (v1), les vecteurs de test et la matrice de compatibilité app ↔ firmware ↔ hardware.
 
-Le protocole est inspiré de l'API Enttec DMX USB Pro (doc de référence : [DMX_USB_PRO_API.pdf](protocol/reference/DMX_USB_PRO_API.pdf)). Résumé :
+Le protocole est l'API Enttec DMX USB Pro (doc de référence : [DMX_USB_PRO_API.pdf](protocol/reference/DMX_USB_PRO_API.pdf)) : le boîtier est un widget standard, utilisable par d'autres logiciels. L'app pilote aussi une vraie Enttec DMX USB Pro et une Enttec Open DMX. Résumé :
 
-- Liaison : **115200 bauds, 8 bits, sans parité, 2 bits de stop**.
-- Trame PC → Arduino : `0x7E` | label `6` (sortie DMX) | longueur LSB | longueur MSB | 512 octets de données | `0xE7`.
-- Le thread Rust envoie l'univers complet en continu, **toutes les 30 ms (~33 Hz)**.
-- Arduino → PC : des lignes de texte `[TYPE] MESSAGE`, par exemple `[SYSTEM] BOOT_SUCCESS`, `[STATUS] CONNECTED`, `[STATUS] DISCONNECTED` (après 2 s sans trame) ou `[ERROR] BAD_END_BYTE_x`. Le thread lecteur de [dmx.rs](app/src-tauri/src/dmx.rs) les journalise.
+- Liaison du boîtier : **115200 bauds, 8N1**. Open DMX : 250000 bauds, 8N2, break et trame DMX brute produits par le PC.
+- Trame PC → interface : `0x7E` | label `6` (sortie DMX) | longueur LSB | longueur MSB | start code `0x00` + 512 canaux | `0xE7`.
+- Le thread Rust envoie en continu les canaux 1 à N, où N est le canal le plus haut du patch. La cadence dépend de l'interface et de N (pour le boîtier : **50 Hz** jusqu'à environ 200 canaux, 20 Hz à 512).
+- Interface → PC : uniquement des trames binaires en réponse à une requête (labels 3, 10 et 128), **jamais de texte**.
+- **Un port n'est considéré comme connecté qu'après identification** (label 3). L'Open DMX ne peut pas répondre : c'est un choix explicite de l'utilisateur, limité aux ports FTDI FT232.
 
-Toute modification du protocole doit être faite **en même temps** dans [PROTOCOL.md](protocol/PROTOCOL.md), [dmx.rs](app/src-tauri/src/dmx.rs) et [DMX_interface.ino](firmware/DMX_interface/DMX_interface.ino), en suivant la checklist de la section 13 de PROTOCOL.md (version du protocole, matrice de compatibilité, vecteurs de test).
+Toute modification du protocole doit être faite **en même temps** dans [PROTOCOL.md](protocol/PROTOCOL.md), [enttec.rs](app/src-tauri/src/enttec.rs), [dmx.rs](app/src-tauri/src/dmx.rs) et [DMX_interface.ino](firmware/DMX_interface/DMX_interface.ino), en suivant la checklist de la section 14 de PROTOCOL.md (version du protocole, matrice de compatibilité, vecteurs de test).
 
 ## 1. Application — `app/`
 
@@ -73,7 +74,9 @@ Pour le Rust seul : `cargo check` dans `src-tauri/`. Les tests Rust (`cargo test
 ### Backend Rust — [src-tauri/src/](app/src-tauri/src/)
 
 - [lib.rs](app/src-tauri/src/lib.rs) : point d'entrée Tauri, état partagé (`DmxManager`, `AudioHandler`), plugins (fs, dialog, log, opener) et **enregistrement de toutes les commandes `invoke`**. Une nouvelle commande doit être ajoutée dans `generate_handler!`.
-- [dmx.rs](app/src-tauri/src/dmx.rs) : univers de 512 canaux, ports série, thread d'émission à 33 Hz, transitions interpolées côté Rust (`start_dmx_transition`, avec l'easing linear, ease-in, ease-out ou ease-in-out) et thread de lecture des logs Arduino.
+- [dmx.rs](app/src-tauri/src/dmx.rs) : univers de 512 canaux, identification des interfaces, thread d'émission cadencé selon l'interface, transitions interpolées côté Rust (`start_dmx_transition`, avec l'easing linear, ease-in, ease-out ou ease-in-out), lecture des réponses, reconnexion et surveillance (événements `dmx-link` et `dmx-health`).
+- [enttec.rs](app/src-tauri/src/enttec.rs) : format des messages Enttec, sans entrée/sortie.
+- [firmware_update.rs](app/src-tauri/src/firmware_update.rs) : installation du firmware embarqué via le bootloader du Nano (STK500v1).
 - [audio.rs](app/src-tauri/src/audio.rs) : lecture audio avec `rodio` (play, pause, resume, stop par asset, volume par piste et volume master).
 - [video.rs](app/src-tauri/src/video.rs) : liste des écrans, ouverture et fermeture de la fenêtre `projection` sur l'écran choisi.
 
@@ -84,7 +87,7 @@ Pour le Rust seul : `cargo check` dans `src-tauri/`. Les tests Rust (`cargo test
 - [lib/types.ts](app/src/lib/types.ts) : **modèle de données central** (Project, DMXFixture, FixtureChannel, DMXUniversePreset, Scene, SceneNode, MediaAsset, Transition…). C'est le point de départ de toute évolution fonctionnelle.
 - Stores Zustand ([lib/stores/](app/src/lib/stores/)) :
   - `project-store/` : le projet courant, découpé en *slices* (fixture, preset, scene, sceneNode, media, default), avec immer et un undo/redo `zundo` (100 niveaux) ;
-  - `dmx-store.ts` : connexion série, univers et mode mock ;
+  - `dmx-store.ts` : connexion série, univers et informations sur l'interface ;
   - `playback-store.ts` : moteur de lecture du live (enchaînement des nœuds de scène) ;
   - `fixture-library-store.ts` : bibliothèque de définitions de fixtures.
 - Vues : [components/views/](app/src/components/views/). Nœuds de l'éditeur de scène (React Flow, `@xyflow/react`) : [components/nodes/](app/src/components/nodes/), avec les types start, light-preset, audio, video, delay et trigger.
@@ -100,10 +103,11 @@ Pour le Rust seul : `cargo check` dans `src-tauri/`. Les tests Rust (`cargo test
 
 ## 2. Firmware Arduino — `firmware/`
 
-- [DMX_interface/DMX_interface.ino](firmware/DMX_interface/DMX_interface.ino) : **le firmware en production**. Il reçoit les trames série et les émet en DMX via `DmxSimple` sur la pin 8. LED de signal sur la pin 2 (activité), LED d'alimentation sur la pin 3.
+- [DMX_interface/DMX_interface.ino](firmware/DMX_interface/DMX_interface.ino) : **le firmware en production**. Il se comporte comme un widget Enttec DMX USB Pro et émet en DMX via `DmxSimple` sur la pin 8. LED de signal sur la pin 2 (activité), LED d'alimentation sur la pin 3. Le décodage des trames est dans [EnttecParser.h](firmware/DMX_interface/EnttecParser.h), sans dépendance Arduino.
 - [tools/DMX_send/](firmware/tools/DMX_send/) et [tools/DMX_receive/](firmware/tools/DMX_receive/) : sketches de test et de prototypage (test canal par canal, sniffer DMX). `OldCode.txt` est une archive.
-- Carte cible : Arduino Nano (ATmega328P). Dépendance : bibliothèque `DmxSimple`. Compilation et téléversement avec l'IDE Arduino ou `arduino-cli`.
-- Contraintes : 2 Ko de RAM et le port série USB est partagé avec les logs. Il faut éviter les `String` volumineux et les `delay()` dans `loop()`, et ne rien ajouter qui casse le timing de réception d'une trame de 517 octets.
+- Carte cible : Arduino Nano (ATmega328P). Dépendance : bibliothèque `DmxSimple`. Compilation et téléversement avec l'IDE Arduino ou `arduino-cli`, ou depuis l'app.
+- **Après toute modification du firmware**, régénérer la copie embarquée dans l'app avec `node app/scripts/bundle-firmware.mjs` et la committer (la CI échoue sinon). Pour proposer la mise à jour aux utilisateurs, augmenter `FW_VERSION_*`.
+- Contraintes : 2 Ko de RAM, et le firmware ne doit **jamais rien écrire sur le port série hors réponse à une requête** (ni log, ni texte de démarrage) pour rester compatible avec les autres logiciels. Il faut éviter les `String` et les `delay()` dans `loop()`, et ne rien ajouter qui casse le timing de réception d'une trame de 518 octets.
 - Les pins utilisées doivent correspondre au schéma KiCad (voir ci-dessous).
 
 ## 3. Hardware — `hardware/`

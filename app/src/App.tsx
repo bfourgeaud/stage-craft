@@ -28,6 +28,7 @@ import { ProjectManager } from "./components/views/project-manager"
 import { SceneEditor } from "./components/views/scene-manager"
 import { useAppEvents } from "./hooks/use-app-events"
 import { useDirtyGuard } from "./hooks/use-dirty-guard"
+import { useDmxOutputChannels } from "./hooks/use-dmx-output-channels"
 import { useKeyboardShortcuts } from "./hooks/use-keyboard-shortcuts"
 import { useDMXStore } from "./lib/stores/dmx-store"
 import { usePlaybackStore } from "./lib/stores/playback-store"
@@ -39,10 +40,11 @@ type View = "projects" | "fixtures" | "scenes" | "media" | "live"
 function App() {
   useDirtyGuard() // Empêche la fermeture sans sauvegarde
   useAppEvents()
+  useDmxOutputChannels()
   const [currentView, setCurrentView] = useState<View>("projects")
   const { project, isDirty } = useProjectStore()
   const { clear } = useProjectHistory()
-  const { isConnected, isMockMode, linkStatus } = useDMXStore()
+  const { isConnected, linkStatus } = useDMXStore()
   const { isLive } = usePlaybackStore()
 
   // Lock navigation when live mode is active and playing
@@ -225,20 +227,16 @@ function App() {
                   ? linkStatus === "ok"
                     ? "bg-accent/20 text-accent"
                     : "bg-destructive/20 text-destructive"
-                  : isMockMode
-                    ? "bg-node-light/20 text-node-light"
-                    : "bg-muted text-muted-foreground",
+                  : "bg-muted text-muted-foreground",
               )}
             >
               {isConnected
                 ? linkStatus === "reconnecting"
                   ? "Reconnecting"
                   : linkStatus === "no-signal"
-                    ? "No signal"
+                    ? "Not responding"
                     : "Connected"
-                : isMockMode
-                  ? "Mock Mode"
-                  : "Disconnected"}
+                : "Disconnected"}
             </span>
           </div>
           <DMXConnectionDialog />
