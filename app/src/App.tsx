@@ -15,14 +15,18 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "./components/ui/popover"
+import { Toaster } from "./components/ui/sonner"
 
+import { AppDialogHost } from "./components/blocks/app-dialog-host"
 import { ScreenSelectorDialog } from "./components/blocks/screen-selector"
+import { StatusBar } from "./components/blocks/status-bar"
 import { DMXConnectionDialog } from "./components/serial-connection"
 import { FixtureConfig } from "./components/views/fixture-config"
 import { LiveMode } from "./components/views/live-mode"
 import { MediaManager } from "./components/views/media-manager"
 import { ProjectManager } from "./components/views/project-manager"
 import { SceneEditor } from "./components/views/scene-manager"
+import { useAppEvents } from "./hooks/use-app-events"
 import { useDirtyGuard } from "./hooks/use-dirty-guard"
 import { useKeyboardShortcuts } from "./hooks/use-keyboard-shortcuts"
 import { useDMXStore } from "./lib/stores/dmx-store"
@@ -34,6 +38,7 @@ type View = "projects" | "fixtures" | "scenes" | "media" | "live"
 
 function App() {
   useDirtyGuard() // Empêche la fermeture sans sauvegarde
+  useAppEvents()
   const [currentView, setCurrentView] = useState<View>("projects")
   const { project, isDirty } = useProjectStore()
   const { clear } = useProjectHistory()
@@ -63,7 +68,7 @@ function App() {
   ]
 
   return (
-    <div className="relative flex h-screen bg-background">
+    <div className="relative grid h-screen grid-cols-[auto_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] bg-background">
       {/* Sidebar */}
       <aside className="w-64 border-r border-border bg-sidebar flex flex-col">
         {/* Logo */}
@@ -235,7 +240,7 @@ function App() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 overflow-hidden">
+      <main className="overflow-hidden">
         {currentView === "projects" && (
           <ProjectManager
             onProjectLoaded={() => {
@@ -250,7 +255,11 @@ function App() {
         {currentView === "live" && project && <LiveMode />}
       </main>
 
+      <StatusBar />
+
       <ScreenSelectorDialog />
+      <AppDialogHost />
+      <Toaster /* id="app-notify" */ offset={{ bottom: 44, right: 12 }} />
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core"
-import { useEffect, useState } from "react"
+import { ReactNode, useEffect, useState } from "react"
 
 import {
   AlertCircle,
@@ -21,8 +21,8 @@ import {
 } from "@/components/ui/dialog"
 import { useDMXStore } from "@/lib/stores/dmx-store"
 
-export function DMXConnectionDialog() {
-  const { isConnected, connect, disconnect } = useDMXStore()
+export function DMXConnectionDialog({ trigger }: { trigger?: ReactNode }) {
+  const { isConnected, connectedPort, connect, disconnect } = useDMXStore()
   const [ports, setPorts] = useState<string[]>([])
   const [selectedPort, setSelectedPort] = useState<string>("")
   const [isLoading, setIsLoading] = useState(false)
@@ -58,17 +58,19 @@ export function DMXConnectionDialog() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button
-          variant={isConnected ? "destructive" : "secondary"}
-          className="w-full"
-        >
-          {isConnected ? (
-            <Unplug className="mr-2 h-4 w-4" />
-          ) : (
-            <Usb className="mr-2 h-4 w-4" />
-          )}
-          {isConnected ? "Disconnect" : "Connect DMX"}
-        </Button>
+        {trigger ?? (
+          <Button
+            variant={isConnected ? "destructive" : "secondary"}
+            className="w-full"
+          >
+            {isConnected ? (
+              <Unplug className="mr-2 h-4 w-4" />
+            ) : (
+              <Usb className="mr-2 h-4 w-4" />
+            )}
+            {isConnected ? "Disconnect" : "Connect DMX"}
+          </Button>
+        )}
       </DialogTrigger>
 
       <DialogContent className="sm:max-w-106.25">
@@ -98,7 +100,7 @@ export function DMXConnectionDialog() {
             <div className="flex items-center p-3 border rounded-md bg-green-50 text-green-700 border-green-200">
               <CheckCircle2 className="h-5 w-5 mr-2" />
               <span className="text-sm font-medium">
-                Connecté au port : {selectedPort}
+                Connecté au port : {connectedPort ?? selectedPort}
               </span>
             </div>
           ) : (

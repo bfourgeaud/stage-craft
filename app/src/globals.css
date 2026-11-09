@@ -2,6 +2,8 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
+/* Bundled so toast styles don't depend on the <style> tag sonner injects at runtime, which the app's CSP could block. */
+@import "sonner/dist/styles.css";
 
 @custom-variant dark (&:is(.dark *));
 
