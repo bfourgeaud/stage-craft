@@ -165,7 +165,7 @@ export function FixtureAddNew() {
   return (
     <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
       <DialogTrigger asChild>
-        <Button size={"lg"} variant="secondary" className="m-4">
+        <Button variant="secondary" className="mx-3 mb-3">
           <Plus className="h-4 w-4" />
           Add new Fixture
         </Button>
