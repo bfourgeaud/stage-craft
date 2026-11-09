@@ -31,10 +31,10 @@ Found in a code review of `src-tauri/src/dmx.rs` and the live view.
 
 - [x] `[app]` **Possible deadlock in the DMX engine.** `update_dmx_universe` holds the `universe` lock while it takes the `current_transition` lock, but the DMX thread takes them in the opposite order (`current_transition`, then `universe`). If a manual change arrives during a transition, both can block forever and the lights freeze. Fix: always take the locks in the same order, or merge the universe and transition state behind a single mutex.
 - [x] `[app]` **Mutex poisoning stops the DMX thread.** Fixed in `dmx.rs` (`lock_or_recover` and `catch_unwind` around each frame) and in `audio.rs` (`lock_or_recover`). Both files now deny `unwrap` / `expect` with clippy, checked in CI. There were about 30 `.lock().unwrap()` / `.unwrap()` calls in the Rust code. If one panic poisons a mutex, the output thread dies silently and DMX output stops. Use `lock().unwrap_or_else(|e| e.into_inner())` or `parking_lot::Mutex` (it has no poisoning), and run the output loop inside `catch_unwind` with automatic restart.
-- [ ] `[app]` **A failed serial write never disconnects.** If the USB cable is pulled, `write_all` fails every 30 ms but the port stays "connected" in the UI. Detect the failure, close the port, notify the frontend and try to reconnect automatically.
+- [x] `[app]` **A failed serial write never disconnects.** If the USB cable is pulled, `write_all` fails every 30 ms but the port stays "connected" in the UI. Detect the failure, close the port, notify the frontend and try to reconnect automatically.
 - [x] `[app]` **`println!` on every frame during a transition** (`interpolate_state`). Remove it, or move it behind a debug log level.
-- [ ] `[app]` **Master intensity conflicts with playback.** The master fader sends a full universe with `update_dmx_universe`, which cancels any running transition, and the next preset then overwrites the master. Apply the master inside the Rust output thread, as a last stage just before sending.
-- [ ] `[app]` Interface messages (`[STATUS]`, `[ERROR]`) only go to the terminal. Emit them as Tauri events so the UI shows the real link state, not just "port open".
+- [x] `[app]` **Master intensity conflicts with playback.** The master fader sends a full universe with `update_dmx_universe`, which cancels any running transition, and the next preset then overwrites the master. Apply the master inside the Rust output thread, as a last stage just before sending.
+- [x] `[app]` Interface messages (`[STATUS]`, `[ERROR]`) only go to the terminal. Emit them as Tauri events so the UI shows the real link state, not just "port open".
 
 ---
 
