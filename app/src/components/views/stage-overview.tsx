@@ -27,7 +27,7 @@ export function StageOverview({
     <div
       ref={stageRef}
       className={cn(
-        "relative w-full aspect-video bg-linear-to-b from-muted/30 to-muted/10 rounded-lg border-2 overflow-hidden",
+        "@container relative w-full aspect-video bg-linear-to-b from-muted/30 to-muted/10 rounded-lg border-2 overflow-hidden [--fixture-size:clamp(18px,3.2cqi,32px)]",
         !readOnly && "border-dashed",
         className,
       )}
@@ -84,7 +84,7 @@ export function StageOverview({
 
       {/* Drag instruction */}
       {!readOnly && project?.fixtures && project.fixtures.length > 0 && (
-        <div className="absolute bottom-8 left-1/2 -translate-x-1/2 flex items-center gap-2 text-xs text-muted-foreground bg-background/80 px-3 py-1.5 rounded-full">
+        <div className="absolute bottom-8 left-1/2 -translate-x-1/2 flex items-center gap-2 whitespace-nowrap text-xs text-muted-foreground bg-background/80 px-3 py-1.5 rounded-full">
           <Move className="h-3 w-3" />
           Drag fixtures to position them
         </div>
@@ -108,14 +108,17 @@ function FixtureItem({
 }) {
   const { updateFixture } = useProjectStore()
   const [isDragging, setIsDragging] = useState(false)
-  const [pos, setPos] = useState<{ x: number; y: number }>(
-    fixture.stagePosition || { x: 50, y: 50 },
-  )
+  // Position during a drag only: the store stays the source of truth, so undo
+  // and redo move the fixture too.
+  const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null)
+  const pos = dragPos ?? fixture.stagePosition ?? { x: 50, y: 50 }
 
   const handleMouseDown = (e: React.MouseEvent) => {
     if (readOnly) return
     e.stopPropagation()
     setIsDragging(true)
+
+    let lastPos: { x: number; y: number } | null = null
 
     const handleMouseMove = (moveEvent: MouseEvent) => {
       if (!stageRef.current) return
@@ -129,7 +132,8 @@ function FixtureItem({
       const clampedX = Math.max(0, Math.min(100, x))
       const clampedY = Math.max(0, Math.min(100, y))
 
-      setPos({ x: clampedX, y: clampedY })
+      lastPos = { x: clampedX, y: clampedY }
+      setDragPos(lastPos)
     }
 
     const handleMouseUp = () => {
@@ -137,8 +141,9 @@ function FixtureItem({
       window.removeEventListener("mousemove", handleMouseMove)
       window.removeEventListener("mouseup", handleMouseUp)
 
-      // Optionnel : Sauvegarder la position dans ton store ici
-      updateFixture(fixture.id, { stagePosition: pos })
+      // A plain click never moved: no write, so no undo step or dirty flag
+      if (lastPos) updateFixture(fixture.id, { stagePosition: lastPos })
+      setDragPos(null)
     }
 
     window.addEventListener("mousemove", handleMouseMove)
@@ -218,8 +223,9 @@ function FixtureLayout({
       style={
         {
           ...style,
-          gap: `calc(var(--spacing) * ${layout.spacing})`,
-          "--radius": "30px",
+          // Same as spacing units (4px) and a 30px radius at full fixture size
+          gap: `calc(var(--fixture-size) / 8 * ${layout.spacing})`,
+          "--radius": "calc(var(--fixture-size) * 0.9375)",
         } as React.CSSProperties
       }
     >
@@ -274,7 +280,7 @@ function LightInstance({
       {/* Light beam effect */}
       {isActive && (
         <div
-          className="absolute w-16 h-24 -top-2 rounded-full blur-xl opacity-50 pointer-events-none"
+          className="absolute w-[calc(var(--fixture-size)*2)] h-[calc(var(--fixture-size)*3)] top-[calc(var(--fixture-size)/-4)] rounded-full blur-xl opacity-50 pointer-events-none"
           style={{
             background: `radial-gradient(ellipse at center, ${color} 0%, transparent 70%)`,
             transform: "translateY(-30%)",
@@ -288,7 +294,7 @@ function LightInstance({
       {/* Fixture icon */}
       <div
         className={cn(
-          "relative w-8 h-8 rounded-full flex items-center justify-center border-2 transition-all",
+          "relative size-(--fixture-size) rounded-full flex items-center justify-center border-2 transition-all",
           isActive
             ? "border-white/50 shadow-lg"
             : "border-muted-foreground/30 bg-muted",
@@ -302,7 +308,7 @@ function LightInstance({
       >
         <Lightbulb
           className={cn(
-            "h-4 w-4",
+            "size-[calc(var(--fixture-size)/2)]",
             isActive ? "text-white/80" : "text-muted-foreground",
           )}
         />

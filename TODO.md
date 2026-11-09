@@ -190,6 +190,7 @@ There are no automated tests yet. Start with the parts where a bug shows on stag
 - [ ] `[app]` Apply the `transition` field of audio and video nodes (fade-in / fade-out). It exists in the data model but playback ignores it for now.
 - [ ] `[app]` Allow editing fixture presets (fixture library definitions).
 - [ ] `[app]` Clean up console logs and `println!` calls.
+- [ ] `[app]` Collapse the app sidebar to an icon rail on smaller windows, to give every view more room (the project info and DMX status blocks need a compact version).
 
 ### Exploration: a cue-based system
 
