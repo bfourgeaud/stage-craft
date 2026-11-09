@@ -26,6 +26,7 @@ export enum Events {
   PROJECTION_READY = "projection-ready",
   SET_MEDIA_VOLUME = "set-media-volume",
   APP_NOTIFICATION = "app-notification",
+  DMX_LINK = "dmx-link",
 }
 
 export const DEFAULT_TRANSITION: Transition = {

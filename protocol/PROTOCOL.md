@@ -95,7 +95,8 @@ In v0, any label other than 6 is rejected with `[ERROR] BAD_HEADER_LABEL_<label>
 - The host MUST always send a full universe of 512 channels. `set_universe` and `begin_transition` pad shorter arrays with zeros.
 - The host sends the current universe **continuously**, even when nothing changes. The output thread builds a frame, writes it with `write_all`, then sleeps 30 ms. The target is about 33 frames per second. Section 8 explains why the real rate is lower.
 - Transitions (fades) are computed on the host. The interface only ever receives finished universes.
-- A failed write is logged (`[DMX] Erreur d'écriture`) and the next frame is tried 30 ms later. In v0 the port is not closed on failure (see TODO, section 1).
+- A failed write is logged (`[DMX] Erreur d'écriture`) and the next frame is tried 30 ms later. The host closes the port after **3 hard errors in a row**, or after **2 s without a successful write** when the writes only stall (`TimedOut`, or `WriteZero` on Windows, which can happen briefly on a healthy link). It then tries to reopen the same port every second, until it succeeds or the user disconnects. The universe keeps being updated in the meantime, so the first frame after reopening carries the current state. Reopening usually resets the board (section 2).
+- The intensity master is applied by the host to each outgoing frame. The interface only ever receives final values.
 
 ### 5.3 Interface rules
 
@@ -128,7 +129,16 @@ The interface sends **ASCII text lines**, never binary frames, in v0.
 
 Examples: `[ERROR] BAD_END_BYTE_0`, `[ERROR] BAD_HEADER_LABEL_3_LEN_2`.
 
-**Host handling in v0** (`read_tick` in `dmx.rs`): lines are read with a 10 ms timeout and sorted by substring (`[ERROR]`, `[STATUS]`, anything else), then printed to the terminal. They are not yet sent to the UI as Tauri events (see TODO, section 1). New message types MUST keep the `[TYPE] MESSAGE` shape so that this sorting keeps working.
+**Host handling in v0** (`read_tick` in `dmx.rs`): lines are read with a 10 ms timeout, sorted by substring (`[ERROR]`, `[STATUS]`, anything else) and printed to the terminal. New message types MUST keep the `[TYPE] MESSAGE` shape so that this sorting keeps working.
+
+The host also reports them to the UI, with `app-notification` and `dmx-link` Tauri events:
+
+| Line | Link state (`dmx-link`) | Notification |
+|---|---|---|
+| `[STATUS] DISCONNECTED` | `no-signal` | Warning |
+| `[STATUS] CONNECTED` | `ok`, after a `no-signal` only | Success, after a `no-signal` only. This line follows every boot, so it stays silent otherwise. |
+| `[ERROR] …` | unchanged | Warning, at most one every 2 s |
+| `[SYSTEM] …` and others | unchanged | None |
 
 ---
 

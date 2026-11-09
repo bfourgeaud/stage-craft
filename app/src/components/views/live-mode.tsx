@@ -31,7 +31,7 @@ import {
   Volume2,
   Zap,
 } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { BaseNode } from "../nodes/base-node"
 import { ButtonGroup } from "../ui/button-group"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs"
@@ -70,29 +70,32 @@ export function LiveMode() {
     firstSceneId && play(firstSceneId)
   }
 
-  const handleMasterIntensityChange = (value: number) => {
-    const masterFactor = value / 100
-    const project = useProjectStore.getState().project
-    const sourceUniverse = useDMXStore.getState().universe
+  const masterChannels = useMemo(
+    () =>
+      project?.fixtures.flatMap((fixture) =>
+        getFixtureIntensityChannels(fixture).map(
+          (channel) => fixture.startChannel + channel.offset,
+        ),
+      ) ?? [],
+    [project?.fixtures],
+  )
 
-    // Créer une copie pour le rendu final
-    const new_universe = new Uint8Array(sourceUniverse)
-
-    if (!project) return
-
-    project.fixtures.forEach((fixture) => {
-      const targetChannels = getFixtureIntensityChannels(fixture)
-
-      // 2. Appliquer le master sur chaque canal d'intensité trouvé
-      targetChannels.forEach((ch) => {
-        const addr = fixture.startChannel + ch.offset - 1
-        new_universe[addr] = Math.round(sourceUniverse[addr] * masterFactor)
-      })
+  // The master is applied by the Rust output thread, as a last stage just
+  // before sending: it never touches the universe or a running fade.
+  useEffect(() => {
+    invoke("set_dmx_master", {
+      percent: masterIntensity,
+      channels: masterChannels,
     })
+  }, [masterIntensity, masterChannels])
 
-    invoke("update_dmx_universe", { newUniverse: new Uint8Array(new_universe) })
-    setMasterIntensity(value)
-  }
+  // The fader only exists in this view and starts at 100% when it comes back.
+  useEffect(
+    () => () => {
+      invoke("set_dmx_master", { percent: 100, channels: [] })
+    },
+    [],
+  )
 
   const handleMasterVolumeChange = (value: number) => {
     setMasterVolume(value)
@@ -330,7 +333,7 @@ export function LiveMode() {
                   </div>
                   <Slider
                     value={[masterIntensity]}
-                    onValueChange={([v]) => handleMasterIntensityChange(v)}
+                    onValueChange={([v]) => setMasterIntensity(v)}
                     max={100}
                     step={1}
                   />
