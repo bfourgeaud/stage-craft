@@ -1,8 +1,10 @@
 mod audio;
 mod dmx;
+mod title_bar;
 mod video;
 use dmx::DmxManager;
 use std::sync::{Arc, Mutex};
+use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -29,6 +31,12 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                title_bar::apply_app_colors(&window);
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             dmx::list_serial_ports,
             dmx::open_dmx_port,
