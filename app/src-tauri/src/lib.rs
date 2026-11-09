@@ -3,23 +3,12 @@ mod dmx;
 mod title_bar;
 mod video;
 use dmx::DmxManager;
-use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let dmx_manager = DmxManager {
-        universe: Arc::new(Mutex::new(vec![0; 512])),
-        write_port: Arc::new(Mutex::new(None)),
-        read_port: Arc::new(Mutex::new(None)),
-        current_transition: Arc::new(Mutex::new(None)),
-    };
-
-    // On lance le thread AVANT de lancer l'interface
-    dmx::spawn_dmx_thread(&dmx_manager);
-
     tauri::Builder::default()
-        .manage(dmx_manager)
+        .manage(DmxManager::new())
         .manage(audio::AudioHandler::new())
         .plugin(
             tauri_plugin_log::Builder::new()
@@ -32,6 +21,9 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            // Les threads DMX ont besoin de l'AppHandle pour prévenir l'interface
+            dmx::spawn_dmx_thread(app.state::<DmxManager>().inner(), app.handle().clone());
+
             if let Some(window) = app.get_webview_window("main") {
                 title_bar::apply_app_colors(&window);
             }
@@ -44,6 +36,7 @@ pub fn run() {
             dmx::close_dmx_port,
             dmx::get_dmx_state,
             dmx::start_dmx_transition,
+            dmx::set_dmx_master,
             video::get_available_monitors,
             video::open_projection_window,
             video::close_projection_window,
