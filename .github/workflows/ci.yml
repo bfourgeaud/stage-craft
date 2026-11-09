@@ -54,6 +54,7 @@ jobs:
             firmware:
               - "firmware/**"
               - "protocol/**"
+              - "app/src-tauri/firmware/**"
               - ".github/workflows/ci.yml"
             hardware:
               - "hardware/pcb/**"
@@ -184,6 +185,10 @@ jobs:
       MAX_RAM_PERCENT: 75
     steps:
       - uses: actions/checkout@v7
+
+      # The app embeds a compiled copy of the firmware for its update feature.
+      - name: Check the firmware embedded in the app is up to date
+        run: node app/scripts/bundle-firmware.mjs --check
 
       - uses: arduino/setup-arduino-cli@v2
 

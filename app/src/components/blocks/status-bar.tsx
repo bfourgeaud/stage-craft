@@ -49,20 +49,20 @@ export function StatusBar() {
 }
 
 function DmxStatus() {
-  const { isConnected, isMockMode, connectedPort, linkStatus } = useDMXStore()
+  const { isConnected, connectedPort, linkStatus, interfaceInfo } =
+    useDMXStore()
 
   const label = isConnected
     ? [
         "DMX",
         connectedPort,
+        interfaceInfo?.name,
         linkStatus === "reconnecting" && "Reconnecting…",
-        linkStatus === "no-signal" && "No signal",
+        linkStatus === "no-signal" && "Not responding",
       ]
         .filter(Boolean)
         .join(" · ")
-    : isMockMode
-      ? "DMX · Mock"
-      : "DMX · Disconnected"
+    : "DMX · Disconnected"
 
   return (
     <DMXConnectionDialog
@@ -80,9 +80,7 @@ function DmxStatus() {
                 ? linkStatus === "ok"
                   ? "bg-accent"
                   : "bg-destructive"
-                : isMockMode
-                  ? "bg-node-light"
-                  : "bg-muted-foreground",
+                : "bg-muted-foreground",
             )}
           />
           {label}

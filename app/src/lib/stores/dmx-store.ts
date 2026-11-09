@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core"
+import { toast } from "sonner"
 import { create } from "zustand"
 import { Transition } from "../types"
+import { runTask } from "./activity-store"
 import {
   errorMessage,
   notify,
@@ -11,6 +13,92 @@ import {
 /** Real state of the link during a session, reported by the Rust engine. */
 export type DMXLinkStatus = "ok" | "no-signal" | "reconnecting"
 
+export type DMXInterfaceKind =
+  | "stagecraft-box"
+  | "enttec-usb-pro"
+  | "enttec-open-dmx"
+
+/** `open-dmx` is an explicit choice: this device cannot be identified. */
+export type DMXConnectMode = "auto" | "open-dmx"
+
+export interface DMXUsbIdentity {
+  vid: number
+  pid: number
+  serialNumber: string | null
+  manufacturer: string | null
+  product: string | null
+}
+
+export interface DMXPortInfo {
+  path: string
+  usb: DMXUsbIdentity | null
+  openDmxCandidate: boolean
+}
+
+export interface DMXInterfaceInfo {
+  kind: DMXInterfaceKind
+  name: string
+  firmware: string | null
+  protocol: number | null
+  hardwareRevision: number | null
+  serialNumber: string | null
+  breakUs: number | null
+  mabUs: number | null
+  interfaceRateHz: number | null
+  usb: DMXUsbIdentity | null
+}
+
+/** Measurements sent by the Rust engine once per second during a session. */
+export interface DMXHealth {
+  outputHz: number
+  targetHz: number
+  /** Real refresh of the DMX line, when it is known. */
+  dmxRefreshHz: number | null
+  channels: number
+  framesSent: number
+  writeErrors: number
+  lastReplyMs: number | null
+  interfaceUptimeS: number | null
+  interfaceFramesOk: number | null
+  interfaceFramesBad: number | null
+  restarts: number
+}
+
+export interface DMXLinkEvent {
+  status: DMXLinkStatus
+  port: string | null | undefined
+  interface: DMXInterfaceInfo | null
+}
+
+/** Offered before connecting to an interface with an out-of-date firmware. */
+export interface DMXFirmwareOffer {
+  /** Null for a firmware too old to report its version. */
+  installed: string | null
+  available: string
+  canConnectAnyway: boolean
+}
+
+type DMXConnectOutcome =
+  | { status: "connected"; interface: DMXInterfaceInfo }
+  | ({ status: "outdated-firmware" } & DMXFirmwareOffer)
+
+export type DMXConnectResult =
+  | { status: "connected" }
+  | { status: "failed" }
+  | ({ status: "outdated-firmware" } & DMXFirmwareOffer)
+
+interface DMXConnectOptions {
+  mode?: DMXConnectMode
+  allowOutdated?: boolean
+}
+
+interface DMXSnapshot {
+  port: string | null
+  universe: number[]
+  status: DMXLinkStatus
+  interface: DMXInterfaceInfo | null
+}
+
 interface DMXState {
   // 512 DMX channels
   universe: Uint8Array
@@ -20,9 +108,9 @@ interface DMXState {
   // Serial connection
   /** A session is open. It stays true while the Rust engine reconnects. */
   isConnected: boolean
-  isMockMode: boolean
   connectedPort: string | null
   linkStatus: DMXLinkStatus
+  interfaceInfo: DMXInterfaceInfo | null
 
   // Actions
   setChannel: (channel: number, value: number) => void
@@ -31,11 +119,25 @@ interface DMXState {
   blackout: (value?: boolean) => Promise<void>
 
   // Connection
-  connect: (path: string) => Promise<boolean>
+  connect: (
+    path: string,
+    options?: DMXConnectOptions,
+  ) => Promise<DMXConnectResult>
+  /** Installs the firmware shipped with the app, then connects. Returns the error, if any. */
+  updateFirmware: (path: string) => Promise<string | null>
   disconnect: () => Promise<void>
-  setMockMode: (enabled: boolean) => void
-  setLinkStatus: (status: DMXLinkStatus) => void
+  applyLinkEvent: (event: DMXLinkEvent) => void
 }
+
+/**
+ * Kept apart from `useDMXStore`: most of its consumers read it without a
+ * selector and would re-render every second.
+ */
+export const useDMXHealthStore = create<{ health: DMXHealth | null }>()(() => ({
+  health: null,
+}))
+
+const clearHealth = () => useDMXHealthStore.setState({ health: null })
 
 export const useDMXStore = create<DMXState>()((set, get) => {
   // 1. Définition de la logique d'initialisation
@@ -43,16 +145,15 @@ export const useDMXStore = create<DMXState>()((set, get) => {
     try {
       // On récupère l'état complet (connexion + dernier univers)
       // en une seule fois pour éviter les sauts d'interface
-      const [port, lastUniverse, linkStatus] =
-        await invoke<[string | null, number[], DMXLinkStatus]>("get_dmx_state")
+      const snapshot = await invoke<DMXSnapshot>("get_dmx_state")
 
-      if (port) {
+      if (snapshot.port) {
         set({
           isConnected: true,
-          isMockMode: false,
-          connectedPort: port,
-          linkStatus,
-          universe: new Uint8Array(lastUniverse),
+          connectedPort: snapshot.port,
+          linkStatus: snapshot.status,
+          interfaceInfo: snapshot.interface,
+          universe: new Uint8Array(snapshot.universe),
           transition: null,
         })
         console.log("DMX Store synchronisé avec Rust")
@@ -65,12 +166,22 @@ export const useDMXStore = create<DMXState>()((set, get) => {
   // 2. EXÉCUTION IMMÉDIATE
   initialize()
 
+  const setConnected = (path: string, interfaceInfo: DMXInterfaceInfo) => {
+    clearHealth()
+    set({
+      isConnected: true,
+      connectedPort: path,
+      linkStatus: "ok",
+      interfaceInfo,
+    })
+  }
+
   return {
     universe: new Uint8Array(512).fill(0),
     isConnected: false,
-    isMockMode: true,
     connectedPort: null,
     linkStatus: "ok",
+    interfaceInfo: null,
     isBlackout: false,
     transition: null,
 
@@ -122,39 +233,70 @@ export const useDMXStore = create<DMXState>()((set, get) => {
       await syncWithRust(newUniverse)
     },
 
-    connect: async (path: string) => {
+    connect: async (path, { mode = "auto", allowOutdated = false } = {}) => {
       try {
-        await notifyPromise(() => invoke("open_dmx_port", { path }), {
-          source: "dmx",
-          key: DMX_CONNECTION_KEY,
-          loading: `Connecting to ${path}…`,
-          success: `DMX connected on ${path}`,
-          error: `Could not connect to ${path}`,
-        })
-        set({
-          isConnected: true,
-          isMockMode: false,
-          connectedPort: path,
-          linkStatus: "ok",
-        })
-        return true
+        const outcome = await notifyPromise(
+          () =>
+            invoke<DMXConnectOutcome>("open_dmx_port", {
+              path,
+              mode,
+              allowOutdated,
+            }),
+          {
+            source: "dmx",
+            key: DMX_CONNECTION_KEY,
+            loading: `Looking for a DMX interface on ${path}…`,
+            success: (result) =>
+              result.status === "connected"
+                ? `${result.interface.name} connected on ${path}`
+                : `Firmware update needed on ${path}`,
+            error: `Could not connect to ${path}`,
+          },
+        )
+        if (outcome.status === "outdated-firmware") {
+          // The caller shows a dialog with everything the toast would say.
+          toast.dismiss(DMX_CONNECTION_KEY)
+          return outcome
+        }
+        setConnected(path, outcome.interface)
+        return { status: "connected" }
       } catch (error) {
         console.error("Erreur de connexion DMX :", error)
-        return false
+        return { status: "failed" }
+      }
+    },
+
+    updateFirmware: async (path) => {
+      try {
+        const interfaceInfo = await runTask(`Updating firmware on ${path}…`, () =>
+          invoke<DMXInterfaceInfo>("update_dmx_firmware", { path }),
+        )
+        setConnected(path, interfaceInfo)
+        notify({
+          severity: "success",
+          source: "dmx",
+          key: DMX_CONNECTION_KEY,
+          title: `Firmware updated, ${interfaceInfo.name} connected on ${path}`,
+        })
+        return null
+      } catch (error) {
+        console.error("Erreur de mise à jour du firmware :", error)
+        return errorMessage(error)
       }
     },
 
     disconnect: async () => {
       try {
-        await invoke("close_dmx_port") // À ajouter dans ton Rust
+        await invoke("close_dmx_port")
       } catch (e) {
         console.error(e)
       } finally {
+        clearHealth()
         set({
           isConnected: false,
-          isMockMode: true,
           connectedPort: null,
           linkStatus: "ok",
+          interfaceInfo: null,
         })
         useNotificationStore.getState().resolve(DMX_SIGNAL_KEY)
         notify({
@@ -166,14 +308,16 @@ export const useDMXStore = create<DMXState>()((set, get) => {
       }
     },
 
-    setMockMode: (enabled) => {
-      set({ isMockMode: enabled })
-    },
-
-    setLinkStatus: (linkStatus) => {
-      set({ linkStatus })
+    applyLinkEvent: ({ status, port, interface: interfaceInfo }) => {
+      // An event already in flight when the user disconnected.
+      if (!get().isConnected) return
+      set({
+        linkStatus: status,
+        interfaceInfo,
+        ...(port ? { connectedPort: port } : {}),
+      })
       // A warning from before a reconnection no longer applies.
-      if (linkStatus === "ok") {
+      if (status === "ok") {
         useNotificationStore.getState().resolve(DMX_SIGNAL_KEY)
       }
     },
