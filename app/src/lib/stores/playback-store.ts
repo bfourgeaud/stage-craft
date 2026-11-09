@@ -17,7 +17,9 @@ import { create } from "zustand"
 import { Events } from "../constants"
 import { decompressUniverse } from "../dmx-utils"
 import { openProjectionWindow, selectPlaybackScreen } from "../screen-utils"
+import { runTask } from "./activity-store"
 import { useDMXStore } from "./dmx-store"
+import { errorMessage, notify } from "./notification-store"
 import { useProjectStore } from "./project-store"
 
 interface PlaybackState {
@@ -90,13 +92,22 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
         console.log("[Playback] No monitor selected.")
         return false
       }
-      await openProjectionWindow(monitor)
+      await runTask("Opening projection window…", () =>
+        openProjectionWindow(monitor),
+      )
 
       // On met le projecteur en blackout
       await useDMXStore.getState().setUniverse(new Uint8Array(512).fill(0))
       return true
     } catch (e) {
       console.error("Erreur lors de l'ouverture du projecteur", e)
+      notify({
+        severity: "error",
+        source: "video",
+        key: "projection-window",
+        title: "Could not open the projection window",
+        detail: errorMessage(e),
+      })
       return false
     }
   },

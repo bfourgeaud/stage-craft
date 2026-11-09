@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core"
 import { create } from "zustand"
 import { Transition } from "../types"
+import { errorMessage, notify, notifyPromise } from "./notification-store"
 
 interface DMXState {
   // 512 DMX channels
@@ -11,6 +12,7 @@ interface DMXState {
   // Serial connection
   isConnected: boolean
   isMockMode: boolean
+  connectedPort: string | null
 
   // Actions
   setChannel: (channel: number, value: number) => void
@@ -54,6 +56,7 @@ export const useDMXStore = create<DMXState>()((set, get) => {
     universe: new Uint8Array(512).fill(0),
     isConnected: false,
     isMockMode: true,
+    connectedPort: null,
     isBlackout: false,
     transition: null,
 
@@ -107,8 +110,14 @@ export const useDMXStore = create<DMXState>()((set, get) => {
 
     connect: async (path: string) => {
       try {
-        await invoke("open_dmx_port", { path })
-        set({ isConnected: true, isMockMode: false })
+        await notifyPromise(() => invoke("open_dmx_port", { path }), {
+          source: "dmx",
+          key: DMX_CONNECTION_KEY,
+          loading: `Connecting to ${path}…`,
+          success: `DMX connected on ${path}`,
+          error: `Could not connect to ${path}`,
+        })
+        set({ isConnected: true, isMockMode: false, connectedPort: path })
         return true
       } catch (error) {
         console.error("Erreur de connexion DMX :", error)
@@ -122,7 +131,13 @@ export const useDMXStore = create<DMXState>()((set, get) => {
       } catch (e) {
         console.error(e)
       } finally {
-        set({ isConnected: false, isMockMode: true })
+        set({ isConnected: false, isMockMode: true, connectedPort: null })
+        notify({
+          severity: "info",
+          source: "dmx",
+          key: DMX_CONNECTION_KEY,
+          title: "DMX disconnected",
+        })
       }
     },
 
@@ -149,5 +164,13 @@ const syncWithRust = async (universe: Uint8Array, transition?: Transition) => {
     }
   } catch (e) {
     console.error("DMX Sync Error:", e)
+    notify({
+      severity: "error",
+      source: "dmx",
+      title: "DMX output update failed",
+      detail: errorMessage(e),
+    })
   }
 }
+
+const DMX_CONNECTION_KEY = "dmx-connection"

@@ -6,6 +6,7 @@ import { v4 as uuid } from "uuid"
 import { ProjectState, ProjectStateCreator } from "../types"
 
 import { DEFAULT_PROJECT } from "@/lib/constants"
+import { notifyPromise } from "@/lib/stores/notification-store"
 import {
   open as openDialog,
   save as saveDialog,
@@ -25,6 +26,25 @@ export interface DefaultSlice {
   saveAs: () => Promise<void>
   open: () => Promise<void>
   autoLoadLast: () => Promise<void>
+}
+
+const writeProjectFile = async (path: string, project: Project) => {
+  try {
+    await notifyPromise(
+      () => writeTextFile(path, JSON.stringify(project, null, 2)),
+      {
+        source: "project",
+        key: "project-save",
+        loading: "Saving project…",
+        success: `Saved "${project.name}"`,
+        error: `Could not save "${project.name}"`,
+      },
+    )
+    return true
+  } catch (error) {
+    console.error("Failed to save project:", error)
+    return false
+  }
 }
 
 export const createDefaultProjectSlice: ProjectStateCreator<DefaultSlice> = (
@@ -60,8 +80,9 @@ export const createDefaultProjectSlice: ProjectStateCreator<DefaultSlice> = (
     if (!project) return
     if (!currentPath) return saveAs()
 
-    await writeTextFile(currentPath, JSON.stringify(project, null, 2))
-    set({ isDirty: false })
+    if (await writeProjectFile(currentPath, project)) {
+      set({ isDirty: false })
+    }
   },
 
   saveAs: async () => {
@@ -73,8 +94,7 @@ export const createDefaultProjectSlice: ProjectStateCreator<DefaultSlice> = (
       defaultPath: `${project.name}.theatre`,
     })
 
-    if (path) {
-      await writeTextFile(path, JSON.stringify(project, null, 2))
+    if (path && (await writeProjectFile(path, project))) {
       set({ currentPath: path, isDirty: false })
       localStorage.setItem("last_project_path", path)
     }
@@ -87,8 +107,16 @@ export const createDefaultProjectSlice: ProjectStateCreator<DefaultSlice> = (
     })
 
     if (path && typeof path === "string") {
-      const content = await readTextFile(path)
-      const project = JSON.parse(content) as Project
+      const project = await notifyPromise(
+        async () => JSON.parse(await readTextFile(path)) as Project,
+        {
+          source: "project",
+          key: "project-open",
+          loading: "Opening project…",
+          success: (opened) => `Opened "${opened.name}"`,
+          error: "Could not open the project",
+        },
+      )
       get().setProject(project, path)
     }
   },
