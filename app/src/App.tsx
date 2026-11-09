@@ -42,7 +42,7 @@ function App() {
   const [currentView, setCurrentView] = useState<View>("projects")
   const { project, isDirty } = useProjectStore()
   const { clear } = useProjectHistory()
-  const { isConnected, isMockMode } = useDMXStore()
+  const { isConnected, isMockMode, linkStatus } = useDMXStore()
   const { isLive } = usePlaybackStore()
 
   // Lock navigation when live mode is active and playing
@@ -222,14 +222,20 @@ function App() {
               className={cn(
                 "text-xs px-2 py-0.5 rounded-full",
                 isConnected
-                  ? "bg-accent/20 text-accent"
+                  ? linkStatus === "ok"
+                    ? "bg-accent/20 text-accent"
+                    : "bg-destructive/20 text-destructive"
                   : isMockMode
                     ? "bg-node-light/20 text-node-light"
                     : "bg-muted text-muted-foreground",
               )}
             >
               {isConnected
-                ? "Connected"
+                ? linkStatus === "reconnecting"
+                  ? "Reconnecting"
+                  : linkStatus === "no-signal"
+                    ? "No signal"
+                    : "Connected"
                 : isMockMode
                   ? "Mock Mode"
                   : "Disconnected"}

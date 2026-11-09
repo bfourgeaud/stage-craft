@@ -1,7 +1,15 @@
 import { invoke } from "@tauri-apps/api/core"
 import { create } from "zustand"
 import { Transition } from "../types"
-import { errorMessage, notify, notifyPromise } from "./notification-store"
+import {
+  errorMessage,
+  notify,
+  notifyPromise,
+  useNotificationStore,
+} from "./notification-store"
+
+/** Real state of the link during a session, reported by the Rust engine. */
+export type DMXLinkStatus = "ok" | "no-signal" | "reconnecting"
 
 interface DMXState {
   // 512 DMX channels
@@ -10,9 +18,11 @@ interface DMXState {
   transition: Transition | null
 
   // Serial connection
+  /** A session is open. It stays true while the Rust engine reconnects. */
   isConnected: boolean
   isMockMode: boolean
   connectedPort: string | null
+  linkStatus: DMXLinkStatus
 
   // Actions
   setChannel: (channel: number, value: number) => void
@@ -24,6 +34,7 @@ interface DMXState {
   connect: (path: string) => Promise<boolean>
   disconnect: () => Promise<void>
   setMockMode: (enabled: boolean) => void
+  setLinkStatus: (status: DMXLinkStatus) => void
 }
 
 export const useDMXStore = create<DMXState>()((set, get) => {
@@ -32,13 +43,15 @@ export const useDMXStore = create<DMXState>()((set, get) => {
     try {
       // On récupère l'état complet (connexion + dernier univers)
       // en une seule fois pour éviter les sauts d'interface
-      const [connected, lastUniverse] =
-        await invoke<[boolean, number[]]>("get_dmx_state")
+      const [port, lastUniverse, linkStatus] =
+        await invoke<[string | null, number[], DMXLinkStatus]>("get_dmx_state")
 
-      if (connected) {
+      if (port) {
         set({
           isConnected: true,
           isMockMode: false,
+          connectedPort: port,
+          linkStatus,
           universe: new Uint8Array(lastUniverse),
           transition: null,
         })
@@ -57,6 +70,7 @@ export const useDMXStore = create<DMXState>()((set, get) => {
     isConnected: false,
     isMockMode: true,
     connectedPort: null,
+    linkStatus: "ok",
     isBlackout: false,
     transition: null,
 
@@ -117,7 +131,12 @@ export const useDMXStore = create<DMXState>()((set, get) => {
           success: `DMX connected on ${path}`,
           error: `Could not connect to ${path}`,
         })
-        set({ isConnected: true, isMockMode: false, connectedPort: path })
+        set({
+          isConnected: true,
+          isMockMode: false,
+          connectedPort: path,
+          linkStatus: "ok",
+        })
         return true
       } catch (error) {
         console.error("Erreur de connexion DMX :", error)
@@ -131,7 +150,13 @@ export const useDMXStore = create<DMXState>()((set, get) => {
       } catch (e) {
         console.error(e)
       } finally {
-        set({ isConnected: false, isMockMode: true, connectedPort: null })
+        set({
+          isConnected: false,
+          isMockMode: true,
+          connectedPort: null,
+          linkStatus: "ok",
+        })
+        useNotificationStore.getState().resolve(DMX_SIGNAL_KEY)
         notify({
           severity: "info",
           source: "dmx",
@@ -143,6 +168,14 @@ export const useDMXStore = create<DMXState>()((set, get) => {
 
     setMockMode: (enabled) => {
       set({ isMockMode: enabled })
+    },
+
+    setLinkStatus: (linkStatus) => {
+      set({ linkStatus })
+      // A warning from before a reconnection no longer applies.
+      if (linkStatus === "ok") {
+        useNotificationStore.getState().resolve(DMX_SIGNAL_KEY)
+      }
     },
   }
 })
@@ -173,4 +206,6 @@ const syncWithRust = async (universe: Uint8Array, transition?: Transition) => {
   }
 }
 
+// Shared with dmx.rs
 const DMX_CONNECTION_KEY = "dmx-connection"
+const DMX_SIGNAL_KEY = "dmx-interface-signal"

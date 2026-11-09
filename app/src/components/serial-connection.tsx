@@ -22,7 +22,8 @@ import {
 import { useDMXStore } from "@/lib/stores/dmx-store"
 
 export function DMXConnectionDialog({ trigger }: { trigger?: ReactNode }) {
-  const { isConnected, connectedPort, connect, disconnect } = useDMXStore()
+  const { isConnected, connectedPort, linkStatus, connect, disconnect } =
+    useDMXStore()
   const [ports, setPorts] = useState<string[]>([])
   const [selectedPort, setSelectedPort] = useState<string>("")
   const [isLoading, setIsLoading] = useState(false)
@@ -96,7 +97,16 @@ export function DMXConnectionDialog({ trigger }: { trigger?: ReactNode }) {
             </Button>
           </div>
 
-          {isConnected ? (
+          {isConnected && linkStatus !== "ok" ? (
+            <div className="flex items-center p-3 border rounded-md bg-amber-50 text-amber-700 border-amber-200">
+              <AlertCircle className="h-5 w-5 mr-2" />
+              <span className="text-sm font-medium">
+                {linkStatus === "reconnecting"
+                  ? `Interface perdue, reconnexion à ${connectedPort ?? selectedPort}…`
+                  : `Connecté à ${connectedPort ?? selectedPort}, mais l'interface ne reçoit rien`}
+              </span>
+            </div>
+          ) : isConnected ? (
             <div className="flex items-center p-3 border rounded-md bg-green-50 text-green-700 border-green-200">
               <CheckCircle2 className="h-5 w-5 mr-2" />
               <span className="text-sm font-medium">
