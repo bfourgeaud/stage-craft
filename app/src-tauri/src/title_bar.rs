@@ -28,7 +28,7 @@ pub fn apply_app_colors(window: &tauri::WebviewWindow) {
     let hwnd = match window.hwnd() {
         Ok(hwnd) => hwnd.0,
         Err(e) => {
-            eprintln!("[Window] Handle de fenêtre indisponible: {}", e);
+            log::warn!("[Window] Handle de fenêtre indisponible: {}", e);
             return;
         }
     };
@@ -49,9 +49,10 @@ pub fn apply_app_colors(window: &tauri::WebviewWindow) {
         };
         // Attendu sur Windows 10, qui ne connaît pas ces attributs.
         if result != 0 {
-            eprintln!(
+            log::warn!(
                 "[Window] Couleur de barre de titre refusée (attribut {}): 0x{:08X}",
-                attribute, result
+                attribute,
+                result
             );
         }
     }

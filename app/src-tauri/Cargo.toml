@@ -28,6 +28,8 @@ tauri-plugin-log = "2"
 serialport = "4.9.0"
 rodio = "0.23.0"
 zip = { version = "9.5.0", default-features = false }
+log = "0.4"
+time = { version = "0.3", features = ["local-offset"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_WindowsProgramming"] }
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_Power", "Win32_System_WindowsProgramming"] }

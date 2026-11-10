@@ -93,7 +93,9 @@ export function useAppEvents() {
           console.error(`Could not listen to ${event} events:`, error)
         })
 
-    subscribe(Events.APP_NOTIFICATION, appNotificationSchema, notify)
+    subscribe(Events.APP_NOTIFICATION, appNotificationSchema, (notification) =>
+      notify(notification, { logged: true }),
+    )
     subscribe(Events.DMX_LINK, dmxLinkSchema, (event) =>
       useDMXStore.getState().applyLinkEvent(event),
     )
