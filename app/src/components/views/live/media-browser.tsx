@@ -2,7 +2,6 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import { ScrollArea } from "@/components/ui/scroll-area"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { usePlaybackStore } from "@/lib/stores/playback-store"
 import { useProjectStore } from "@/lib/stores/project-store"
@@ -24,6 +23,7 @@ import {
   Video,
 } from "lucide-react"
 import { useMemo, useState } from "react"
+import { FillScrollArea } from "./fill-scroll-area"
 import type { LiveInfo } from "./use-live-status"
 
 type MediaTab = "scene" | MediaAssetType
@@ -74,21 +74,22 @@ export function MediaBrowser({ info }: { info: LiveInfo }) {
   }, [assets, query, sceneOfInterest])
 
   const tabs: { value: MediaTab; label: string; icon: typeof Music }[] = [
-    { value: "scene", label: "In this scene", icon: Clapperboard },
+    { value: "scene", label: "This scene", icon: Clapperboard },
     { value: "audio", label: "Sounds", icon: Music },
     { value: "video", label: "Videos", icon: Video },
     { value: "image", label: "Images", icon: ImageIcon },
   ]
 
   return (
-    <Card className="min-h-0 flex-1 gap-0 py-0">
+    <Card className="min-h-0 flex-[2] gap-0 py-0">
       <Tabs defaultValue="scene" className="min-h-0 flex-1 gap-0">
-        <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
+        <div className="@container/media flex flex-wrap items-center gap-2 border-b px-3 py-2">
           <TabsList>
             {tabs.map(({ value, label, icon: Icon }) => (
-              <TabsTrigger key={value} value={value}>
+              <TabsTrigger key={value} value={value} title={label}>
                 <Icon />
-                {label}
+                {/* Icons and counts only in a narrow card. */}
+                <span className="@max-[40rem]/media:sr-only">{label}</span>
                 <Badge
                   variant="secondary"
                   className="ml-1 h-4 px-1 text-[10px]"
@@ -98,7 +99,8 @@ export function MediaBrowser({ info }: { info: LiveInfo }) {
               </TabsTrigger>
             ))}
           </TabsList>
-          <div className="relative ml-auto w-full max-w-56">
+          {/* Shrinks before wrapping: a second header line costs list space. */}
+          <div className="relative ml-auto min-w-32 flex-1 basis-32 sm:max-w-56">
             <Search className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={query}
@@ -111,7 +113,7 @@ export function MediaBrowser({ info }: { info: LiveInfo }) {
 
         {tabs.map(({ value }) => (
           <TabsContent key={value} value={value} className="relative min-h-0">
-            <ScrollArea className="absolute inset-0">
+            <FillScrollArea>
               <div className="grid gap-1.5 p-3 @container">
                 {lists[value].map((asset) => (
                   <MediaRow key={asset.id} asset={asset} />
@@ -126,7 +128,7 @@ export function MediaBrowser({ info }: { info: LiveInfo }) {
                   </p>
                 )}
               </div>
-            </ScrollArea>
+            </FillScrollArea>
           </TabsContent>
         ))}
       </Tabs>

@@ -1,22 +1,15 @@
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
-import { ScrollArea } from "@/components/ui/scroll-area"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { usePlaybackStore } from "@/lib/stores/playback-store"
 import { useProjectStore } from "@/lib/stores/project-store"
 import type { ActiveProcess, Scene, StartData } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { format } from "date-fns"
-import {
-  FastForward,
-  LayoutGrid,
-  ListOrdered,
-  Square,
-  Theater,
-} from "lucide-react"
+import { FastForward, LayoutGrid, ListOrdered, Square } from "lucide-react"
 import { BaseNode } from "../../nodes/base-node"
-import { StageOverview } from "../stage-overview"
+import { FillScrollArea } from "./fill-scroll-area"
 import type { LiveInfo } from "./use-live-status"
 
 type SceneState = "playing" | "next" | "done" | "upcoming"
@@ -36,15 +29,20 @@ function useSceneStates(info: LiveInfo) {
   }
 }
 
-/** The scenes of the show: running order, quick access, graph, stage. */
+/** The scenes of the show: running order, quick access, cues on stage. */
 export function ShowPanel({ info }: { info: LiveInfo }) {
   const scenes = useProjectStore((s) => s.project?.scenes) ?? []
   const activeProcesses = usePlaybackStore((s) => s.activeProcesses)
   const requestScene = usePlaybackStore((s) => s.requestScene)
   const stateOf = useSceneStates(info)
+  const currentSceneId = usePlaybackStore((s) => s.currentSceneId)
+  const sceneEnded = usePlaybackStore((s) => s.sceneEnded)
+  const nextId = info.go.kind === "scene" ? info.go.sceneId : null
+  // The scene playing, or the one GO starts when none plays.
+  const focusId = (!sceneEnded && currentSceneId) || nextId || currentSceneId
 
   return (
-    <Card className="min-h-0 flex-1 gap-0 py-0">
+    <Card className="min-h-0 flex-[3] gap-0 py-0">
       <Tabs defaultValue="order" className="min-h-0 flex-1 gap-0">
         <div className="border-b px-3 py-2">
           <TabsList>
@@ -60,15 +58,12 @@ export function ShowPanel({ info }: { info: LiveInfo }) {
               <Square />
               Cues playing
             </TabsTrigger>
-            <TabsTrigger value="stage">
-              <Theater />
-              Stage
-            </TabsTrigger>
           </TabsList>
         </div>
 
         <TabsContent value="order" className="relative min-h-0">
-          <ScrollArea className="absolute inset-0">
+          {/* The scene playing (or the next one) stays in the middle. */}
+          <FillScrollArea centerOn={focusId && `[data-scene-id="${focusId}"]`}>
             <ol className="divide-y">
               {scenes.map((scene, index) => (
                 <RunningOrderRow
@@ -81,11 +76,11 @@ export function ShowPanel({ info }: { info: LiveInfo }) {
               ))}
             </ol>
             {scenes.length === 0 && <NoScene />}
-          </ScrollArea>
+          </FillScrollArea>
         </TabsContent>
 
         <TabsContent value="quick" className="relative min-h-0">
-          <ScrollArea className="absolute inset-0">
+          <FillScrollArea>
             {/* Columns follow the width of the card, not of the window. */}
             <div className="@container p-3">
               <div className="grid grid-cols-2 gap-3 @md:grid-cols-3 @2xl:grid-cols-4 @4xl:grid-cols-6">
@@ -112,23 +107,15 @@ export function ShowPanel({ info }: { info: LiveInfo }) {
               </div>
               {scenes.length === 0 && <NoScene />}
             </div>
-          </ScrollArea>
+          </FillScrollArea>
         </TabsContent>
 
         <TabsContent value="nodes" className="relative min-h-0">
-          <ScrollArea className="absolute inset-0">
+          <FillScrollArea>
             <div className="p-3">
               <CuesPlaying processes={activeProcesses} />
             </div>
-          </ScrollArea>
-        </TabsContent>
-
-        <TabsContent value="stage" className="relative min-h-0">
-          <ScrollArea className="absolute inset-0">
-            <div className="p-3">
-              <StageOverview readOnly />
-            </div>
-          </ScrollArea>
+          </FillScrollArea>
         </TabsContent>
       </Tabs>
     </Card>
@@ -169,6 +156,7 @@ function RunningOrderRow({
 
   return (
     <li
+      data-scene-id={scene.id}
       className={cn(
         "flex items-center gap-3 px-3 py-2",
         state === "playing" && "bg-primary/10",
