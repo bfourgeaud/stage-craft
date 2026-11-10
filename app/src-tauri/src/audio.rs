@@ -8,7 +8,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{BufReader, Cursor, Read, Seek};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -134,9 +134,92 @@ fn take_finished(players: &mut HashMap<String, AudioPlayer>) -> Vec<AudioEnded> 
         .collect()
 }
 
-pub struct AudioHandler {
-    _sink_handle: MixerDeviceSink,
+/// The sound card opened at startup.
+struct AudioOutput {
+    _sink: MixerDeviceSink,
     mixer: Mixer,
+    /// Name of the device, when it was opened as the default device.
+    name: Option<String>,
+    /// Set by the stream when the device disappears (unplugged USB or HDMI
+    /// sound card): sounds no longer reach the speakers.
+    lost: Arc<AtomicBool>,
+}
+
+const NO_OUTPUT: &str =
+    "No audio output is available: connect a sound card and restart StageCraft.";
+
+/// What the pre-show check needs to know about the sound output.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioOutputStatus {
+    /// False when no sound card could be opened at startup.
+    available: bool,
+    /// The device sounds go to, if known.
+    device: Option<String>,
+    /// The device stopped working after it was opened.
+    lost: bool,
+    /// The current default output of the system, if it is not `device`.
+    default_device: Option<String>,
+}
+
+fn default_output_name() -> Option<String> {
+    use rodio::cpal::traits::{DeviceTrait, HostTrait};
+    let device = rodio::cpal::default_host().default_output_device()?;
+    device.description().ok().map(|d| d.name().to_string())
+}
+
+/// Opens the default output and watches it. Falls back on any other working
+/// device (rodio's own fallback), whose name is then unknown.
+fn open_output() -> Option<AudioOutput> {
+    let lost = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&lost);
+    let on_error = move |error: rodio::CpalError| {
+        use rodio::CpalErrorKind as Kind;
+        match error.kind() {
+            Kind::DeviceNotAvailable | Kind::StreamInvalidated | Kind::HostUnavailable => {
+                log::error!("[Audio] Output lost: {}", error);
+                flag.store(true, Ordering::SeqCst);
+            }
+            _ => log::warn!("[Audio] Output error: {}", error),
+        }
+    };
+
+    let name = default_output_name();
+    let opened = DeviceSinkBuilder::from_default_device()
+        .and_then(|builder| builder.with_error_callback(on_error).open_stream());
+    let (sink, name) = match opened {
+        Ok(sink) => (sink, name),
+        Err(e) => {
+            log::warn!(
+                "[Audio] Default output not opened ({}), trying the others.",
+                e
+            );
+            match DeviceSinkBuilder::open_default_sink() {
+                Ok(sink) => (sink, None),
+                Err(e) => {
+                    log::error!("[Audio] {} ({})", NO_OUTPUT, e);
+                    return None;
+                }
+            }
+        }
+    };
+    if let Some(name) = &name {
+        log::info!("[Audio] Output: {}", name);
+    }
+    let mixer = sink.mixer().clone();
+    Some(AudioOutput {
+        _sink: sink,
+        mixer,
+        name,
+        lost,
+    })
+}
+
+pub struct AudioHandler {
+    /// `None` when no sound card could be opened: the app still starts (the
+    /// lights and the projection work), sounds fail with a clear message and
+    /// the pre-show check says it.
+    output: Option<AudioOutput>,
     players: Arc<Mutex<HashMap<String, AudioPlayer>>>,
     pub master_volume: Arc<Mutex<f32>>,
     /// Files loaded before the show (still compressed), by path.
@@ -233,20 +316,9 @@ where
 }
 
 impl AudioHandler {
-    // Exception assumée : appelé une seule fois au démarrage, avant toute
-    // représentation. Sans carte son, l'app ne démarre pas (à revoir : TODO §2,
-    // pre-show check).
-    #[allow(clippy::expect_used)]
     pub fn new() -> Self {
-        // Initialisation du périphérique de sortie par défaut
-        let sink_handle = DeviceSinkBuilder::open_default_sink()
-            .expect("Impossible d'ouvrir le flux audio par défaut");
-
-        let mixer = (*sink_handle.mixer()).clone();
-
         Self {
-            _sink_handle: sink_handle,
-            mixer,
+            output: open_output(),
             players: Arc::new(Mutex::new(HashMap::new())),
             master_volume: Arc::new(Mutex::new(1.0)),
             preloaded: Arc::new(Mutex::new(HashMap::new())),
@@ -300,6 +372,9 @@ pub fn play_audio(
     loop_asset: bool,
     state: State<'_, AudioHandler>,
 ) -> Result<u64, String> {
+    let Some(output) = &state.output else {
+        return Err(NO_OUTPUT.to_string());
+    };
     let play_id = state.next_play_id.fetch_add(1, Ordering::Relaxed);
     let generation = state.stop_generation.load(Ordering::SeqCst);
     // Ordre des verrous : `master_volume` est lu (et relâché) AVANT de prendre
@@ -311,13 +386,13 @@ pub fn play_audio(
     // Opened and decoded without holding `players`, so stop and pause stay instant.
     let (player, duration) = match preloaded {
         Some(bytes) => start_player(
-            &state.mixer,
+            &output.mixer,
             memory_decoder(bytes, &path)?,
             volume * master,
             loop_asset,
         ),
         None => start_player(
-            &state.mixer,
+            &output.mixer,
             file_decoder(&path)?,
             volume * master,
             loop_asset,
@@ -556,6 +631,44 @@ pub fn set_master_volume(volume: f32, state: State<'_, AudioHandler>) {
     }
 }
 
+/// `opened`: the output opened at startup, with its name (if known) and
+/// whether it was lost since. `current_default`: the default output now.
+fn output_status(
+    opened: Option<(Option<String>, bool)>,
+    current_default: Option<String>,
+) -> AudioOutputStatus {
+    let Some((device, lost)) = opened else {
+        return AudioOutputStatus {
+            available: false,
+            device: None,
+            lost: false,
+            default_device: current_default,
+        };
+    };
+    // Only worth saying when both names are known and differ.
+    let default_device = match (&device, current_default) {
+        (Some(device), Some(current)) if *device != current => Some(current),
+        _ => None,
+    };
+    AudioOutputStatus {
+        available: true,
+        device,
+        lost,
+        default_device,
+    }
+}
+
+/// For the pre-show check: is there a sound card, and is it still the one
+/// sounds go to. `async`: listing the devices can take a moment.
+#[tauri::command(async)]
+pub fn check_audio_output(state: State<'_, AudioHandler>) -> AudioOutputStatus {
+    let opened = state
+        .output
+        .as_ref()
+        .map(|o| (o.name.clone(), o.lost.load(Ordering::SeqCst)));
+    output_status(opened, default_output_name())
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -564,6 +677,37 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
 
     static NEXT_FILE: AtomicUsize = AtomicUsize::new(0);
+
+    #[test]
+    fn output_status_without_sound_card() {
+        let status = output_status(None, None);
+        assert!(!status.available);
+        assert_eq!(status.device, None);
+    }
+
+    #[test]
+    fn output_status_reports_the_device_and_its_loss() {
+        let speakers = Some("Speakers".to_string());
+        let status = output_status(Some((speakers.clone(), false)), speakers.clone());
+        assert!(status.available);
+        assert_eq!(status.device, speakers);
+        assert!(!status.lost);
+        assert_eq!(status.default_device, None);
+
+        let status = output_status(Some((speakers.clone(), true)), None);
+        assert!(status.lost);
+        assert_eq!(status.default_device, None);
+    }
+
+    #[test]
+    fn output_status_reports_a_new_default_output() {
+        let status = output_status(Some((Some("Speakers".into()), false)), Some("HDMI".into()));
+        assert_eq!(status.default_device.as_deref(), Some("HDMI"));
+
+        // Device opened through the fallback: its name is unknown, nothing to compare.
+        let status = output_status(Some((None, false)), Some("HDMI".into()));
+        assert_eq!(status.default_device, None);
+    }
 
     /// A mono 16-bit PCM WAV file with `samples` samples.
     fn wav(samples: usize) -> Vec<u8> {
