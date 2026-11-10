@@ -9,12 +9,63 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{BufReader, Cursor, Read, Seek};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
-use tauri::State;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager, State};
 
 pub struct AudioPlayer {
     pub player: Player,
     pub base_volume: f32,
+    /// Identifies this playback of the asset in the `audio-ended` event, so a
+    /// late event never ends a newer playback of the same sound.
+    pub play_id: u64,
+}
+
+/// Payload of the `audio-ended` event: a sound left the sounds playing.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioEnded {
+    asset_id: String,
+    play_id: u64,
+    reason: AudioEndReason,
+}
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum AudioEndReason {
+    /// Played to the end.
+    Finished,
+    /// Stopped, or replaced by a new playback of the same asset.
+    Stopped,
+}
+
+const AUDIO_ENDED_EVENT: &str = "audio-ended";
+/// How often the end of the sounds is checked: the UI updates within this time.
+const END_CHECK_INTERVAL: Duration = Duration::from_millis(200);
+
+fn ended(asset_id: String, player: &AudioPlayer, reason: AudioEndReason) -> AudioEnded {
+    AudioEnded {
+        asset_id,
+        play_id: player.play_id,
+        reason,
+    }
+}
+
+/// Removes the sounds played to the end. A paused or looping sound is never
+/// empty, so it stays.
+fn take_finished(players: &mut HashMap<String, AudioPlayer>) -> Vec<AudioEnded> {
+    let finished: Vec<String> = players
+        .iter()
+        .filter(|(_, p)| p.player.empty())
+        .map(|(id, _)| id.clone())
+        .collect();
+    finished
+        .into_iter()
+        .filter_map(|id| {
+            let player = players.remove(&id)?;
+            Some(ended(id, &player, AudioEndReason::Finished))
+        })
+        .collect()
 }
 
 pub struct AudioHandler {
@@ -27,6 +78,9 @@ pub struct AudioHandler {
     /// Incremented by `stop_all_audio`: a sound still being opened when the
     /// operator stops everything must not start afterwards.
     stop_generation: AtomicU64,
+    next_play_id: AtomicU64,
+    /// Set once the app runs; `audio-ended` events need it.
+    app: OnceLock<AppHandle>,
 }
 
 #[derive(Serialize)]
@@ -124,10 +178,45 @@ impl AudioHandler {
             master_volume: Arc::new(Mutex::new(1.0)),
             preloaded: Arc::new(Mutex::new(HashMap::new())),
             stop_generation: AtomicU64::new(0),
+            next_play_id: AtomicU64::new(1),
+            app: OnceLock::new(),
+        }
+    }
+
+    /// Tells the UI which sounds are no longer playing. Called without the
+    /// `players` lock: emitting must never hold back a play or a stop.
+    fn report_ended(&self, ended: Vec<AudioEnded>) {
+        let Some(app) = self.app.get() else { return };
+        for event in ended {
+            if let Err(e) = app.emit(AUDIO_ENDED_EVENT, &event) {
+                log::warn!("[Audio] End of {} not reported: {}", event.asset_id, e);
+            }
         }
     }
 }
 
+/// Starts the thread that removes the sounds played to the end and reports
+/// them (`audio-ended`), so the UI no longer shows them as playing.
+pub fn spawn_end_watcher(app: AppHandle) {
+    let handle = app.clone();
+    if app.state::<AudioHandler>().app.set(handle).is_err() {
+        return; // Already started.
+    }
+    let spawned = std::thread::Builder::new()
+        .name("audio-end-watcher".into())
+        .spawn(move || loop {
+            std::thread::sleep(END_CHECK_INTERVAL);
+            let state = app.state::<AudioHandler>();
+            let finished = take_finished(&mut lock_or_recover(&state.players));
+            state.report_ended(finished);
+        });
+    if let Err(e) = spawned {
+        log::error!("[Audio] End of sounds not tracked: {}", e);
+    }
+}
+
+/// Plays a sound and returns the id of this playback, sent back in its
+/// `audio-ended` event.
 // `async`: a synchronous command runs on the main thread, and opening a file on
 // a slow share would hold back every other command, including the stops.
 #[tauri::command(async)]
@@ -137,7 +226,8 @@ pub fn play_audio(
     volume: f32,
     loop_asset: bool,
     state: State<'_, AudioHandler>,
-) -> Result<(), String> {
+) -> Result<u64, String> {
+    let play_id = state.next_play_id.fetch_add(1, Ordering::Relaxed);
     let generation = state.stop_generation.load(Ordering::SeqCst);
     // Ordre des verrous : `master_volume` est lu (et relâché) AVANT de prendre
     // `players`, comme dans `set_volume_audio`. `set_master_volume` les prend dans
@@ -161,35 +251,40 @@ pub fn play_audio(
         ),
     };
 
-    let mut players = lock_or_recover(&state.players);
-    if state.stop_generation.load(Ordering::SeqCst) != generation {
-        player.stop();
-        return Ok(());
-    }
+    let new_player = AudioPlayer {
+        player,
+        base_volume: volume,
+        play_id,
+    };
+    let replaced = {
+        let mut players = lock_or_recover(&state.players);
+        if state.stop_generation.load(Ordering::SeqCst) != generation {
+            new_player.player.stop();
+            drop(players);
+            // Never shown as playing: the UI may have listed it already.
+            state.report_ended(vec![ended(asset_id, &new_player, AudioEndReason::Stopped)]);
+            return Ok(play_id);
+        }
+        // Arrêter le son précédent avec le même ID s'il existe
+        let replaced = players.remove(&asset_id).map(|old| {
+            old.player.stop();
+            ended(asset_id.clone(), &old, AudioEndReason::Stopped)
+        });
+        players.insert(asset_id, new_player);
+        replaced
+    };
+    state.report_ended(replaced.into_iter().collect());
 
-    // Arrêter le son précédent avec le même ID s'il existe
-    if let Some(old_player) = players.remove(&asset_id) {
-        old_player.player.stop();
-    }
-
-    // Stocker le player pour garder la lecture active
-    players.insert(
-        asset_id,
-        AudioPlayer {
-            player,
-            base_volume: volume,
-        },
-    );
-
-    Ok(())
+    Ok(play_id)
 }
 
 #[tauri::command]
 pub fn stop_audio(asset_id: String, state: State<'_, AudioHandler>) {
-    let mut players = lock_or_recover(&state.players);
-    if let Some(p) = players.remove(&asset_id) {
+    let stopped = lock_or_recover(&state.players).remove(&asset_id).map(|p| {
         p.player.stop();
-    }
+        ended(asset_id, &p, AudioEndReason::Stopped)
+    });
+    state.report_ended(stopped.into_iter().collect());
 }
 
 #[tauri::command]
@@ -226,12 +321,19 @@ pub fn resume_all_audio(state: State<'_, AudioHandler>) {
 
 impl AudioHandler {
     /// Stops every sound, including one still being opened.
+    /// Reported to the UI, so an emergency stop from Rust clears the list too.
     pub fn stop_all(&self) {
-        let mut players = lock_or_recover(&self.players);
-        // Under the `players` lock: `play_audio` checks it under the same lock.
-        self.stop_generation.fetch_add(1, Ordering::SeqCst);
-        // On vide le hashmap, ce qui drop les players et arrête les sons
-        players.clear();
+        let stopped: Vec<AudioEnded> = {
+            let mut players = lock_or_recover(&self.players);
+            // Under the `players` lock: `play_audio` checks it under the same lock.
+            self.stop_generation.fetch_add(1, Ordering::SeqCst);
+            // Dropping the players stops the sounds.
+            players
+                .drain()
+                .map(|(id, p)| ended(id, &p, AudioEndReason::Stopped))
+                .collect()
+        };
+        self.report_ended(stopped);
     }
 }
 
@@ -377,6 +479,75 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_file(&self.0);
         }
+    }
+
+    /// A player outside any sound card: the test plays it by pulling samples
+    /// from the returned queue.
+    fn player(play_id: u64, loop_asset: bool) -> (AudioPlayer, rodio::queue::SourcesQueueOutput) {
+        let (player, output) = Player::new();
+        let decoder = memory_decoder(Arc::<[u8]>::from(wav(800)), "sound.wav").unwrap();
+        if loop_asset {
+            player.append(decoder.repeat_infinite());
+        } else {
+            player.append(decoder);
+        }
+        let audio = AudioPlayer {
+            player,
+            base_volume: 1.0,
+            play_id,
+        };
+        (audio, output)
+    }
+
+    /// Plays well past the 800 samples of the test sound.
+    fn play_through(output: &mut rodio::queue::SourcesQueueOutput) {
+        for _ in 0..20_000 {
+            output.next();
+        }
+    }
+
+    #[test]
+    fn a_sound_played_to_the_end_is_removed_and_reported() {
+        let (jingle, mut jingle_out) = player(7, false);
+        let (paused, mut paused_out) = player(8, false);
+        let (looping, mut looping_out) = player(9, true);
+        paused.player.pause();
+        let mut players = HashMap::from([
+            ("jingle".to_string(), jingle),
+            ("paused".to_string(), paused),
+            ("looping".to_string(), looping),
+        ]);
+
+        assert!(take_finished(&mut players).is_empty(), "nothing ended yet");
+
+        play_through(&mut jingle_out);
+        play_through(&mut paused_out);
+        play_through(&mut looping_out);
+
+        assert_eq!(
+            take_finished(&mut players),
+            vec![AudioEnded {
+                asset_id: "jingle".into(),
+                play_id: 7,
+                reason: AudioEndReason::Finished,
+            }]
+        );
+        let mut left: Vec<_> = players.keys().cloned().collect();
+        left.sort();
+        assert_eq!(left, ["looping", "paused"]);
+    }
+
+    #[test]
+    fn the_end_event_is_camel_case_with_a_kebab_case_reason() {
+        let event = AudioEnded {
+            asset_id: "a".into(),
+            play_id: 3,
+            reason: AudioEndReason::Finished,
+        };
+        assert_eq!(
+            serde_json::to_string(&event).unwrap(),
+            r#"{"assetId":"a","playId":3,"reason":"finished"}"#
+        );
     }
 
     #[test]

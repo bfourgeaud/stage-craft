@@ -42,6 +42,7 @@ Found in a code review of `src-tauri/src/dmx.rs` and the live view.
   - Replaying the scene running, or a Stop just before an auto-follow, left two runs going in parallel; a trigger left waiting never released its promise.
   - A sound still opening when Stop was pressed started after the stop.
   - The Next button and `→` were disabled while a delay counted down on another branch; the delay progress bar assumed 10 s.
+- [x] `[app]` **A sound or a video played to its end stayed "Playing"** in the live view (media list and active processes). Rust now reports the end of every sound (`audio-ended`, with a play id so a late event never ends a newer playback), and the projection window reports the end of a video (`media-ended`). Sounds that ended are also removed from the Rust player list, which grew during the whole show.
 
 ---
 
