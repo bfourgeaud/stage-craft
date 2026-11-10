@@ -9,11 +9,7 @@ import { runTask } from "./activity-store"
 
 export type NotificationSeverity = "info" | "success" | "warning" | "error"
 export type NotificationSource =
-  | "dmx"
-  | "audio"
-  | "video"
-  | "project"
-  | "system"
+  "dmx" | "audio" | "video" | "project" | "system"
 
 export interface NotificationInput {
   severity: NotificationSeverity

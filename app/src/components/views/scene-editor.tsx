@@ -50,7 +50,20 @@ import { Card, CardContent, CardHeader, CardTitle } from "../ui/card"
 import { EditableText } from "../ui/editable-text"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty"
 
+/** Where a new node lands: near the middle, a little apart from the last one. */
+const newNodePosition = () => ({
+  x: 250 + Math.random() * 100,
+  y: 200 + Math.random() * 100,
+})
+
 export function FlowEditor({ scene }: { scene: Scene | null }) {
+  if (!scene) return <EmptyCue />
+  // One editor per scene: nothing of the previous scene (selection, nodes
+  // being dragged) is kept when another one is opened.
+  return <SceneFlow key={scene.id} scene={scene} />
+}
+
+function SceneFlow({ scene }: { scene: Scene }) {
   const {
     addNode,
     removeNode,
@@ -59,10 +72,12 @@ export function FlowEditor({ scene }: { scene: Scene | null }) {
     removeEdge: removeNodeEdge,
     updateScene,
   } = useProjectStore()
-
-  if (!scene) return <EmptyCue />
+  const sceneId = scene.id
 
   // Convert scene nodes/edges to React Flow format
+  // React Flow wants data with an index signature, which the NodeData
+  // interfaces do not have.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const initialNodes: Node<NodeData & { [key: string]: any }>[] =
     scene.nodes.map((node) => ({
       id: node.id,
@@ -119,7 +134,7 @@ export function FlowEditor({ scene }: { scene: Scene | null }) {
 
       if (connection.source && connection.target) {
         startTransition(() => {
-          addNodeEdge(scene.id, {
+          addNodeEdge(sceneId, {
             source: connection.source,
             target: connection.target,
             sourceHandle: connection.sourceHandle || undefined,
@@ -128,22 +143,20 @@ export function FlowEditor({ scene }: { scene: Scene | null }) {
         })
       }
     },
-    [setEdges, addNodeEdge],
+    // `edges` too: the cycle check must see the links as they are now.
+    [edges, setEdges, addNodeEdge, sceneId],
   )
 
   const onNodeDragStop = useCallback<OnNodeDrag>(
     (_event, node) => {
-      updateNode(scene.id, node.id, { position: node.position })
+      updateNode(sceneId, node.id, { position: node.position })
     },
-    [scene, updateNode],
+    [sceneId, updateNode],
   )
 
   const handleAddNode = (type: NodeType) => {
     const defaultData = getDefaultNodeData(type)
-    const position = {
-      x: 250 + Math.random() * 100,
-      y: 200 + Math.random() * 100,
-    }
+    const position = newNodePosition()
 
     const newNode: Omit<SceneNode, "id"> = {
       type,
@@ -151,7 +164,7 @@ export function FlowEditor({ scene }: { scene: Scene | null }) {
       data: defaultData,
     }
 
-    const nodeId = addNode(scene.id, newNode)
+    const nodeId = addNode(sceneId, newNode)
 
     setNodes((nds) => [
       ...nds,
@@ -174,9 +187,9 @@ export function FlowEditor({ scene }: { scene: Scene | null }) {
       setEdges((eds) =>
         eds.filter((e) => e.source !== nodeId && e.target !== nodeId),
       )
-      removeNode(scene.id, nodeId)
+      removeNode(sceneId, nodeId)
     },
-    [nodes, setNodes, setEdges, removeNode],
+    [nodes, setNodes, setEdges, removeNode, sceneId],
   )
 
   // Handle keyboard delete
@@ -199,9 +212,9 @@ export function FlowEditor({ scene }: { scene: Scene | null }) {
   const handleEdgeDelete = useCallback(
     (edgeId: string) => {
       setEdges((eds) => eds.filter((e) => e.id !== edgeId))
-      removeNodeEdge(scene.id, edgeId)
+      removeNodeEdge(sceneId, edgeId)
     },
-    [setEdges, removeNodeEdge],
+    [setEdges, removeNodeEdge, sceneId],
   )
 
   const onSelectionChange = useCallback(
@@ -255,7 +268,7 @@ export function FlowEditor({ scene }: { scene: Scene | null }) {
             size={1}
             color="var(--border)"
           />
-          <Controls className="bg-card! border-border! [&>button]:bg-card! [&>button]:border-border! [&>button]:text-foreground! [&>button:hover]:bg-muted!" />
+          <Controls className="border-border! bg-card! [&>button]:border-border! [&>button]:bg-card! [&>button]:text-foreground! [&>button:hover]:bg-muted!" />
 
           {/* Add Node Panel */}
           <Panel position="top-left" className="m-4!">
@@ -272,7 +285,7 @@ export function FlowEditor({ scene }: { scene: Scene | null }) {
                         key={type}
                         variant="outline"
                         size="sm"
-                        className={cn("text-xs gap-1.5")}
+                        className={cn("gap-1.5 text-xs")}
                         style={{
                           borderColor: `var(--${config.color})`,
                           color: `var(--${config.color})`,
@@ -300,11 +313,11 @@ export function FlowEditor({ scene }: { scene: Scene | null }) {
                         updateScene(scene.id, { name: newName.trim() })
                       }
                     }}
-                    className="text-sm font-medium text-foreground truncate flex-1"
+                    className="flex-1 truncate text-sm font-medium text-foreground"
                   />
-                  <Pencil className="h-3 w-3 text-muted-foreground shrink-0" />
+                  <Pencil className="h-3 w-3 shrink-0 text-muted-foreground" />
                 </div>
-                <p className="text-xs text-muted-foreground mt-1">
+                <p className="mt-1 text-xs text-muted-foreground">
                   {nodes.length} nodes / {edges.length} connections
                 </p>
               </CardContent>
@@ -326,7 +339,6 @@ function Player({ scene }: { scene: Scene }) {
     isPlaying,
     isPaused,
     currentNodeId,
-    activeProcesses,
     waitingFor,
     init,
     play,
@@ -377,7 +389,7 @@ function Player({ scene }: { scene: Scene }) {
         </ButtonGroup>
         {isPlaying && (
           <div className="flex items-center gap-4 overflow-hidden">
-            <div className="border p-2 rounded-md bg-accent/20">
+            <div className="rounded-md border bg-accent/20 p-2">
               <p>{currentNode?.data.label}</p>
               {waitingFor && (
                 <div>

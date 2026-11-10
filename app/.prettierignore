@@ -1,0 +1,7 @@
+# Generated or not ours
+dist
+src-tauri
+pnpm-lock.yaml
+tsconfig.tsbuildinfo
+# Real show files, kept byte for byte as test fixtures
+tests/fixtures

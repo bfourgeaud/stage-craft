@@ -89,12 +89,12 @@ StageCraft is designed to work with a home-made, open USB → DMX interface buil
 
 Serial protocol (inspired by the Enttec DMX USB Pro API):
 
-| Setting | Value |
-|---|---|
-| Link | 115200 baud, 8 data bits, no parity, 2 stop bits |
-| PC → interface frame | `0x7E` · label `6` · length LSB · length MSB · 512 data bytes · `0xE7` |
-| Refresh rate | Full universe every 30 ms (~33 Hz) |
-| Interface → PC | Text lines `[TYPE] MESSAGE`, e.g. `[SYSTEM] BOOT_SUCCESS`, `[STATUS] CONNECTED`, `[ERROR] BAD_END_BYTE_x` |
+| Setting              | Value                                                                                                     |
+| -------------------- | --------------------------------------------------------------------------------------------------------- |
+| Link                 | 115200 baud, 8 data bits, no parity, 2 stop bits                                                          |
+| PC → interface frame | `0x7E` · label `6` · length LSB · length MSB · 512 data bytes · `0xE7`                                    |
+| Refresh rate         | Full universe every 30 ms (~33 Hz)                                                                        |
+| Interface → PC       | Text lines `[TYPE] MESSAGE`, e.g. `[SYSTEM] BOOT_SUCCESS`, `[STATUS] CONNECTED`, `[ERROR] BAD_END_BYTE_x` |
 
 The interface reports `[STATUS] DISCONNECTED` if it receives no frame for 2 seconds. StageCraft writes these messages to its log.
 
@@ -127,11 +127,11 @@ The installer and executable are generated in `src-tauri/target/release/bundle/`
 
 ### Other commands
 
-| Command | Description |
-|---|---|
-| `pnpm check` | TypeScript type check (`tsc --noEmit`) |
-| `pnpm build` | Build the frontend only |
-| `cargo check` (in `src-tauri/`) | Check the Rust backend |
+| Command                         | Description                            |
+| ------------------------------- | -------------------------------------- |
+| `pnpm check`                    | TypeScript type check (`tsc --noEmit`) |
+| `pnpm build`                    | Build the frontend only                |
+| `cargo check` (in `src-tauri/`) | Check the Rust backend                 |
 
 ### Recommended IDE setup
 
@@ -143,26 +143,26 @@ The installer and executable are generated in `src-tauri/target/release/bundle/`
 
 The sidebar gives access to five views, in the order you'll usually use them:
 
-| View | Purpose |
-|---|---|
-| **Projects** | Create, open and save `.theatre` projects. |
+| View         | Purpose                                                                         |
+| ------------ | ------------------------------------------------------------------------------- |
+| **Projects** | Create, open and save `.theatre` projects.                                      |
 | **Fixtures** | Patch fixtures, place them on the stage plan, test channels and record presets. |
-| **Scenes** | Build each scene as a node graph in the visual editor. |
-| **Media** | Import the audio, video and image files used in the show. |
-| **Live** | Run the show. |
+| **Scenes**   | Build each scene as a node graph in the visual editor.                          |
+| **Media**    | Import the audio, video and image files used in the show.                       |
+| **Live**     | Run the show.                                                                   |
 
 The DMX connection status is always visible in the sidebar. Pick the serial port of your interface to connect, or keep working in mock mode.
 
 ### Scene nodes
 
-| Node | Role |
-|---|---|
-| **Start** | Entry point of the scene. Sets auto-follow and whether running media is stopped. |
-| **Light preset** | Recalls a preset, with an optional transition (duration and easing). |
-| **Audio** | Plays, pauses or stops a sound, with volume and loop. |
-| **Video** | Shows a video, an image or a solid colour on the projection screen. |
-| **Delay** | Waits for a set time before moving on. |
-| **Trigger** | Waits for the operator to press **Next**, showing a cue text. |
+| Node             | Role                                                                             |
+| ---------------- | -------------------------------------------------------------------------------- |
+| **Start**        | Entry point of the scene. Sets auto-follow and whether running media is stopped. |
+| **Light preset** | Recalls a preset, with an optional transition (duration and easing).             |
+| **Audio**        | Plays, pauses or stops a sound, with volume and loop.                            |
+| **Video**        | Shows a video, an image or a solid colour on the projection screen.              |
+| **Delay**        | Waits for a set time before moving on.                                           |
+| **Trigger**      | Waits for the operator to press **Next**, showing a cue text.                    |
 
 ---
 
@@ -170,22 +170,22 @@ The DMX connection status is always visible in the sidebar. Pick the serial port
 
 ### Everywhere
 
-| Shortcut | Action |
-|---|---|
-| `Ctrl + S` | Save the project |
-| `Ctrl + Z` | Undo |
-| `Ctrl + Y` | Redo |
+| Shortcut               | Action                                  |
+| ---------------------- | --------------------------------------- |
+| `Ctrl + S`             | Save the project                        |
+| `Ctrl + Z`             | Undo                                    |
+| `Ctrl + Y`             | Redo                                    |
 | `Delete` / `Backspace` | Delete the selected node (scene editor) |
 
 ### Live mode
 
-| Key | Action |
-|---|---|
-| `→` | Next (go on from a manual trigger) |
-| `Space` | Pause / resume |
-| `1` – `9` | Jump to scene 1 to 9 |
-| `B` | **Blackout** (playback keeps running) |
-| `Esc` | **Emergency stop**: blackout and stop playback |
+| Key       | Action                                         |
+| --------- | ---------------------------------------------- |
+| `→`       | Next (go on from a manual trigger)             |
+| `Space`   | Pause / resume                                 |
+| `1` – `9` | Jump to scene 1 to 9                           |
+| `B`       | **Blackout** (playback keeps running)          |
+| `Esc`     | **Emergency stop**: blackout and stop playback |
 
 ---
 
@@ -234,15 +234,15 @@ stage-craft/
 
 ## Tech stack
 
-| Layer | Technologies |
-|---|---|
-| Desktop shell | [Tauri 2](https://v2.tauri.app/) |
-| Backend | Rust, `serialport`, `rodio` |
-| Frontend | React 19, TypeScript, Vite |
-| State | Zustand, immer, zundo (undo/redo) |
-| Scene editor | React Flow (`@xyflow/react`) |
-| UI | Tailwind CSS v4, shadcn/ui, Radix UI, lucide-react, Framer Motion |
-| Forms | react-hook-form, zod |
+| Layer         | Technologies                                                      |
+| ------------- | ----------------------------------------------------------------- |
+| Desktop shell | [Tauri 2](https://v2.tauri.app/)                                  |
+| Backend       | Rust, `serialport`, `rodio`                                       |
+| Frontend      | React 19, TypeScript, Vite                                        |
+| State         | Zustand, immer, zundo (undo/redo)                                 |
+| Scene editor  | React Flow (`@xyflow/react`)                                      |
+| UI            | Tailwind CSS v4, shadcn/ui, Radix UI, lucide-react, Framer Motion |
+| Forms         | react-hook-form, zod                                              |
 
 ---
 

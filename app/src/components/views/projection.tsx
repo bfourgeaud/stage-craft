@@ -65,22 +65,27 @@ export const Projection = () => {
   useEffect(() => {
     const setupListeners = async () => {
       // 1. SHOW / CHANGE MEDIA
-      const unlistenShow = await listen(Events.SHOW_MEDIA, async (event: any) => {
-        const payload = event.payload as ShowMediaEvent
-        const request = ++showRequest.current
-        if (payload.asset.type === "image") {
-          // The previous picture stays on screen until this one can be drawn:
-          // no black frame while a file loads, and the fade starts on time.
-          await Promise.race([
-            prepareImage(convertUrl(payload.asset.url)).catch(() => {}),
-            new Promise((resolve) => setTimeout(resolve, IMAGE_WAIT_LIMIT_MS)),
-          ])
-          if (request !== showRequest.current) return
-        }
-        // A new cue replaces the previous one at once.
-        setExitFade(0)
-        setCurrentMedia(payload)
-      })
+      const unlistenShow = await listen<ShowMediaEvent>(
+        Events.SHOW_MEDIA,
+        async (event) => {
+          const payload = event.payload
+          const request = ++showRequest.current
+          if (payload.asset.type === "image") {
+            // The previous picture stays on screen until this one can be drawn:
+            // no black frame while a file loads, and the fade starts on time.
+            await Promise.race([
+              prepareImage(convertUrl(payload.asset.url)).catch(() => {}),
+              new Promise((resolve) =>
+                setTimeout(resolve, IMAGE_WAIT_LIMIT_MS),
+              ),
+            ])
+            if (request !== showRequest.current) return
+          }
+          // A new cue replaces the previous one at once.
+          setExitFade(0)
+          setCurrentMedia(payload)
+        },
+      )
 
       const unlistenPreload = await listen<PreloadImagesRequest>(
         Events.PRELOAD_IMAGES,
@@ -119,11 +124,17 @@ export const Projection = () => {
       )
 
       // 5. SET VOLUME
-      const unlistenVolume = await listen(Events.SET_MEDIA_VOLUME, (event: any) => {
-        if (videoRef.current && typeof event.payload?.volume === "number") {
-          videoRef.current.volume = Math.max(0, Math.min(1, event.payload.volume))
-        }
-      })
+      const unlistenVolume = await listen<{ volume?: unknown } | null>(
+        Events.SET_MEDIA_VOLUME,
+        (event) => {
+          if (videoRef.current && typeof event.payload?.volume === "number") {
+            videoRef.current.volume = Math.max(
+              0,
+              Math.min(1, event.payload.volume),
+            )
+          }
+        },
+      )
 
       // Only now can the main window talk to us: an event sent earlier is lost.
       emit(Events.PROJECTION_READY)
@@ -158,7 +169,7 @@ export const Projection = () => {
   }
 
   return (
-    <div className="h-svh w-full relative bg-black overflow-hidden">
+    <div className="relative h-svh w-full overflow-hidden bg-black">
       {/* `custom` reaches the media leaving, which no longer gets props. */}
       <AnimatePresence custom={{ fadeOut: exitFade } satisfies FadeTimes}>
         {currentMedia && (
@@ -228,14 +239,14 @@ function MediaItem({
       // Le volume doit être compris entre 0.0 et 1.0
       ref.current.volume = volume
     }
-  }, [volume])
+  }, [ref, volume])
 
   switch (media.type) {
     case "image":
       return (
         <img
           src={convertUrl(media.url)}
-          className="w-full h-full object-contain"
+          className="h-full w-full object-contain"
           alt=""
         />
       )
@@ -251,13 +262,13 @@ function MediaItem({
           onTimeUpdate={(e) => reportProgress(e.currentTarget, false)}
           onPause={(e) => reportProgress(e.currentTarget, true)}
           onPlay={(e) => reportProgress(e.currentTarget, true)}
-          className="w-full h-full object-contain"
+          className="h-full w-full object-contain"
         />
       )
     case "color":
       return (
         <div
-          className="w-full h-full"
+          className="h-full w-full"
           style={{ backgroundColor: media.value || "black" }}
         />
       )

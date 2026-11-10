@@ -67,7 +67,9 @@ export function VideoNode({
 
   const getSubLabel = () => {
     if (savedMode === "color") {
-      return data.action === "stop" ? "Blackout" : `Color: ${data.color || "Black"}`
+      return data.action === "stop"
+        ? "Blackout"
+        : `Color: ${data.color || "Black"}`
     }
     if (savedMode === "image") {
       const asset = imageAssets.find((a) => a.id === data.assetId)
@@ -197,9 +199,7 @@ export function VideoNode({
             <div className="flex items-center gap-2">
               <Switch
                 checked={localData.loop}
-                onCheckedChange={(v) =>
-                  setLocalData({ ...localData, loop: v })
-                }
+                onCheckedChange={(v) => setLocalData({ ...localData, loop: v })}
               />
               <Label>Loop</Label>
             </div>
@@ -292,7 +292,7 @@ export function VideoNode({
                     onChange={(e) =>
                       setLocalData({ ...localData, color: e.target.value })
                     }
-                    className="size-10 rounded border border-border cursor-pointer bg-transparent"
+                    className="size-10 cursor-pointer rounded border border-border bg-transparent"
                   />
                   <Input
                     value={localData.color || "#000000"}
@@ -314,7 +314,7 @@ export function VideoNode({
                         onClick={() =>
                           setLocalData({ ...localData, color: preset.value })
                         }
-                        className="group flex items-center gap-1.5 px-2 py-1 rounded-md border text-xs hover:bg-muted transition-colors"
+                        className="group flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-colors hover:bg-muted"
                         style={{
                           borderColor:
                             localData.color?.toLowerCase() ===
@@ -338,7 +338,7 @@ export function VideoNode({
         )}
 
         {/* Transition (Fade Duration) */}
-        <div className="flex flex-col gap-2 pt-2 border-t">
+        <div className="flex flex-col gap-2 border-t pt-2">
           <div className="flex items-center space-x-2">
             <Switch
               id="set-transition"
@@ -351,9 +351,7 @@ export function VideoNode({
           {localData.transition && (
             <TransitionField
               value={localData.transition}
-              onChange={(v) =>
-                setLocalData({ ...localData, transition: v })
-              }
+              onChange={(v) => setLocalData({ ...localData, transition: v })}
             />
           )}
         </div>

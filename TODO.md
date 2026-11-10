@@ -129,7 +129,7 @@ Run only the jobs for the folders that changed (path filters).
 
 All jobs are in [.github/workflows/ci.yml](.github/workflows/ci.yml). Require only the `CI OK` check in branch protection.
 
-- [ ] `[ci]` **App**: `pnpm install --frozen-lockfile`, `pnpm check`, ESLint, Prettier, Vitest; `cargo fmt --check`, `cargo clippy -- -D warnings` (with a lint that forbids `unwrap` in `dmx.rs` and `audio.rs`), `cargo test`. Done except ESLint and Prettier, which are not set up in `app/` yet: the CI already runs the `lint` and `format:check` scripts as soon as they exist in `package.json`. Vitest runs with `pnpm test`.
+- [x] `[ci]` **App**: `pnpm install --frozen-lockfile`, `pnpm check`, ESLint, Prettier, Vitest; `cargo fmt --check`, `cargo clippy -- -D warnings` (with a lint that forbids `unwrap` in `dmx.rs` and `audio.rs`), `cargo test`. ESLint (`pnpm lint`, no warning allowed) and Prettier (`pnpm format:check`) are set up in `app/`. typescript-eslint uses its own TypeScript 6 until it supports TypeScript 7 (`.pnpmfile.cjs`), so there are no type-aware rules yet.
 - [x] `[ci]` **Firmware**: build with `arduino-cli compile` for the Nano, fail if flash or RAM use goes over a threshold (the Nano has 2 KB of RAM), publish the `.hex` file as an artifact.
 - [x] `[ci]` **Hardware**: `kicad-cli sch erc` and `kicad-cli pcb drc` must pass; export Gerbers, drill files, BOM, PDF schematic as artifacts.
   - [x] `[hw]` Fix the 30 ERC errors so the job goes green: no-connect flags on the unused Nano pins (D0/RX, D1/TX, D4–D6, D9–D13, A0–A7, AREF, RESET, 3V3, VIN) and `PWR_FLAG` symbols on the power nets.

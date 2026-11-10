@@ -15,7 +15,7 @@ import {
 
 export const ScreenSelectorDialog = () => {
   const request = usePlaybackStore((s) => s.monitorRequest)
-  const setRequest = (val: any) =>
+  const setRequest = (val: null) =>
     usePlaybackStore.setState({ monitorRequest: val })
 
   const [selectedScreen, setSelectedScreen] = useState<MonitorDescriptor>()
@@ -38,7 +38,7 @@ export const ScreenSelectorDialog = () => {
 
   return (
     <AlertDialog open={!!request} onOpenChange={handleOpenChange}>
-      <AlertDialogContent className="max-w-xl w-fit" data-size="none">
+      <AlertDialogContent className="w-fit max-w-xl" data-size="none">
         <AlertDialogHeader>
           <AlertDialogTitle>Écran de projection</AlertDialogTitle>
           <AlertDialogDescription>
@@ -51,7 +51,7 @@ export const ScreenSelectorDialog = () => {
               key={`${idx}-${m.name}`}
               onClick={() => setSelectedScreen(m)}
               className={cn(
-                "aspect-video flex flex-col items-center bg-muted rounded-md p-6 hover:bg-primary/80 hover:text-primary-foreground text-sm",
+                "flex aspect-video flex-col items-center rounded-md bg-muted p-6 text-sm hover:bg-primary/80 hover:text-primary-foreground",
                 {
                   "bg-primary text-primary-foreground":
                     selectedScreen?.name === m.name,

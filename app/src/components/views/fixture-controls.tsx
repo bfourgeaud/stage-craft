@@ -127,7 +127,7 @@ export function FixtureControls({
       </div>
 
       {/* Channel sliders */}
-      <div className="custom-scrollbar flex min-h-0 flex-1 flex-col gap-1.5 overflow-auto px-3 pb-3">
+      <div className="flex custom-scrollbar min-h-0 flex-1 flex-col gap-1.5 overflow-auto px-3 pb-3">
         {fixture.channels.map((item, idx) =>
           item.type === "group" ? (
             <div key={`slider-group-${idx}`} className="flex flex-col gap-1.5">
@@ -232,7 +232,7 @@ export function ChannelSlider({
           handleChange(isNaN(val) ? 0 : clamp(val))
         }}
         aria-label={`${channel.label} value`}
-        className="h-7 w-12 shrink-0 px-1 text-center text-xs [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        className="h-7 w-12 shrink-0 [appearance:textfield] px-1 text-center text-xs [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       />
     </div>
   )

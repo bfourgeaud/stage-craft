@@ -58,9 +58,7 @@ export interface DefaultSlice {
 }
 
 const PACK_EXTENSION = "theatrepack"
-const PACK_FILTERS = [
-  { name: "StageCraft Pack", extensions: [PACK_EXTENSION] },
-]
+const PACK_FILTERS = [{ name: "StageCraft Pack", extensions: [PACK_EXTENSION] }]
 
 const showProjectError = (title: string, error: unknown) =>
   alertDialog({

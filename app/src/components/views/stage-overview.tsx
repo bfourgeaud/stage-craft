@@ -41,7 +41,7 @@ export function StageOverview({
     <div
       ref={stageRef}
       className={cn(
-        "@container relative w-full aspect-video bg-linear-to-b from-muted/30 to-muted/10 rounded-lg border-2 overflow-hidden",
+        "@container relative aspect-video w-full overflow-hidden rounded-lg border-2 bg-linear-to-b from-muted/30 to-muted/10",
         !readOnly && "border-dashed",
         className,
       )}
@@ -82,12 +82,12 @@ export function StageOverview({
       {project?.fixtures.length === 0 && (
         <div className="absolute inset-0 flex items-center justify-center">
           <div className="text-center">
-            <Lightbulb className="h-12 w-12 mx-auto text-muted-foreground/30 mb-2" />
+            <Lightbulb className="mx-auto mb-2 h-12 w-12 text-muted-foreground/30" />
             <p className="text-sm text-muted-foreground">
               No fixtures to display
             </p>
             {!readOnly && (
-              <p className="text-xs text-muted-foreground mt-1">
+              <p className="mt-1 text-xs text-muted-foreground">
                 Add fixtures to see them on stage
               </p>
             )}
@@ -97,7 +97,7 @@ export function StageOverview({
 
       {/* Drag instruction */}
       {!readOnly && project?.fixtures && project.fixtures.length > 0 && (
-        <div className="absolute bottom-8 left-1/2 -translate-x-1/2 flex items-center gap-2 whitespace-nowrap text-xs text-muted-foreground bg-background/80 px-3 py-1.5 rounded-full">
+        <div className="absolute bottom-8 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-background/80 px-3 py-1.5 text-xs whitespace-nowrap text-muted-foreground">
           <Move className="h-3 w-3" />
           Drag fixtures to position them
         </div>
@@ -166,10 +166,10 @@ function FixtureItem({
   return (
     <div
       className={cn(
-        "absolute flex flex-col items-center transform -translate-x-1/2 -translate-y-1/2",
+        "absolute flex -translate-x-1/2 -translate-y-1/2 transform flex-col items-center",
         !isDragging
           ? "transition-all duration-200"
-          : "cursor-grabbing scale-110",
+          : "scale-110 cursor-grabbing",
         !readOnly && "cursor-grab hover:scale-110",
         isSelected && "z-10",
         readOnly && "pointer-events-none",
@@ -193,7 +193,7 @@ function FixtureItem({
       {/* Fixture label */}
       <span
         className={cn(
-          "mt-1 text-[10px] font-medium whitespace-nowrap px-1.5 py-0.5 rounded",
+          "mt-1 rounded px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap",
           isSelected
             ? "bg-primary text-primary-foreground"
             : "bg-background/80 text-foreground",
@@ -218,7 +218,7 @@ function FixtureLayout({
         line: "flex items-center justify-center",
         grid: "grid grid-cols-3",
         circle:
-          "flex items-center justify-center *:absolute *:inset-x-1/2 *:-translate-y-full *:h-fit *:w-fit",
+          "flex items-center justify-center *:absolute *:inset-x-1/2 *:h-fit *:w-fit *:-translate-y-full",
       },
     },
     defaultVariants: {
@@ -243,7 +243,8 @@ function FixtureLayout({
       }
     >
       {React.Children.map(children, (child, i) => {
-        if (!React.isValidElement(child)) return child
+        if (!React.isValidElement<{ style?: React.CSSProperties }>(child))
+          return child
 
         return React.cloneElement(child, {
           style: {
@@ -253,7 +254,7 @@ function FixtureLayout({
                 ? `translate(-50%, -50%) rotate(${i * angleStep}deg) translateY(calc(-1 * var(--radius))) rotate(-${i * angleStep}deg)`
                 : undefined,
           },
-        } as any)
+        })
       })}
     </div>
   )
@@ -293,7 +294,7 @@ function LightInstance({
       {/* Light beam effect */}
       {isActive && (
         <div
-          className="absolute w-[calc(var(--fixture-size)*2)] h-[calc(var(--fixture-size)*3)] top-[calc(var(--fixture-size)/-4)] rounded-full blur-xl opacity-50 pointer-events-none"
+          className="pointer-events-none absolute top-[calc(var(--fixture-size)/-4)] h-[calc(var(--fixture-size)*3)] w-[calc(var(--fixture-size)*2)] rounded-full opacity-50 blur-xl"
           style={{
             background: `radial-gradient(ellipse at center, ${color} 0%, transparent 70%)`,
             transform: "translateY(-30%)",
@@ -307,7 +308,7 @@ function LightInstance({
       {/* Fixture icon */}
       <div
         className={cn(
-          "relative size-(--fixture-size) rounded-full flex items-center justify-center border-2 transition-all",
+          "relative flex size-(--fixture-size) items-center justify-center rounded-full border-2 transition-all",
           isActive
             ? "border-white/50 shadow-lg"
             : "border-muted-foreground/30 bg-muted",
@@ -327,7 +328,7 @@ function LightInstance({
         />
         {/* Optionnel : petit reflet interne pour le réalisme */}
         {isActive && (
-          <div className="absolute inset-1 bg-white/20 rounded-full blur-[1px]" />
+          <div className="absolute inset-1 rounded-full bg-white/20 blur-[1px]" />
         )}
       </div>
     </div>
