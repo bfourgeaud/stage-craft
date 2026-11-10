@@ -80,6 +80,77 @@ const plural = (count: number, word: string) =>
 const listNames = (assets: MediaAsset[]) =>
   assets.map((asset) => asset.name).join(", ")
 
+/** What stops the lights from following the show, in plain words. */
+const dmxProblems = (): string[] => {
+  const { isConnected, linkStatus, interfaceInfo } = useDMXStore.getState()
+  if (!isConnected) {
+    return ["No DMX interface is connected: the lights will not respond."]
+  }
+  if (linkStatus === "reconnecting") {
+    return [
+      "The DMX interface is unplugged: StageCraft is trying to reconnect. Check its USB cable.",
+    ]
+  }
+  // An Open DMX never answers: it is connected on the operator's word.
+  if (linkStatus === "no-signal" && interfaceInfo?.kind !== "enttec-open-dmx") {
+    return [
+      `The DMX interface${interfaceInfo ? ` "${interfaceInfo.name}"` : ""} does not answer: the lights may not respond. Unplug it and plug it back in.`,
+    ]
+  }
+  return []
+}
+
+interface AudioOutputStatus {
+  available: boolean
+  device: string | null
+  lost: boolean
+  defaultDevice: string | null
+}
+
+/** The sound card, and what is wrong with it for the show, if anything. */
+const checkAudioOutput = async (): Promise<{
+  available: boolean
+  device: string | null
+  problem?: string
+}> => {
+  let status: AudioOutputStatus
+  try {
+    status = await invoke<AudioOutputStatus>("check_audio_output")
+  } catch (error) {
+    // The check itself failed: say so, but do not block the show on it.
+    return {
+      available: true,
+      device: null,
+      problem: `The audio output could not be checked: ${errorMessage(error)}.`,
+    }
+  }
+  const { available, device, lost, defaultDevice } = status
+  const named = device ? ` "${device}"` : ""
+  if (!available) {
+    return {
+      available,
+      device,
+      problem:
+        "No audio output was found when StageCraft started: the sounds will not play. Connect a sound card or speakers, then restart StageCraft.",
+    }
+  }
+  if (lost) {
+    return {
+      available,
+      device,
+      problem: `The audio output${named} stopped working (unplugged?): the sounds will not be heard. Plug it back in, then restart StageCraft.`,
+    }
+  }
+  if (defaultDevice) {
+    return {
+      available,
+      device,
+      problem: `The sounds will play on${named}, not on "${defaultDevice}", the current audio output of this computer. Restart StageCraft to use "${defaultDevice}".`,
+    }
+  }
+  return { available, device }
+}
+
 /** Frees what was prepared for the show. The cache on disk is kept. */
 export const releaseLiveMedia = () => {
   clearPlaybackPaths()
@@ -146,9 +217,7 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
           problems.push(`Scene "${scene.name}" has no Start node and cannot be played.`)
         }
       }
-      if (!useDMXStore.getState().isConnected) {
-        problems.push("No DMX interface is connected: the lights will not respond.")
-      }
+      problems.push(...dmxProblems())
       warn("check", ...problems)
       update("check", {
         status: problems.length > 0 ? "warning" : "done",
@@ -224,9 +293,16 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
         .filter((asset) => asset.type === "audio")
         .map((asset) => ({ asset, path: forPlayback(asset).url }))
       const audioPaths = sounds.map((sound) => sound.path)
+      const output =
+        audioPaths.length > 0 ? await checkAudioOutput() : null
+      if (!alive()) return
       if (audioPaths.length === 0) {
         update("audio", { status: "done", detail: "No sound in this project" })
+      } else if (output && !output.available) {
+        warn("audio", output.problem ?? "No audio output.")
+        update("audio", { status: "failed", detail: "No audio output" })
       } else {
+        if (output?.problem) warn("audio", output.problem)
         try {
           const preload = await invoke<{
             loaded: string[]
@@ -248,8 +324,12 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
             preload.loaded.length -
             preload.unplayable.length
           update("audio", {
-            status: preload.unplayable.length > 0 ? "warning" : "done",
+            status:
+              preload.unplayable.length > 0 || output?.problem
+                ? "warning"
+                : "done",
             detail: [
+              output?.device && `On ${output.device}`,
               `${plural(preload.loaded.length, "sound")} ready (${formatBytes(preload.bytes)})`,
               fromDisk > 0 && `${fromDisk} read from disk`,
               preload.unplayable.length > 0 &&
