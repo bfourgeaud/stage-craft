@@ -57,10 +57,10 @@ Found in a code review of `src-tauri/src/dmx.rs` and the live view.
 
 ## 3. Project files and data model (P0)
 
-- [ ] `[app]` Add a `schemaVersion` field to `.theatre` files and a migration chain (`v1 → v2 → …`) run on load. Keep `Passeport.theatre` and `PTLHQM.theatre` as migration test fixtures.
-- [ ] `[app]` **Validate files on load** with a zod schema (today the file is only `JSON.parse`d and cast to `Project`). Report clear errors instead of crashing on a broken file.
-- [ ] `[app]` **Portable projects**: store media paths relative to the project file, and add a "Collect and package" export (a zip with the project and all its media) to move a show to another computer.
-- [ ] `[app]` Relink missing media: when a file isn't found, ask for its new location and fix the matching paths.
+- [x] `[app]` Add a `schemaVersion` field to `.theatre` files and a migration chain (`v1 → v2 → …`) run on load. Keep `Passeport.theatre` and `PTLHQM.theatre` as migration test fixtures.
+- [x] `[app]` **Validate files on load** with a zod schema (today the file is only `JSON.parse`d and cast to `Project`). Report clear errors instead of crashing on a broken file.
+- [x] `[app]` **Portable projects**: store media paths relative to the project file, and add a "Collect and package" export (a zip with the project and all its media, `.theatrepack`) to move a show to another computer.
+- [x] `[app]` Relink missing media: when a file isn't found, ask for its new location and fix the matching paths.
 
 ---
 

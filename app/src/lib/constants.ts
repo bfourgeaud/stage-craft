@@ -1,4 +1,16 @@
-import { FixtureChannel, FixtureDefinition, Project, Transition } from "./types"
+import {
+  FixtureChannel,
+  FixtureDefinition,
+  MediaAssetType,
+  Project,
+  Transition,
+} from "./types"
+
+export const MEDIA_EXTENSIONS: Record<MediaAssetType, string[]> = {
+  audio: ["mp3", "wav", "ogg", "aac", "flac", "m4a"],
+  video: ["mp4", "webm", "mkv", "mov", "avi"],
+  image: ["png", "jpg", "jpeg", "webp", "gif", "svg", "avif"],
+}
 
 export const CHANNEL_TYPES: {
   value: FixtureChannel["type"]
@@ -29,6 +41,7 @@ export enum Events {
   DMX_LINK = "dmx-link",
   DMX_HEALTH = "dmx-health",
   DMX_FIRMWARE_PROGRESS = "dmx-firmware-progress",
+  PROJECT_PACK_PROGRESS = "project-pack-progress",
 }
 
 export const DEFAULT_TRANSITION: Transition = {

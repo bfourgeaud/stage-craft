@@ -1,3 +1,9 @@
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -10,12 +16,16 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { useMissingMedia } from "@/hooks/use-missing-media"
+import { MEDIA_EXTENSIONS } from "@/lib/constants"
+import { useMediaStatusStore } from "@/lib/stores/media-status-store"
 import { useProjectStore } from "@/lib/stores/project-store"
 import type { MediaAsset, MediaAssetType } from "@/lib/types"
 import { convertFileSrc } from "@tauri-apps/api/core"
 import { basename, extname } from "@tauri-apps/api/path"
 import { open as openDialog } from "@tauri-apps/plugin-dialog"
 import {
+  AlertTriangle,
   FolderOpen,
   Image,
   Image as ImageIcon,
@@ -31,6 +41,8 @@ import { useRef, useState } from "react"
 
 export function MediaManager() {
   const { project, addAsset, removeAsset } = useProjectStore()
+  const missingCount = useMissingMedia().length
+  const setRelinkOpen = useMediaStatusStore((s) => s.setRelinkOpen)
 
   // Local state for the "Add Media" dialog
   const [previewingId, setPreviewingId] = useState<string | null>(null)
@@ -40,18 +52,12 @@ export function MediaManager() {
   const audioRef = useRef<HTMLAudioElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
 
-  const MEDIA_CONFIG: Record<MediaAssetType, string[]> = {
-    audio: ["mp3", "wav", "ogg", "aac", "flac", "m4a"],
-    video: ["mp4", "webm", "mkv", "mov", "avi"],
-    image: ["png", "jpg", "jpeg", "webp", "gif", "svg", "avif"],
-  } as const
-
-  const allExtensions = Object.values(MEDIA_CONFIG).flat()
+  const allExtensions = Object.values(MEDIA_EXTENSIONS).flat()
 
   const assertFileType = (ext: string): MediaAssetType => {
     ext = ext.toLowerCase()
 
-    for (const [type, extensions] of Object.entries(MEDIA_CONFIG)) {
+    for (const [type, extensions] of Object.entries(MEDIA_EXTENSIONS)) {
       if (extensions.includes(ext)) return type as MediaAssetType
     }
 
@@ -64,9 +70,9 @@ export function MediaManager() {
       directory: false,
       filters: [
         { name: "Tous les médias", extensions: allExtensions },
-        { name: "Images", extensions: MEDIA_CONFIG.image },
-        { name: "Audio", extensions: MEDIA_CONFIG.audio },
-        { name: "Vidéos", extensions: MEDIA_CONFIG.video },
+        { name: "Images", extensions: MEDIA_EXTENSIONS.image },
+        { name: "Audio", extensions: MEDIA_EXTENSIONS.audio },
+        { name: "Vidéos", extensions: MEDIA_EXTENSIONS.video },
       ],
     })
 
@@ -156,6 +162,28 @@ export function MediaManager() {
             Add Media
           </Button>
         </div>
+
+        {missingCount > 0 && (
+          <Alert variant="destructive" className="mb-6">
+            <AlertTriangle />
+            <AlertTitle>
+              {missingCount} media {missingCount > 1 ? "files" : "file"} not
+              found
+            </AlertTitle>
+            <AlertDescription>
+              They will not play until they are relinked.
+            </AlertDescription>
+            <AlertAction>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setRelinkOpen(true)}
+              >
+                Relink…
+              </Button>
+            </AlertAction>
+          </Alert>
+        )}
 
         {project?.mediaAssets.length === 0 ? (
           <Card className="border-dashed">

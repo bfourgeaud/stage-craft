@@ -18,6 +18,7 @@ import {
 import { Toaster } from "./components/ui/sonner"
 
 import { AppDialogHost } from "./components/blocks/app-dialog-host"
+import { RelinkMediaDialog } from "./components/blocks/relink-media-dialog"
 import { ScreenSelectorDialog } from "./components/blocks/screen-selector"
 import { StatusBar } from "./components/blocks/status-bar"
 import { DMXConnectionDialog } from "./components/serial-connection"
@@ -262,6 +263,7 @@ function App() {
       <StatusBar />
 
       <ScreenSelectorDialog />
+      <RelinkMediaDialog />
       <AppDialogHost />
       <Toaster /* id="app-notify" */ offset={{ bottom: 44, right: 12 }} />
     </div>
