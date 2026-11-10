@@ -50,7 +50,6 @@ export function ProjectManager({ onProjectLoaded }: ProjectManagerProps) {
   const [newProjectDescription, setNewProjectDescription] = useState("")
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
 
-  const [importError, setImportError] = useState<string | null>(null)
 
   const handleCreateProject = () => {
     if (!newProjectName.trim()) return
@@ -237,9 +236,6 @@ export function ProjectManager({ onProjectLoaded }: ProjectManagerProps) {
               <p className="text-sm text-muted-foreground mt-1">
                 Load a .theatre file
               </p>
-              {importError && (
-                <p className="text-sm text-destructive mt-2">{importError}</p>
-              )}
             </CardContent>
           </Card>
 

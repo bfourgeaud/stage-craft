@@ -235,7 +235,7 @@ export interface ActiveProcess {
 }
 
 export type MonitorDescriptor = {
-  name: String
+  name: string
   width: number
   height: number
   is_primary: boolean

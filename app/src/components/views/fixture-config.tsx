@@ -4,7 +4,6 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useDMXStore } from "@/lib/stores/dmx-store"
 import { useProjectStore } from "@/lib/stores/project-store"
-import { type DMXFixture } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import {
   ChevronRight,

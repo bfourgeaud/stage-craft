@@ -243,7 +243,8 @@ function FixtureLayout({
       }
     >
       {React.Children.map(children, (child, i) => {
-        if (!React.isValidElement(child)) return child
+        if (!React.isValidElement<{ style?: React.CSSProperties }>(child))
+          return child
 
         return React.cloneElement(child, {
           style: {
@@ -253,7 +254,7 @@ function FixtureLayout({
                 ? `translate(-50%, -50%) rotate(${i * angleStep}deg) translateY(calc(-1 * var(--radius))) rotate(-${i * angleStep}deg)`
                 : undefined,
           },
-        } as any)
+        })
       })}
     </div>
   )

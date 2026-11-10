@@ -44,7 +44,7 @@ export function LightPresets({ className, ...props }: ComponentProps<"div">) {
       { title: "Deleting preset", kind: "warning" },
     )
 
-    confirmation && removePreset(id)
+    if (confirmation) removePreset(id)
   }
 
   const handleUpdate = (id: string) => async (e: React.MouseEvent) => {
@@ -55,7 +55,7 @@ export function LightPresets({ className, ...props }: ComponentProps<"div">) {
       { title: "Replace preset", kind: "warning" },
     )
 
-    confirmation && updatePreset(id, { universe: compressUniverse(universe) })
+    if (confirmation) updatePreset(id, { universe: compressUniverse(universe) })
   }
 
   const handleSelect = (preset: DMXUniversePreset) => (e: React.MouseEvent) => {

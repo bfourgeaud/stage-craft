@@ -28,7 +28,6 @@ import {
   AlertTriangle,
   FolderOpen,
   Image,
-  Image as ImageIcon,
   Music,
   Pause,
   Play,
@@ -123,17 +122,6 @@ export function MediaManager() {
         videoRef.current.volume = previewVolume
         videoRef.current.play()
       }
-    }
-  }
-
-  const getTypeIcon = (type: MediaAsset["type"]) => {
-    switch (type) {
-      case "audio":
-        return <Music className="h-4 w-4 text-node-audio" />
-      case "video":
-        return <Video className="h-4 w-4 text-node-video" />
-      default:
-        return <ImageIcon className="h-4 w-4 text-muted-foreground" />
     }
   }
 

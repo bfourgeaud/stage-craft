@@ -125,32 +125,37 @@ export function FixtureAddNew() {
     defaultValues: defaultValues,
   })
 
+  const { setValue, reset } = form
+
   useEffect(() => {
     if (!selectedPreset || !availablePresets[selectedPreset]) return
     const preset = availablePresets[selectedPreset]
-    form.setValue("name", preset.name)
-    form.setValue("layout", preset.layout)
-    form.setValue("channels", preset.channels)
-  }, [selectedPreset, availablePresets, form.setValue])
+    setValue("name", preset.name)
+    setValue("layout", preset.layout)
+    setValue("channels", preset.channels)
+  }, [selectedPreset, availablePresets, setValue])
 
   useEffect(() => {
     if (isAddDialogOpen) {
       const nextChannel = calculateNextChannel(projectFixtures)
-      form.reset({ ...defaultValues, startChannel: nextChannel })
+      reset({ ...defaultValues, startChannel: nextChannel })
       setSelectedPreset(undefined)
       setSavePreset(false)
     }
-  }, [isAddDialogOpen, form.reset])
+    // Only when the dialog opens: a fixture added meanwhile must not reset
+    // what is being typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAddDialogOpen, reset])
 
   const onSubmit: SubmitHandler<FixtureFormValues> = (data) => {
     const values = transformStackToFixture(data)
     addFixture(values)
 
-    savePreset && addPreset(values)
+    if (savePreset) addPreset(values)
     setIsAddDialogOpen(false)
   }
 
-  const startChannel = form.watch("startChannel")
+  const startChannel = useWatch({ control: form.control, name: "startChannel" })
 
   const nbChannels = useWatch({
     control: form.control,
@@ -517,7 +522,7 @@ const transformer = (
     }
 
     switch (item.type) {
-      case "group":
+      case "group": {
         const { channels, ...data } = item
         const { channels: groupChannels, channelCount: nextOffset } =
           transformer(channels, currentOffset)
@@ -530,17 +535,19 @@ const transformer = (
             channels: groupChannels,
           } as FixtureChannelGroup,
         ]
-      default:
+      }
+      default: {
         const channel = { ...item, offset: currentOffset }
         currentOffset++
         return [...acc, channel as FixtureChannel]
+      }
     }
   }, [])
 
   return { channels, channelCount: currentOffset }
 }
 
-export const fixtureToFormValues = (fixture: DMXFixture): FixtureFormValues => ({
+const fixtureToFormValues =(fixture: DMXFixture): FixtureFormValues => ({
   name: fixture.name,
   startChannel: fixture.startChannel,
   layout: fixture.layout || { type: "line", spacing: 2 },
@@ -589,14 +596,16 @@ export function FixtureEditDialog({
     defaultValues: fixtureToFormValues(fixture),
   })
 
+  const { reset } = form
+
   useEffect(() => {
     if (isOpen) {
-      form.reset(fixtureToFormValues(fixture))
+      reset(fixtureToFormValues(fixture))
       setSavePreset(false)
     }
-  }, [isOpen, fixture, form.reset])
+  }, [isOpen, fixture, reset])
 
-  const onSubmit: SubmitHandler<any> = (data) => {
+  const onSubmit: SubmitHandler<FixtureFormValues> = (data) => {
     const values = transformStackToFixture(data)
     updateFixture(fixture.id, values)
 
@@ -606,7 +615,7 @@ export function FixtureEditDialog({
     setIsOpen(false)
   }
 
-  const startChannel = form.watch("startChannel")
+  const startChannel = useWatch({ control: form.control, name: "startChannel" })
 
   const nbChannels = useWatch({
     control: form.control,

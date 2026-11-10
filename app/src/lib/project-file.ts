@@ -112,7 +112,7 @@ export function parseProjectFile(
   text: string,
   projectPath: string,
 ): LoadedProject {
-  const content = text.replace(/^﻿/, "")
+  const content = text.replace(/^\uFEFF/, "")
   if (!content.trim()) {
     throw new ProjectFileError(
       "This file is empty. It may have been damaged while saving.",
