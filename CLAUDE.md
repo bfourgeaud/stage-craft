@@ -79,6 +79,8 @@ Pour le Rust seul : `cargo check` dans `src-tauri/`. Les tests Rust (`cargo test
 - [firmware_update.rs](app/src-tauri/src/firmware_update.rs) : installation du firmware embarqué via le bootloader du Nano (STK500v1).
 - [audio.rs](app/src-tauri/src/audio.rs) : lecture audio avec `rodio` (play, pause, resume, stop par asset, volume par piste et volume master).
 - [video.rs](app/src-tauri/src/video.rs) : liste des écrans, ouverture et fermeture de la fenêtre `projection` sur l'écran choisi.
+- [media.rs](app/src-tauri/src/media.rs) : vérification en arrière-plan de la présence des médias, avec délai maximal (partages réseau).
+- [project_pack.rs](app/src-tauri/src/project_pack.rs) : export et import des `.theatrepack` (zip non compressé : un `.theatre` à la racine et les médias sous `Media/`).
 
 ### Frontend React — [src/](app/src/)
 
@@ -98,7 +100,7 @@ Pour le Rust seul : `cargo check` dans `src-tauri/`. Les tests Rust (`cargo test
 - **Fixture** : un appareil DMX (adresse de départ et canaux typés intensity, rgb, pan, tilt…). Les canaux peuvent être groupés et répétés (`FixtureChannelGroup`, par exemple pour les barres LED multi-segments).
 - **Preset** : un état d'univers DMX enregistré (`Record<canal, valeur>`).
 - **Scene** : un graphe de nœuds (React Flow) qui enchaîne presets lumière, sons, projections, délais et déclencheurs manuels. Le nœud `start` gère l'auto-follow.
-- **Projet** : un fichier JSON avec l'extension **`.theatre`**. Exemples réels, gardés comme fixtures de test : [demo-v2.theatre](app/tests/fixtures/demo-v2.theatre) et [demo-v1.theatre](app/tests/fixtures/demo-v1.theatre). Toute modification du modèle doit rester compatible avec ces fichiers, ou prévoir une migration.
+- **Projet** : un fichier JSON avec l'extension **`.theatre`**. Exemples réels, gardés comme fixtures de test : [demo-v2.theatre](app/tests/fixtures/demo-v2.theatre) et [demo-v1.theatre](app/tests/fixtures/demo-v1.theatre). Toute modification du modèle doit rester compatible avec ces fichiers, ou prévoir une migration (`schemaVersion` et `MIGRATIONS` dans [project-file.ts](app/src/lib/project-file.ts), schéma zod dans [project-schema.ts](app/src/lib/project-schema.ts)). Les chemins des médias sont relatifs au `.theatre` dans le fichier (absolus seulement s'ils sont sur un autre lecteur ou partage) et toujours absolus en mémoire : la conversion se fait uniquement à la lecture et à l'écriture du fichier.
 - La feuille de route et les idées (par exemple passer d'un système de câblage de nœuds à un système de **cues**) sont dans [TODO.md](TODO.md).
 
 ## 2. Firmware Arduino — `firmware/`

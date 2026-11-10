@@ -19,7 +19,15 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { useProjectStore } from "@/lib/stores/project-store"
-import { FolderOpen, Plus, Save, Trash2, Upload } from "lucide-react"
+import {
+  FolderOpen,
+  PackageOpen,
+  PackagePlus,
+  Plus,
+  Save,
+  Trash2,
+  Upload,
+} from "lucide-react"
 import { useState } from "react"
 
 interface ProjectManagerProps {
@@ -27,7 +35,16 @@ interface ProjectManagerProps {
 }
 
 export function ProjectManager({ onProjectLoaded }: ProjectManagerProps) {
-  const { project, isDirty, open, save, create, setProject } = useProjectStore()
+  const {
+    project,
+    isDirty,
+    open,
+    save,
+    create,
+    setProject,
+    exportPack,
+    importPack,
+  } = useProjectStore()
 
   const [newProjectName, setNewProjectName] = useState("")
   const [newProjectDescription, setNewProjectDescription] = useState("")
@@ -47,12 +64,17 @@ export function ProjectManager({ onProjectLoaded }: ProjectManagerProps) {
 
   const handleOpenProject = async () => {
     try {
-      await open() // Utilise le plugin-dialog de Tauri via le store
-      if (useProjectStore.getState().project) {
+      if (await open()) {
         onProjectLoaded()
       }
     } catch (error) {
       console.error("Failed to open project:", error)
+    }
+  }
+
+  const handleImportPack = async () => {
+    if (await importPack()) {
+      onProjectLoaded()
     }
   }
 
@@ -92,6 +114,10 @@ export function ProjectManager({ onProjectLoaded }: ProjectManagerProps) {
                     <Save className="h-4 w-4 mr-2" />
                     Save
                   </Button>
+                  <Button variant="outline" size="sm" onClick={exportPack}>
+                    <PackagePlus className="h-4 w-4 mr-2" />
+                    Export Pack
+                  </Button>
                   <Button
                     variant="destructive"
                     size="sm"
@@ -130,7 +156,7 @@ export function ProjectManager({ onProjectLoaded }: ProjectManagerProps) {
         )}
 
         {/* Actions */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {/* Create New Project */}
           <Dialog
             open={isCreateDialogOpen}
@@ -214,6 +240,22 @@ export function ProjectManager({ onProjectLoaded }: ProjectManagerProps) {
               {importError && (
                 <p className="text-sm text-destructive mt-2">{importError}</p>
               )}
+            </CardContent>
+          </Card>
+
+          {/* Import Pack */}
+          <Card
+            className="cursor-pointer hover:border-primary/50 transition-colors group"
+            onClick={handleImportPack}
+          >
+            <CardContent className="p-6 flex flex-col items-center justify-center text-center min-h-45">
+              <div className="w-12 h-12 rounded-full bg-accent/10 flex items-center justify-center mb-4 group-hover:bg-accent/20 transition-colors">
+                <PackageOpen className="h-6 w-6 text-accent" />
+              </div>
+              <h3 className="font-semibold text-foreground">Import Pack</h3>
+              <p className="text-sm text-muted-foreground mt-1">
+                Unpack a .theatrepack into a project folder
+              </p>
             </CardContent>
           </Card>
         </div>
