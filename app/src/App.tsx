@@ -18,6 +18,7 @@ import {
 import { Toaster } from "./components/ui/sonner"
 
 import { AppDialogHost } from "./components/blocks/app-dialog-host"
+import { LivePreparationDialog } from "./components/blocks/live-preparation-dialog"
 import { RelinkMediaDialog } from "./components/blocks/relink-media-dialog"
 import { ScreenSelectorDialog } from "./components/blocks/screen-selector"
 import { StatusBar } from "./components/blocks/status-bar"
@@ -262,6 +263,7 @@ function App() {
 
       <StatusBar />
 
+      <LivePreparationDialog />
       <ScreenSelectorDialog />
       <RelinkMediaDialog />
       <AppDialogHost />
