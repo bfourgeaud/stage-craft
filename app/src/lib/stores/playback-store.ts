@@ -1,14 +1,13 @@
+import { SceneRun, type WaitingFor } from "@/lib/playback/scene-run"
 import type {
   ActiveProcess,
   AudioData,
-  DelayData,
   LightPresetData,
   MediaAsset,
   MonitorDescriptor,
-  Scene,
+  Project,
   SceneNode,
   StartData,
-  TriggerData,
   VideoData,
 } from "@/lib/types"
 import { invoke } from "@tauri-apps/api/core"
@@ -21,8 +20,14 @@ import { openProjectionWindow, selectPlaybackScreen } from "../screen-utils"
 import { runTask } from "./activity-store"
 import { useDMXStore } from "./dmx-store"
 import { releaseLiveMedia, useLivePrepStore } from "./live-prep-store"
-import { errorMessage, notify } from "./notification-store"
+import {
+  errorMessage,
+  notify,
+  type NotificationSource,
+} from "./notification-store"
 import { useProjectStore } from "./project-store"
+
+export type { WaitingFor } from "@/lib/playback/scene-run"
 
 interface PlaybackState {
   isLive: boolean
@@ -40,23 +45,21 @@ interface PlaybackState {
   } | null
 
   // Waiting state for conditions/delays
-  waitingFor: {
-    type: "manual" | "time" | "audio-end" | "video-end" | null
-    remainingMs?: number
-    label?: string
-  }
+  waitingFor: WaitingFor
+  /** A manual trigger waits: Next (or →) goes on. */
+  awaitingTrigger: boolean
 
   // Actions
   init: () => Promise<boolean>
   goLive: () => void
   quit: () => void
-  play: (sceneId: string) => void
+  /** Plays a scene from its start node; the scene playing is cancelled. */
+  play: (sceneId: string) => Promise<void>
   pause: () => void
   resume: () => void
   stop: () => Promise<void>
   goToNode: (nodeId: string) => void
   triggerNext: () => void
-  executeNode: (node: SceneNode, scene: Scene) => Promise<void>
   playMedia: (asset: MediaAsset) => Promise<void>
   pauseMedia: (asset: MediaAsset) => Promise<void>
   resumeMedia: (asset: MediaAsset) => Promise<void>
@@ -66,455 +69,149 @@ interface PlaybackState {
   setMediaVolume: (assetId: string, volume: number) => Promise<void>
 }
 
-// Store for manual trigger resolutions
-let manualTriggerResolves: (() => void)[] = []
+/** Pause before an auto-follow scene, so the end of a scene shows. */
+const AUTO_FOLLOW_DELAY_MS = 50
 
-export const usePlaybackStore = create<PlaybackState>((set, get) => ({
-  isLive: false,
-  isPlaying: false,
-  isPaused: false,
-  currentSceneId: null,
-  currentNodeId: null,
-  nextNodeId: null,
-  startTime: null,
-  waitingFor: { type: null },
-  executionStack: [],
-  activeProcesses: [],
-  monitorRequest: null,
-  masterVolume: 100,
+/** The scene playing. Only this run may change the playback state. */
+let currentRun: SceneRun | null = null
 
-  init: async () => {
-    try {
-      console.log("[Playback] Init ...")
+/**
+ * Counts the stops. A sound whose `play_audio` was still running when the
+ * show was stopped would start after `stop_all_audio`: it is stopped at once.
+ */
+let stopCount = 0
 
-      // Recherche de l'écran de projection
-      const monitor = await selectPlaybackScreen()
-      set({ monitorRequest: null })
-      if (!monitor) {
-        console.log("[Playback] No monitor selected.")
-        return false
-      }
-      await runTask("Opening projection window…", () =>
-        openProjectionWindow(monitor),
-      )
+const NODE_SOURCES: Record<SceneNode["type"], NotificationSource> = {
+  start: "system",
+  "light-preset": "dmx",
+  audio: "audio",
+  video: "video",
+  delay: "system",
+  trigger: "system",
+}
 
-      // A new show starts dark, without a blackout left from an earlier one.
-      const dmx = useDMXStore.getState()
-      await dmx.setUniverse(new Uint8Array(512).fill(0))
-      await dmx.blackout(false)
-      return true
-    } catch (e) {
-      console.error("Erreur lors de l'ouverture du projecteur", e)
-      notify({
-        severity: "error",
-        source: "video",
-        key: "projection-window",
-        title: "Could not open the projection window",
-        detail: errorMessage(e),
-      })
-      return false
-    }
-  },
-
-  // The preparation dialog checks the project, copies and preloads the media,
-  // opens the projection window, then sets `isLive`.
-  goLive: () => void useLivePrepStore.getState().start(),
-
-  quit: () =>
-    get()
-      .stop()
-      .finally(() => {
-        invoke("close_projection_window")
-        releaseLiveMedia()
-        // Back to editing: presets must show on stage again.
-        useDMXStore.getState().blackout(false)
-        set({ isLive: false })
-      }),
-
-  play: async (sceneId) => {
-    const project = useProjectStore.getState().project
-    if (!project) return
-
-    const scene = project.scenes.find((s) => s.id === sceneId)
-    if (!scene) return
-
-    // Find start node
-    const startNode = scene.nodes.find((n) => n.type === "start")
-    if (!startNode) return
-
-    // Abort previous manual triggers
-    manualTriggerResolves = []
-
-    set({
-      isPlaying: true,
-      isPaused: false,
-      currentSceneId: sceneId,
-      currentNodeId: startNode.id,
-      startTime: Date.now(),
-    })
-
-    console.log(`[Playback] Starting scene: ${scene.name}`)
-
-    // Execute from start and wait for completion
-    await get().executeNode(startNode, scene)
-
-    // Check if we are still on this scene and playing
-    if (get().isPlaying && get().currentSceneId === sceneId) {
-      console.log(`[Playback] Scene finished: ${scene.name}`)
-
-      // Task Runner logic: check for autoFollow on the next scene
-      if (get().isLive) {
-        const currentIndex = project.scenes.findIndex((s) => s.id === sceneId)
-        const nextScene = project.scenes[currentIndex + 1]
-
-        if (nextScene) {
-          const nextStartNode = nextScene.nodes.find((n) => n.type === "start")
-          const nextStartData = nextStartNode?.data as StartData
-
-          if (nextStartData?.autoFollow) {
-            console.log(
-              `[Playback] Auto-following to next scene: ${nextScene.name}`,
-            )
-            // Small delay to allow state updates to settle if needed
-            await new Promise((resolve) => setTimeout(resolve, 50))
-            return get().play(nextScene.id)
-          }
-        }
-
-        // No auto-follow, just clear current node but stay "playing"
-        set({ currentNodeId: null })
-      } else {
-        // In editor mode, we stop completely after a single run
-        //await get().stop()
-      }
-    }
-  },
-
-  pause: () => {
+export const usePlaybackStore = create<PlaybackState>((set, get) => {
+  const addProcess = (
+    process: ActiveProcess,
+    replaces: (p: ActiveProcess) => boolean,
+  ) =>
     set((state) => ({
-      isPaused: true,
-      activeProcesses: state.activeProcesses.map((p) =>
-        ["audio", "video"].includes(p.type) ? { ...p, isPaused: true } : p,
-      ),
+      activeProcesses: [
+        ...state.activeProcesses.filter((p) => !replaces(p)),
+        process,
+      ],
     }))
-    invoke("pause_all_audio")
-    emit(Events.PAUSE_MEDIA)
-    console.log("Playback paused")
-  },
 
-  resume: () => {
-    set((state) => ({
-      isPaused: false,
-      activeProcesses: state.activeProcesses.map((p) =>
-        ["audio", "video"].includes(p.type) ? { ...p, isPaused: false } : p,
-      ),
-    }))
-    invoke("resume_all_audio")
-    emit(Events.PLAY_MEDIA)
-    console.log("Playback resumed")
-  },
-
-  stop: async () => {
-    // Stop all audio/video
-    invoke("stop_all_audio")
-    await emit(Events.STOP_MEDIA)
-
-    // Clear manual triggers
-    manualTriggerResolves = []
-
-    // Lights out as a state, not as the blackout override: the next scene
-    // played lights the stage normally.
-    useDMXStore.getState().setUniverse(new Uint8Array(512).fill(0))
-
-    set({
-      isPlaying: false,
-      isPaused: false,
-      currentSceneId: null,
-      currentNodeId: null,
-      startTime: null,
-      waitingFor: { type: null },
-      executionStack: [],
-      activeProcesses: [],
-    })
-
-    console.log("Playback stopped")
-  },
-
-  goToNode: (nodeId) => {
-    set({ currentNodeId: nodeId })
-  },
-
-  triggerNext: () => {
-    const resolves = [...manualTriggerResolves]
-    manualTriggerResolves = []
-    resolves.forEach((resolve) => resolve())
-
-    console.log("Trigger next")
-  },
-
-  playMedia: async (asset: MediaAsset) => {
-    if (asset.type === "audio") {
-      const initialVol = 1
-      await invoke("play_audio", {
-        assetId: asset.id,
-        path: forPlayback(asset).url,
-        volume: initialVol,
-        loopAsset: false,
-      })
-      set((state) => ({
-        activeProcesses: [
-          ...state.activeProcesses.filter((p) => p.mediaId !== asset.id),
-          {
-            nodeId: `live-${asset.id}`,
-            mediaId: asset.id,
-            type: "audio",
-            label: asset.name,
-            startTime: Date.now(),
-            isPaused: false,
-            volume: initialVol,
-          },
-        ],
-      }))
-    } else {
-      // Video or image
-      if (!get().isLive) {
-        await get().init()
-        set({ isLive: true })
-      }
-      const initialVol = 1
-      const masterFactor = get().masterVolume / 100
-      await emit(Events.SHOW_MEDIA, {
-        asset: forPlayback(asset),
-        fadeIn: 0.5,
-        loop: false,
-        volume: asset.type === "video" ? initialVol * masterFactor : 0,
-        timestamp: Date.now(),
-      })
-      set((state) => ({
-        activeProcesses: [
-          ...state.activeProcesses.filter((p) => p.type !== "video"),
-          {
-            nodeId: `live-${asset.id}`,
-            mediaId: asset.id,
-            type: "video",
-            label: asset.name,
-            startTime: Date.now(),
-            isPaused: false,
-            volume: initialVol,
-          },
-        ],
-      }))
-    }
-  },
-
-  pauseMedia: async (asset: MediaAsset) => {
-    if (asset.type === "audio") {
-      await invoke("pause_audio", { assetId: asset.id })
-      set((state) => ({
-        activeProcesses: state.activeProcesses.map((p) =>
-          p.mediaId === asset.id ? { ...p, isPaused: true } : p,
-        ),
-      }))
-    } else if (asset.type === "video") {
-      await emit(Events.PAUSE_MEDIA)
-      set((state) => ({
-        activeProcesses: state.activeProcesses.map((p) =>
-          p.type === "video" ? { ...p, isPaused: true } : p,
-        ),
-      }))
-    }
-  },
-
-  resumeMedia: async (asset: MediaAsset) => {
-    if (asset.type === "audio") {
-      await invoke("resume_audio", { assetId: asset.id })
-      set((state) => ({
-        activeProcesses: state.activeProcesses.map((p) =>
-          p.mediaId === asset.id ? { ...p, isPaused: false } : p,
-        ),
-      }))
-    } else if (asset.type === "video") {
-      await emit(Events.PLAY_MEDIA)
-      set((state) => ({
-        activeProcesses: state.activeProcesses.map((p) =>
-          p.type === "video" ? { ...p, isPaused: false } : p,
-        ),
-      }))
-    }
-  },
-
-  stopMedia: async (asset: MediaAsset) => {
-    if (asset.type === "audio") {
-      await invoke("stop_audio", { assetId: asset.id })
-      set((state) => ({
-        activeProcesses: state.activeProcesses.filter(
-          (p) => p.mediaId !== asset.id,
-        ),
-      }))
-    } else {
-      await emit(Events.STOP_MEDIA)
-      set((state) => ({
-        activeProcesses: state.activeProcesses.filter(
-          (p) => p.type !== "video",
-        ),
-      }))
-    }
-  },
-
-  setMasterVolume: async (volume: number) => {
-    set({ masterVolume: volume })
-    await invoke("set_master_volume", { volume: volume / 100 })
-    const activeVideo = get().activeProcesses.find((p) => p.type === "video")
-    if (activeVideo) {
-      const videoRelativeVol = activeVideo.volume ?? 1
-      await emit(Events.SET_MEDIA_VOLUME, {
-        volume: videoRelativeVol * (volume / 100),
-      })
-    }
-  },
-
-  setMediaVolume: async (assetId: string, volume: number) => {
+  const updateProcesses = (
+    matches: (p: ActiveProcess) => boolean,
+    changes: Partial<ActiveProcess>,
+  ) =>
     set((state) => ({
       activeProcesses: state.activeProcesses.map((p) =>
-        p.mediaId === assetId ? { ...p, volume } : p,
+        matches(p) ? { ...p, ...changes } : p,
       ),
     }))
 
-    const project = useProjectStore.getState().project
-    const asset = project?.mediaAssets.find((a) => a.id === assetId)
+  const removeProcesses = (matches: (p: ActiveProcess) => boolean) =>
+    set((state) => ({
+      activeProcesses: state.activeProcesses.filter((p) => !matches(p)),
+    }))
 
-    if (asset?.type === "audio") {
-      await invoke("set_volume_audio", { assetId, volume })
-    } else if (asset?.type === "video") {
-      const masterFactor = get().masterVolume / 100
-      await emit(Events.SET_MEDIA_VOLUME, { volume: volume * masterFactor })
-    }
-  },
+  const isMedia = (p: ActiveProcess) => p.type === "audio" || p.type === "video"
 
-  executeNode: async (node, scene) => {
-    const { isPaused, isPlaying, currentSceneId } = get()
-    // Stop if playback stopped, paused, or if we switched to another scene
-    if (!isPlaying || isPaused || currentSceneId !== scene.id) return
-
-    console.log(`[Playback] Executing node ${node.type} (${node.id})`)
-
-    // Find next node for preview
-    const outgoingEdges = scene.edges.filter((e) => e.source === node.id)
-
-    set({
-      currentNodeId: node.id,
-      waitingFor: { type: null },
-      executionStack: [...outgoingEdges.map((e) => e.target)],
-    })
-
-    const project = useProjectStore.getState().project
-    if (!project) return
-
+  /** The cue of one node. Throws when it cannot be played. */
+  const performCue = async (node: SceneNode, project: Project) => {
     switch (node.type) {
-      case "start":
+      case "start": {
         const data = node.data as StartData
         if (data.stopMedia) {
           await emit(Events.STOP_MEDIA)
           await invoke("stop_all_audio")
-          set((state) => ({
-            activeProcesses: state.activeProcesses.filter(
-              (p) => !["video", "audio"].includes(p.type),
-            ),
-          }))
+          removeProcesses(isMedia)
         }
-        // Just proceed to next
-        break
+        return
+      }
 
       case "light-preset": {
         const data = node.data as LightPresetData
-        const dmxStore = useDMXStore.getState()
-
         const preset = project.presets.find((p) => p.id === data.presetId)
-        if (!preset) return
+        if (!preset) throw new Error("Its light preset no longer exists.")
 
-        const fullUniverse = decompressUniverse(preset.universe)
-        dmxStore.setUniverse(fullUniverse, data.transition)
+        // Reports its own errors: a lost interface must not stop the scene.
+        await useDMXStore
+          .getState()
+          .setUniverse(decompressUniverse(preset.universe), data.transition)
 
-        set((state) => ({
-          activeProcesses: [
-            // Only one light preset at a time
-            ...state.activeProcesses.filter((p) => p.type !== "light-preset"),
-            {
-              nodeId: node.id,
-              type: data.type,
-              label: data.label,
-              startTime: Date.now(),
-            },
-          ],
-        }))
-        break
+        // Only one light preset at a time
+        addProcess(
+          {
+            nodeId: node.id,
+            type: data.type,
+            label: data.label,
+            startTime: Date.now(),
+          },
+          (p) => p.type === "light-preset",
+        )
+        return
       }
 
       case "audio": {
         const data = node.data as AudioData
-        const asset = project.mediaAssets.find((a) => a.id === data.assetId)
+        const asset = data.assetId
+          ? project.mediaAssets.find((a) => a.id === data.assetId)
+          : undefined
+        if (data.assetId && !asset) {
+          throw new Error("Its sound is no longer in the project.")
+        }
 
         switch (data.action) {
-          case "play":
-            if (!asset) break
+          case "play": {
+            if (!asset) throw new Error("No sound selected.")
+            const stopsBefore = stopCount
             await invoke("play_audio", {
               assetId: asset.id,
               path: forPlayback(asset).url,
               volume: data.volume,
               loopAsset: data.loop,
             })
-
-            set((state) => ({
-              activeProcesses: [
-                ...state.activeProcesses,
-                {
-                  nodeId: node.id,
-                  mediaId: asset.id,
-                  type: data.type,
-                  label: data.label,
-                  startTime: Date.now(),
-                  isPaused: false,
-                  volume: data.volume ?? 1,
-                },
-              ],
-            }))
-            break
+            if (stopCount !== stopsBefore) {
+              await invoke("stop_audio", { assetId: asset.id })
+              return
+            }
+            addProcess(
+              {
+                nodeId: node.id,
+                mediaId: asset.id,
+                type: data.type,
+                label: data.label,
+                startTime: Date.now(),
+                isPaused: false,
+                volume: data.volume ?? 1,
+              },
+              (p) => p.mediaId === asset.id,
+            )
+            return
+          }
           case "pause":
             if (asset) {
               await invoke("pause_audio", { assetId: asset.id })
-              set((state) => ({
-                activeProcesses: state.activeProcesses.map((p) =>
-                  p.mediaId === asset.id ? { ...p, isPaused: true } : p,
-                ),
-              }))
+              updateProcesses((p) => p.mediaId === asset.id, { isPaused: true })
             } else {
               await invoke("pause_all_audio")
-              set((state) => ({
-                activeProcesses: state.activeProcesses.map((p) =>
-                  p.type === "audio" ? { ...p, isPaused: true } : p,
-                ),
-              }))
+              updateProcesses((p) => p.type === "audio", { isPaused: true })
             }
-            break
+            return
           case "stop":
             if (asset) {
               await invoke("stop_audio", { assetId: asset.id })
-              set((state) => ({
-                activeProcesses: state.activeProcesses.filter(
-                  (p) => p.mediaId !== asset.id,
-                ),
-              }))
+              removeProcesses((p) => p.mediaId === asset.id)
             } else {
               await invoke("stop_all_audio")
-              set((state) => ({
-                activeProcesses: state.activeProcesses.filter(
-                  (p) => p.type !== "audio",
-                ),
-              }))
+              removeProcesses((p) => p.type === "audio")
             }
-            break
+            return
         }
-        break
+        return
       }
 
       case "video": {
@@ -523,16 +220,23 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
 
         switch (data.action) {
           case "play": {
-            let projectionAsset: any = null
-
+            let projectionAsset: unknown
             if (mode === "color") {
               projectionAsset = {
                 type: "color",
                 value: data.color || "#000000",
               }
             } else {
-              const asset = project.mediaAssets.find((a) => a.id === data.assetId)
-              if (!asset) break
+              const asset = project.mediaAssets.find(
+                (a) => a.id === data.assetId,
+              )
+              if (!asset) {
+                throw new Error(
+                  data.assetId
+                    ? "Its media is no longer in the project."
+                    : "No media selected.",
+                )
+              }
               projectionAsset = forPlayback(asset)
             }
 
@@ -547,104 +251,358 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
               timestamp: Date.now(),
             })
 
-            set((state) => ({
-              activeProcesses: [
-                // Only one projector output at a time
-                ...state.activeProcesses.filter((p) => p.type !== "video"),
-                {
-                  nodeId: node.id,
-                  mediaId: mode !== "color" ? data.assetId : undefined,
-                  type: data.type,
-                  label: data.label,
-                  startTime: Date.now(),
-                  isPaused: false,
-                  volume: mode === "video" ? videoRelativeVol : 1,
-                },
-              ],
-            }))
-            break
+            // Only one projector output at a time
+            addProcess(
+              {
+                nodeId: node.id,
+                mediaId: mode !== "color" ? data.assetId : undefined,
+                type: data.type,
+                label: data.label,
+                startTime: Date.now(),
+                isPaused: false,
+                volume: mode === "video" ? videoRelativeVol : 1,
+              },
+              (p) => p.type === "video",
+            )
+            return
           }
           case "pause":
             if (mode === "video") {
               await emit(Events.PAUSE_MEDIA)
-              set((state) => ({
-                activeProcesses: state.activeProcesses.map((p) =>
-                  p.type === "video" ? { ...p, isPaused: true } : p,
-                ),
-              }))
+              updateProcesses((p) => p.type === "video", { isPaused: true })
             }
-            break
+            return
           case "stop":
             await emit(Events.STOP_MEDIA)
-            set((state) => ({
-              activeProcesses: state.activeProcesses.filter(
-                (p) => p.type !== "video",
-              ),
-            }))
-            break
+            removeProcesses((p) => p.type === "video")
+            return
         }
-        break
-      }
-
-      case "delay": {
-        const data = node.data as DelayData
-        const delayMs = data.duration * 1000
-        const delayStart = Date.now()
-
-        // Update countdown every 100ms
-        while (Date.now() - delayStart < delayMs) {
-          const state = get()
-          if (
-            !state.isPlaying ||
-            state.isPaused ||
-            state.currentSceneId !== scene.id
-          )
-            break
-
-          const remaining = delayMs - (Date.now() - delayStart)
-          set({
-            waitingFor: {
-              type: "time",
-              remainingMs: remaining,
-              label: `Delay: ${(remaining / 1000).toFixed(1)}s`,
-            },
-          })
-          await new Promise((resolve) => setTimeout(resolve, 100))
-        }
-        set({ waitingFor: { type: null } })
-        break
-      }
-
-      case "trigger": {
-        const data = node.data as TriggerData
-
-        set({
-          waitingFor: {
-            type: "manual",
-            label: data.label || "Press > to continue",
-          },
-        })
-        // Wait for manual trigger
-        await new Promise<void>((resolve) => {
-          manualTriggerResolves.push(resolve)
-        })
-
-        // After waiting, check again if we are still in the same scene/state
-        if (!get().isPlaying || get().currentSceneId !== scene.id) return
-
-        set({ waitingFor: { type: null } })
-        break
+        return
       }
     }
+  }
 
-    // Find and execute next nodes in parallel
-    await Promise.all(
-      outgoingEdges.map(async (edge) => {
-        const nextNode = scene.nodes.find((n) => n.id === edge.target)
-        if (nextNode) {
-          await get().executeNode(nextNode, scene)
+  /** Ends the scene playing, if any, without touching the stage. */
+  const cancelRun = () => {
+    currentRun?.cancel()
+    currentRun = null
+  }
+
+  return {
+    isLive: false,
+    isPlaying: false,
+    isPaused: false,
+    currentSceneId: null,
+    currentNodeId: null,
+    startTime: null,
+    waitingFor: { type: null },
+    awaitingTrigger: false,
+    executionStack: [],
+    activeProcesses: [],
+    monitorRequest: null,
+    masterVolume: 100,
+
+    init: async () => {
+      try {
+        console.log("[Playback] Init ...")
+
+        // Recherche de l'écran de projection
+        const monitor = await selectPlaybackScreen()
+        set({ monitorRequest: null })
+        if (!monitor) {
+          console.log("[Playback] No monitor selected.")
+          return false
         }
-      }),
-    )
-  },
-}))
+        await runTask("Opening projection window…", () =>
+          openProjectionWindow(monitor),
+        )
+
+        // A new show starts dark, without a blackout left from an earlier one.
+        const dmx = useDMXStore.getState()
+        await dmx.setUniverse(new Uint8Array(512).fill(0))
+        await dmx.blackout(false)
+        return true
+      } catch (e) {
+        console.error("Erreur lors de l'ouverture du projecteur", e)
+        notify({
+          severity: "error",
+          source: "video",
+          key: "projection-window",
+          title: "Could not open the projection window",
+          detail: errorMessage(e),
+        })
+        return false
+      }
+    },
+
+    // The preparation dialog checks the project, copies and preloads the media,
+    // opens the projection window, then sets `isLive`.
+    goLive: () => void useLivePrepStore.getState().start(),
+
+    quit: () =>
+      get()
+        .stop()
+        .finally(() => {
+          invoke("close_projection_window")
+          releaseLiveMedia()
+          // Back to editing: presets must show on stage again.
+          useDMXStore.getState().blackout(false)
+          set({ isLive: false })
+        }),
+
+    play: async (sceneId) => {
+      const project = useProjectStore.getState().project
+      const scene = project?.scenes.find((s) => s.id === sceneId)
+      if (!project || !scene) return
+
+      if (!scene.nodes.some((n) => n.type === "start")) {
+        notify({
+          severity: "error",
+          source: "system",
+          title: `Scene "${scene.name}" has no start node`,
+        })
+        return
+      }
+
+      cancelRun()
+      const run = new SceneRun(scene, {
+        perform: (node) => performCue(node, project),
+        onNode: (node, next) => {
+          if (currentRun !== run) return
+          set({ currentNodeId: node.id, executionStack: next })
+        },
+        onWait: (waitingFor) => {
+          if (currentRun !== run) return
+          set({ waitingFor })
+        },
+        onTriggerChange: (waiting) => {
+          if (currentRun !== run) return
+          set({ awaitingTrigger: waiting })
+        },
+        onError: (node, error) => {
+          console.error(
+            `[Playback] Cue ${node.type} (${node.id}) failed`,
+            error,
+          )
+          notify({
+            severity: "error",
+            source: NODE_SOURCES[node.type],
+            key: `cue-failed:${node.id}`,
+            title: `Cue "${node.data.label}" of "${scene.name}" failed, the scene goes on`,
+            detail: errorMessage(error),
+          })
+        },
+      })
+      currentRun = run
+
+      set({
+        isPlaying: true,
+        isPaused: false,
+        currentSceneId: sceneId,
+        currentNodeId: null,
+        executionStack: [],
+        waitingFor: { type: null },
+        awaitingTrigger: false,
+        startTime: Date.now(),
+      })
+
+      console.log(`[Playback] Starting scene: ${scene.name}`)
+      let completed: boolean
+      try {
+        completed = await run.run()
+      } catch (e) {
+        // Not expected: SceneRun reports the errors of the cues.
+        console.error("[Playback] Scene engine error", e)
+        completed = false
+      }
+      if (!completed || currentRun !== run) return
+
+      console.log(`[Playback] Scene finished: ${scene.name}`)
+      set({
+        currentNodeId: null,
+        executionStack: [],
+        waitingFor: { type: null },
+      })
+
+      // Live only: auto-follow on the next scene. Otherwise stay "playing".
+      if (!get().isLive) return
+      const nextScene = project.scenes[project.scenes.indexOf(scene) + 1]
+      const nextStart = nextScene?.nodes.find((n) => n.type === "start")
+      if (!(nextStart?.data as StartData | undefined)?.autoFollow) return
+
+      console.log(`[Playback] Auto-following to next scene: ${nextScene.name}`)
+      await new Promise((resolve) => setTimeout(resolve, AUTO_FOLLOW_DELAY_MS))
+      // A stop, a pause or another scene in the meantime wins.
+      if (currentRun !== run || get().isPaused) return
+      return get().play(nextScene.id)
+    },
+
+    pause: () => {
+      currentRun?.pause()
+      set((state) => ({
+        isPaused: true,
+        activeProcesses: state.activeProcesses.map((p) =>
+          isMedia(p) ? { ...p, isPaused: true } : p,
+        ),
+      }))
+      invoke("pause_all_audio")
+      emit(Events.PAUSE_MEDIA)
+      console.log("Playback paused")
+    },
+
+    resume: () => {
+      currentRun?.resume()
+      set((state) => ({
+        isPaused: false,
+        activeProcesses: state.activeProcesses.map((p) =>
+          isMedia(p) ? { ...p, isPaused: false } : p,
+        ),
+      }))
+      invoke("resume_all_audio")
+      emit(Events.PLAY_MEDIA)
+      console.log("Playback resumed")
+    },
+
+    stop: async () => {
+      stopCount++
+      cancelRun()
+
+      // Stop all audio/video
+      invoke("stop_all_audio")
+      await emit(Events.STOP_MEDIA)
+
+      // Lights out as a state, not as the blackout override: the next scene
+      // played lights the stage normally.
+      useDMXStore.getState().setUniverse(new Uint8Array(512).fill(0))
+
+      set({
+        isPlaying: false,
+        isPaused: false,
+        currentSceneId: null,
+        currentNodeId: null,
+        startTime: null,
+        waitingFor: { type: null },
+        awaitingTrigger: false,
+        executionStack: [],
+        activeProcesses: [],
+      })
+
+      console.log("Playback stopped")
+    },
+
+    goToNode: (nodeId) => {
+      set({ currentNodeId: nodeId })
+    },
+
+    triggerNext: () => {
+      if (currentRun?.trigger()) console.log("Trigger next")
+    },
+
+    playMedia: async (asset: MediaAsset) => {
+      if (asset.type === "audio") {
+        const initialVol = 1
+        await invoke("play_audio", {
+          assetId: asset.id,
+          path: forPlayback(asset).url,
+          volume: initialVol,
+          loopAsset: false,
+        })
+        addProcess(
+          {
+            nodeId: `live-${asset.id}`,
+            mediaId: asset.id,
+            type: "audio",
+            label: asset.name,
+            startTime: Date.now(),
+            isPaused: false,
+            volume: initialVol,
+          },
+          (p) => p.mediaId === asset.id,
+        )
+      } else {
+        // Video or image
+        if (!get().isLive) {
+          await get().init()
+          set({ isLive: true })
+        }
+        const initialVol = 1
+        const masterFactor = get().masterVolume / 100
+        await emit(Events.SHOW_MEDIA, {
+          asset: forPlayback(asset),
+          fadeIn: 0.5,
+          loop: false,
+          volume: asset.type === "video" ? initialVol * masterFactor : 0,
+          timestamp: Date.now(),
+        })
+        addProcess(
+          {
+            nodeId: `live-${asset.id}`,
+            mediaId: asset.id,
+            type: "video",
+            label: asset.name,
+            startTime: Date.now(),
+            isPaused: false,
+            volume: initialVol,
+          },
+          (p) => p.type === "video",
+        )
+      }
+    },
+
+    pauseMedia: async (asset: MediaAsset) => {
+      if (asset.type === "audio") {
+        await invoke("pause_audio", { assetId: asset.id })
+        updateProcesses((p) => p.mediaId === asset.id, { isPaused: true })
+      } else if (asset.type === "video") {
+        await emit(Events.PAUSE_MEDIA)
+        updateProcesses((p) => p.type === "video", { isPaused: true })
+      }
+    },
+
+    resumeMedia: async (asset: MediaAsset) => {
+      if (asset.type === "audio") {
+        await invoke("resume_audio", { assetId: asset.id })
+        updateProcesses((p) => p.mediaId === asset.id, { isPaused: false })
+      } else if (asset.type === "video") {
+        await emit(Events.PLAY_MEDIA)
+        updateProcesses((p) => p.type === "video", { isPaused: false })
+      }
+    },
+
+    stopMedia: async (asset: MediaAsset) => {
+      if (asset.type === "audio") {
+        await invoke("stop_audio", { assetId: asset.id })
+        removeProcesses((p) => p.mediaId === asset.id)
+      } else {
+        await emit(Events.STOP_MEDIA)
+        removeProcesses((p) => p.type === "video")
+      }
+    },
+
+    setMasterVolume: async (volume: number) => {
+      set({ masterVolume: volume })
+      await invoke("set_master_volume", { volume: volume / 100 })
+      const activeVideo = get().activeProcesses.find((p) => p.type === "video")
+      if (activeVideo) {
+        const videoRelativeVol = activeVideo.volume ?? 1
+        await emit(Events.SET_MEDIA_VOLUME, {
+          volume: videoRelativeVol * (volume / 100),
+        })
+      }
+    },
+
+    setMediaVolume: async (assetId: string, volume: number) => {
+      updateProcesses((p) => p.mediaId === assetId, { volume })
+
+      const project = useProjectStore.getState().project
+      const asset = project?.mediaAssets.find((a) => a.id === assetId)
+
+      if (asset?.type === "audio") {
+        await invoke("set_volume_audio", { assetId, volume })
+      } else if (asset?.type === "video") {
+        const masterFactor = get().masterVolume / 100
+        await emit(Events.SET_MEDIA_VOLUME, { volume: volume * masterFactor })
+      }
+    },
+  }
+})
