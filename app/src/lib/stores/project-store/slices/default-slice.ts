@@ -5,8 +5,30 @@ import { Draft } from "immer"
 import { v4 as uuid } from "uuid"
 import { ProjectState, ProjectStateCreator } from "../types"
 
-import { DEFAULT_PROJECT } from "@/lib/constants"
-import { notifyPromise } from "@/lib/stores/notification-store"
+import { DEFAULT_PROJECT, Events } from "@/lib/constants"
+import {
+  LoadedProject,
+  parseProjectFile,
+  ProjectFileError,
+  serializeProject,
+  stringifyProject,
+} from "@/lib/project-file"
+import { planProjectPack } from "@/lib/project-pack"
+import { runTask } from "@/lib/stores/activity-store"
+import { alertDialog, confirmDialog } from "@/lib/stores/dialog-store"
+import {
+  checkMediaFiles,
+  useMediaStatusStore,
+} from "@/lib/stores/media-status-store"
+import { invoke } from "@tauri-apps/api/core"
+import { listen } from "@tauri-apps/api/event"
+import { toast } from "sonner"
+import {
+  errorMessage,
+  notify,
+  notifyPromise,
+  useNotificationStore,
+} from "@/lib/stores/notification-store"
 import {
   open as openDialog,
   save as saveDialog,
@@ -24,14 +46,86 @@ export interface DefaultSlice {
   create: (name: string, description: string) => void
   save: () => Promise<void>
   saveAs: () => Promise<void>
-  open: () => Promise<void>
+  /** Resolves with true only if a project was actually opened. */
+  open: () => Promise<boolean>
   autoLoadLast: () => Promise<void>
+  exportPack: () => Promise<void>
+  /** Resolves with true only if a project was actually imported and opened. */
+  importPack: () => Promise<boolean>
+}
+
+const PACK_EXTENSION = "theatrepack"
+const PACK_FILTERS = [
+  { name: "StageCraft Pack", extensions: [PACK_EXTENSION] },
+]
+
+const showProjectError = (title: string, error: unknown) =>
+  alertDialog({
+    title,
+    description: errorMessage(error),
+    details: error instanceof ProjectFileError ? error.details : undefined,
+  })
+
+/** A pack can take minutes on a slow share: shows how far it has gone. */
+const runPackTask = async <T>(
+  label: string,
+  key: string,
+  task: () => Promise<T>,
+) => {
+  toast.loading(label, { id: key })
+  const unlisten = await listen<{ done: number; total: number }>(
+    Events.PROJECT_PACK_PROGRESS,
+    ({ payload: { done, total } }) => {
+      const percent = total > 0 ? Math.floor((done / total) * 100) : 0
+      toast.loading(label, { id: key, description: `${percent} %` })
+    },
+  )
+  try {
+    return await runTask(label, task)
+  } finally {
+    unlisten()
+    toast.dismiss(key)
+  }
+}
+
+const PROJECT_WARNINGS_KEY = "project-warnings"
+const MAX_LISTED_WARNINGS = 5
+
+const readProjectFile = async (path: string) => {
+  let text: string
+  try {
+    text = await readTextFile(path)
+  } catch (error) {
+    throw new ProjectFileError(
+      "This file could not be read. Check that it still exists and that you have access to it.",
+      errorMessage(error),
+    )
+  }
+  return parseProjectFile(text, path)
+}
+
+const reportProjectWarnings = (warnings: string[]) => {
+  if (warnings.length === 0) {
+    useNotificationStore.getState().resolve(PROJECT_WARNINGS_KEY)
+    return
+  }
+  const hidden = warnings.length - MAX_LISTED_WARNINGS
+  notify({
+    severity: "warning",
+    source: "project",
+    key: PROJECT_WARNINGS_KEY,
+    title: `Project opened with ${warnings.length} broken ${warnings.length > 1 ? "references" : "reference"}`,
+    detail: [
+      ...warnings.slice(0, MAX_LISTED_WARNINGS),
+      ...(hidden > 0 ? [`…and ${hidden} more`] : []),
+    ].join("\n"),
+  })
 }
 
 const writeProjectFile = async (path: string, project: Project) => {
   try {
     await notifyPromise(
-      () => writeTextFile(path, JSON.stringify(project, null, 2)),
+      () => writeTextFile(path, serializeProject(project, path)),
       {
         source: "project",
         key: "project-save",
@@ -45,6 +139,32 @@ const writeProjectFile = async (path: string, project: Project) => {
     console.error("Failed to save project:", error)
     return false
   }
+}
+
+const openFromPath = async (
+  path: string,
+  setProject: DefaultSlice["setProject"],
+) => {
+  let loaded: LoadedProject
+  try {
+    loaded = await runTask("Opening project…", () => readProjectFile(path))
+  } catch (error) {
+    // The project currently open, if any, stays untouched.
+    await showProjectError("Could not open the project", error)
+    return false
+  }
+
+  setProject(loaded.project, path)
+  notify({
+    severity: "success",
+    source: "project",
+    key: "project-open",
+    title: `Opened "${loaded.project.name}"`,
+  })
+  reportProjectWarnings(loaded.warnings)
+  // Not awaited: a slow network share must not delay the opening.
+  void useMediaStatusStore.getState().check(loaded.project.mediaAssets)
+  return true
 }
 
 export const createDefaultProjectSlice: ProjectStateCreator<DefaultSlice> = (
@@ -65,6 +185,7 @@ export const createDefaultProjectSlice: ProjectStateCreator<DefaultSlice> = (
       }
       state.isDirty = false
     })
+    useMediaStatusStore.getState().reset()
   },
 
   setProject: (project, path) => {
@@ -73,6 +194,7 @@ export const createDefaultProjectSlice: ProjectStateCreator<DefaultSlice> = (
       state.currentPath = path ?? null
       state.isDirty = false
     })
+    useMediaStatusStore.getState().reset()
   },
 
   save: async () => {
@@ -106,31 +228,117 @@ export const createDefaultProjectSlice: ProjectStateCreator<DefaultSlice> = (
       filters: [{ name: "Theatre Project", extensions: ["theatre"] }],
     })
 
-    if (path && typeof path === "string") {
-      const project = await notifyPromise(
-        async () => JSON.parse(await readTextFile(path)) as Project,
-        {
-          source: "project",
-          key: "project-open",
-          loading: "Opening project…",
-          success: (opened) => `Opened "${opened.name}"`,
-          error: "Could not open the project",
-        },
-      )
-      get().setProject(project, path)
-    }
+    if (!path || typeof path !== "string") return false
+    return openFromPath(path, get().setProject)
   },
 
   autoLoadLast: async () => {
     const lastPath = localStorage.getItem("last_project_path")
     if (lastPath) {
       try {
-        const content = await readTextFile(lastPath)
-        const project = JSON.parse(content) as Project
+        const { project } = await readProjectFile(lastPath)
         get().setProject(project, lastPath)
       } catch (e) {
         console.warn("Impossible de charger le dernier projet", e)
       }
     }
+  },
+
+  exportPack: async () => {
+    const { project } = get()
+    if (!project) return
+
+    const destination = await saveDialog({
+      filters: PACK_FILTERS,
+      defaultPath: `${project.name}.${PACK_EXTENSION}`,
+    })
+    if (!destination) return
+
+    try {
+      const local = project.mediaAssets.filter((a) => a.source === "local")
+      const statuses = await runTask("Checking media files…", () =>
+        checkMediaFiles(local.map((asset) => asset.url)),
+      )
+      const missing = local.filter((_, i) => statuses[i] !== "found")
+
+      if (
+        missing.length > 0 &&
+        !(await confirmDialog({
+          title: `${missing.length} media ${missing.length > 1 ? "files" : "file"} not found`,
+          description:
+            "They will not be in the pack, and whoever opens it will be asked to locate them.",
+          details: missing.map((asset) => asset.url).join("\n"),
+          severity: "warning",
+          confirmLabel: "Export without them",
+        }))
+      ) {
+        return
+      }
+
+      const pack = planProjectPack(
+        project,
+        new Set(missing.map((asset) => asset.id)),
+      )
+      await runPackTask("Exporting pack…", "project-pack", () =>
+        invoke("export_project_pack", {
+          destination,
+          projectFileName: pack.projectFileName,
+          projectJson: stringifyProject(pack.project),
+          files: pack.files,
+        }),
+      )
+      notify({
+        severity: "success",
+        source: "project",
+        key: "project-pack",
+        title: `Exported "${project.name}"`,
+      })
+    } catch (error) {
+      await showProjectError("Could not export the project", error)
+    }
+  },
+
+  importPack: async () => {
+    if (
+      get().isDirty &&
+      !(await confirmDialog({
+        title: "Discard unsaved changes?",
+        description:
+          "Importing a pack replaces the current project. Its unsaved changes will be lost.",
+        severity: "warning",
+        confirmLabel: "Discard and import",
+        destructive: true,
+      }))
+    ) {
+      return false
+    }
+
+    const pack = await openDialog({ multiple: false, filters: PACK_FILTERS })
+    if (!pack || typeof pack !== "string") return false
+
+    let projectPath: string
+    try {
+      // Validated first: no point in extracting gigabytes for a broken project.
+      const text = await runTask("Reading pack…", () =>
+        invoke<string>("read_project_pack", { pack }),
+      )
+      parseProjectFile(text, pack)
+
+      const parentDir = await openDialog({
+        title: "Choose where to create the project folder",
+        directory: true,
+        multiple: false,
+      })
+      if (!parentDir || typeof parentDir !== "string") return false
+
+      projectPath = await runPackTask("Importing pack…", "project-pack", () =>
+        invoke<string>("import_project_pack", { pack, parentDir }),
+      )
+    } catch (error) {
+      await showProjectError("Could not import the pack", error)
+      return false
+    }
+
+    return openFromPath(projectPath, get().setProject)
   },
 })
