@@ -1,6 +1,6 @@
 // src/lib/stores/project/slices/media-slice.ts
 import { Project } from "@/lib/types"
-import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs"
+import { readTextFile } from "@tauri-apps/plugin-fs"
 import { Draft } from "immer"
 import { v4 as uuid } from "uuid"
 import { ProjectState, ProjectStateCreator } from "../types"
@@ -10,6 +10,7 @@ import {
   LoadedProject,
   parseProjectFile,
   ProjectFileError,
+  serializeBackup,
   serializeProject,
   stringifyProject,
 } from "@/lib/project-file"
@@ -41,6 +42,8 @@ export interface DefaultSlice {
 
   // Actions Globales
   setProject: (project: Project | null, path?: string) => void
+  /** Opens a project recovered after a crash: its changes are still unsaved. */
+  restore: (project: Project, path: string | null) => void
 
   // Actions de fichiers
   create: (name: string, description: string) => void
@@ -122,10 +125,25 @@ const reportProjectWarnings = (warnings: string[]) => {
   })
 }
 
+interface SaveOutcome {
+  backupError: string | null
+}
+
+const BACKUP_WARNING_KEY = "project-backup"
+
+/**
+ * Saved atomically by Rust (temporary file, then rename): a crash during the
+ * save cannot damage the file. A backup goes to the `Backups` folder.
+ */
 const writeProjectFile = async (path: string, project: Project) => {
   try {
-    await notifyPromise(
-      () => writeTextFile(path, serializeProject(project, path)),
+    const { backupError } = await notifyPromise(
+      () =>
+        invoke<SaveOutcome>("save_project_file", {
+          path,
+          content: serializeProject(project, path),
+          backupContent: serializeBackup(project, path),
+        }),
       {
         source: "project",
         key: "project-save",
@@ -134,6 +152,17 @@ const writeProjectFile = async (path: string, project: Project) => {
         error: `Could not save "${project.name}"`,
       },
     )
+    if (backupError) {
+      notify({
+        severity: "warning",
+        source: "project",
+        key: BACKUP_WARNING_KEY,
+        title: "Project saved, but its backup could not be written",
+        detail: backupError,
+      })
+    } else {
+      useNotificationStore.getState().resolve(BACKUP_WARNING_KEY)
+    }
     return true
   } catch (error) {
     console.error("Failed to save project:", error)
@@ -195,6 +224,12 @@ export const createDefaultProjectSlice: ProjectStateCreator<DefaultSlice> = (
       state.isDirty = false
     })
     useMediaStatusStore.getState().reset()
+  },
+
+  restore: (project, path) => {
+    get().setProject(project, path ?? undefined)
+    set({ isDirty: true })
+    void useMediaStatusStore.getState().check(project.mediaAssets)
   },
 
   save: async () => {

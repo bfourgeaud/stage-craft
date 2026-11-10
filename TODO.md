@@ -40,15 +40,15 @@ Found in a code review of `src-tauri/src/dmx.rs` and the live view.
 
 ## 2. Live reliability (P0)
 
-- [ ] `[app]` **Autosave and crash recovery**: save a recovery copy every N seconds and after every change; offer to restore it on the next launch.
-- [ ] `[app]` **Atomic saves**: write to a temporary file, then rename it, so a crash during a save can't corrupt the `.theatre` file. Keep the last 5 versions as backups.
+- [x] `[app]` **Autosave and crash recovery**: save a recovery copy every N seconds and after every change; offer to restore it on the next launch. Done: while the project has unsaved changes, a copy is written to the app data folder 2 s after each change (at least every 15 s during continuous edits), removed on save or on an explicit discard, and offered back at the next launch (`project_file.rs`, `recovery.ts`).
+- [x] `[app]` **Atomic saves**: write to a temporary file, then rename it, so a crash during a save can't corrupt the `.theatre` file. Keep the last 5 versions as backups. Done in `project_file.rs`; backups go to a `Backups/` folder next to the project, with media paths valid from there.
 - [x] `[app]` **Pre-show check** before going live: DMX interface connected and answering, all media files found, projection screen present, audio output available. Show a clear go / no-go list. Started: the live preparation dialog checks media, broken references, scenes without a Start node and the DMX connection; still missing: the interface actually answering and the audio output.
 - [x] `[app]` **USB hot-plug**: detect when the interface is unplugged or plugged back in (poll `available_ports`) and reconnect on its own to the same port (match by USB VID/PID or serial number).
-- [ ] `[app]` **Blackout and emergency stop in Rust**: the `B` / `Esc` path should call one dedicated backend command that sets every channel to 0 at once, without depending on the React state or the playback store.
-- [ ] `[app]` Prevent the OS from sleeping, dimming the screen or starting the screensaver while live (Windows `SetThreadExecutionState`, macOS `IOPMAssertion`).
-- [ ] `[app]` Ask for confirmation before closing the window or the app while live.
-- [ ] `[app]` Global panic hook: write a crash report (Rust backtrace and frontend error) to the log folder; add a React error boundary so a UI crash never takes the live screen down.
-- [ ] `[app]` Persistent log file with rotation (`tauri-plugin-log` targets), including interface messages with timestamps. Add a "Open logs folder" menu item for support.
+- [x] `[app]` **Blackout and emergency stop in Rust**: the `B` / `Esc` path should call one dedicated backend command that sets every channel to 0 at once, without depending on the React state or the playback store. Done: the blackout is the last stage of the output thread (`set_dmx_blackout`), and `emergency_stop` also freezes the fade, stops every sound and the projection.
+- [x] `[app]` Prevent the OS from sleeping, dimming the screen or starting the screensaver while live (Windows `SetThreadExecutionState`, macOS `IOPMAssertion`). Done in `power.rs` (macOS through `caffeinate`; nothing on Linux yet).
+- [x] `[app]` Ask for confirmation before closing the window or the app while live. Closing then blacks out the stage before quitting; unsaved changes offer Save / Don't save.
+- [x] `[app]` Global panic hook: write a crash report (Rust backtrace and frontend error) to the log folder; add a React error boundary so a UI crash never takes the live screen down. Done in `diagnostics.rs` and `error-boundary.tsx` (the fallback keeps blackout and emergency stop; the projection falls back to black and retries).
+- [x] `[app]` Persistent log file with rotation (`tauri-plugin-log` targets), including interface messages with timestamps. Add a "Open logs folder" menu item for support. Local time, 5 files of 10 MB kept; button in the sidebar.
 - [x] `[app]` Preload and decode audio when going live, so the first GO has no delay. Done in the live preparation dialog: network media copied to a local cache, sounds loaded in memory, images decoded in the projection window.
 - [x] `[app]` Measure and display output health: real DMX frame rate, dropped frames, last message from the interface.
 - [ ] `[app]` Test with a long show (100+ scenes, 50+ media, several fixtures) and fix any UI slowdown.
