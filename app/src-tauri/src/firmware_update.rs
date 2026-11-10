@@ -294,11 +294,13 @@ fn program<P: Read + Write>(
     }
     command(port, &[STK_ENTER_PROGMODE], 0)?;
 
-    let pages = image.len() / PAGE_SIZE;
+    // `parse_intel_hex` complète l'image : il ne reste jamais de page partielle.
+    let (image_pages, _) = image.as_chunks::<PAGE_SIZE>();
+    let pages = image_pages.len();
     let [length_high, length_low] = page_length_bytes();
     let percent = |done: usize| (done * 100 / (pages * 2)) as u8;
 
-    for (index, page) in image.chunks_exact(PAGE_SIZE).enumerate() {
+    for (index, page) in image_pages.iter().enumerate() {
         load_page_address(port, index * PAGE_SIZE)?;
         let mut request = vec![STK_PROG_PAGE, length_high, length_low, MEMORY_FLASH];
         request.extend_from_slice(page);
@@ -309,7 +311,7 @@ fn program<P: Read + Write>(
         });
     }
 
-    for (index, page) in image.chunks_exact(PAGE_SIZE).enumerate() {
+    for (index, page) in image_pages.iter().enumerate() {
         let address = index * PAGE_SIZE;
         load_page_address(port, address)?;
         let request = [STK_READ_PAGE, length_high, length_low, MEMORY_FLASH];
