@@ -1,7 +1,7 @@
 import { Events } from "@/lib/constants"
 import type { ImagesPreloaded, PreloadImagesRequest } from "@/lib/live-media"
 import { MediaAsset } from "@/lib/types"
-import { convertFileSrc } from "@tauri-apps/api/core"
+import { mediaSrc } from "@/lib/media-src"
 import { emit, listen } from "@tauri-apps/api/event"
 import { AnimatePresence, motion, Variants } from "framer-motion"
 import { Ref, useEffect, useRef, useState } from "react"
@@ -21,6 +21,25 @@ export interface MediaEndedEvent {
   playId: number
 }
 
+/** Where the video is, sent twice a second while it plays. */
+export interface MediaProgressEvent {
+  playId: number
+  positionMs: number
+  durationMs: number | null
+  paused: boolean
+}
+
+/** Payload of `stop-media`; Rust and older calls send none. */
+export interface StopMediaEvent {
+  /** Seconds of fade to black; a cut without it. */
+  fadeOut?: number
+}
+
+interface FadeTimes {
+  fadeIn?: number
+  fadeOut?: number
+}
+
 // Images decoded in advance, kept for as long as the window lives (the live).
 const readyImages = new Map<string, HTMLImageElement>()
 const IMAGE_WAIT_LIMIT_MS = 10_000
@@ -38,6 +57,7 @@ export const Projection = () => {
     asset: { type: "color", value: "black" },
   })
 
+  const [exitFade, setExitFade] = useState(0)
   const videoRef = useRef<HTMLVideoElement>(null)
   // A newer cue wins over an image that is still being decoded.
   const showRequest = useRef(0)
@@ -57,6 +77,8 @@ export const Projection = () => {
           ])
           if (request !== showRequest.current) return
         }
+        // A new cue replaces the previous one at once.
+        setExitFade(0)
         setCurrentMedia(payload)
       })
 
@@ -86,10 +108,15 @@ export const Projection = () => {
       })
 
       // 4. STOP
-      const unlistenStop = await listen(Events.STOP_MEDIA, () => {
-        showRequest.current++
-        setCurrentMedia(null)
-      })
+      const unlistenStop = await listen<StopMediaEvent | null>(
+        Events.STOP_MEDIA,
+        ({ payload }) => {
+          showRequest.current++
+          // Fade to black when asked (Fade out button), cut otherwise.
+          setExitFade(Math.max(0, Number(payload?.fadeOut) || 0))
+          setCurrentMedia(null)
+        },
+      )
 
       // 5. SET VOLUME
       const unlistenVolume = await listen(Events.SET_MEDIA_VOLUME, (event: any) => {
@@ -120,19 +147,20 @@ export const Projection = () => {
   }, [])
 
   const variants: Variants = {
-    enter: (fadeIn: number) => ({
+    enter: ({ fadeIn }: FadeTimes) => ({
       opacity: 1,
-      transition: { duration: fadeIn, ease: "linear" },
+      transition: { duration: fadeIn ?? 0, ease: "linear" },
     }),
-    exit: {
+    exit: ({ fadeOut }: FadeTimes) => ({
       opacity: 0,
-      transition: { duration: 0 }, // Stop net
-    },
+      transition: { duration: fadeOut ?? 0, ease: "linear" },
+    }),
   }
 
   return (
     <div className="h-svh w-full relative bg-black overflow-hidden">
-      <AnimatePresence>
+      {/* `custom` reaches the media leaving, which no longer gets props. */}
+      <AnimatePresence custom={{ fadeOut: exitFade } satisfies FadeTimes}>
         {currentMedia && (
           <motion.div
             key={
@@ -142,7 +170,7 @@ export const Projection = () => {
                   ? currentMedia.asset.value
                   : currentMedia.asset.id
             }
-            custom={currentMedia.fadeIn}
+            custom={{ fadeIn: currentMedia.fadeIn } satisfies FadeTimes}
             initial={{ opacity: 0 }}
             animate="enter"
             exit="exit"
@@ -170,7 +198,7 @@ export const Projection = () => {
 }
 
 function MediaItem({
-  currentMedia: { asset: media, loop = false, volume = 0 },
+  currentMedia: { asset: media, loop = false, volume = 0, timestamp },
   onEnded,
   ref,
 }: {
@@ -178,6 +206,23 @@ function MediaItem({
   onEnded?: () => void
   ref: Ref<HTMLVideoElement | null>
 }) {
+  const lastProgress = useRef(0)
+  /** Tells the main window where the video is (progress bar of Now playing). */
+  const reportProgress = (video: HTMLVideoElement, now: boolean) => {
+    if (timestamp === undefined) return
+    const time = Date.now()
+    if (!now && time - lastProgress.current < PROGRESS_INTERVAL_MS) return
+    lastProgress.current = time
+    emit(Events.MEDIA_PROGRESS, {
+      playId: timestamp,
+      positionMs: Math.round(video.currentTime * 1000),
+      durationMs: Number.isFinite(video.duration)
+        ? Math.round(video.duration * 1000)
+        : null,
+      paused: video.paused,
+    } satisfies MediaProgressEvent)
+  }
+
   useEffect(() => {
     if (ref && typeof ref === "object" && "current" in ref && ref.current) {
       // Le volume doit être compris entre 0.0 et 1.0
@@ -203,6 +248,9 @@ function MediaItem({
           muted={volume === 0}
           loop={loop}
           onEnded={() => !loop && onEnded?.()}
+          onTimeUpdate={(e) => reportProgress(e.currentTarget, false)}
+          onPause={(e) => reportProgress(e.currentTarget, true)}
+          onPlay={(e) => reportProgress(e.currentTarget, true)}
           className="w-full h-full object-contain"
         />
       )
@@ -218,8 +266,7 @@ function MediaItem({
   }
 }
 
-const convertUrl = (url: string) => {
-  return url.startsWith("http") || url.startsWith("data")
-    ? url
-    : convertFileSrc(url)
-}
+const convertUrl = mediaSrc
+
+/** Between two `media-progress` events of a video playing. */
+const PROGRESS_INTERVAL_MS = 500

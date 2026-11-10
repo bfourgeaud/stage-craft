@@ -278,12 +278,49 @@ describe("SceneRun", () => {
     })
   })
 
+  it("reports when each node starts and ends", async () => {
+    const events: string[] = []
+    const { hooks } = recorder({
+      onNode: (n) => events.push(`start ${n.id}`),
+      onNodeEnd: (n) => events.push(`end ${n.id}`),
+    })
+    const run = new SceneRun(
+      scene(
+        [
+          node("s", "start"),
+          node("t", "trigger"),
+          node("light", "light-preset"),
+        ],
+        ["s>t", "t>light"],
+      ),
+      hooks,
+    )
+    const done = run.run()
+    await settle()
+    expect(events).toEqual(["start s", "end s", "start t"])
+    run.trigger()
+    await done
+    expect(events).toEqual([
+      "start s",
+      "end s",
+      "start t",
+      "end t",
+      "start light",
+      "end light",
+    ])
+  })
+
   describe("trigger", () => {
-    it("reports when it starts and stops waiting", async () => {
-      const changes: boolean[] = []
-      const { hooks } = recorder({ onTriggerChange: (w) => changes.push(w) })
+    it("reports which triggers wait, then none", async () => {
+      const changes: string[][] = []
+      const { hooks } = recorder({
+        onTriggerChange: (ids) => changes.push(ids),
+      })
       const run = new SceneRun(
-        scene([node("s", "start"), node("t", "trigger")], ["s>t"]),
+        scene(
+          [node("s", "start"), node("t1", "trigger"), node("t2", "trigger")],
+          ["s>t1", "s>t2"],
+        ),
         hooks,
       )
       const done = run.run()
@@ -291,7 +328,7 @@ describe("SceneRun", () => {
       expect(run.isWaitingForTrigger).toBe(true)
       run.trigger()
       await done
-      expect(changes).toEqual([true, false])
+      expect(changes).toEqual([["t1"], ["t1", "t2"], []])
     })
 
     it("does nothing when no trigger waits", () => {
