@@ -49,9 +49,13 @@ function mediaOfScene(scene: Scene | undefined, assets: MediaAsset[]) {
  * Every media of the show, to play one by hand when something went wrong.
  * "In this scene" shows the media of the scene playing (or about to).
  */
+// Same empty list at every render, so the lists below are not rebuilt for nothing.
+const NO_ASSETS: MediaAsset[] = []
+const NO_SCENES: Scene[] = []
+
 export function MediaBrowser({ info }: { info: LiveInfo }) {
-  const assets = useProjectStore((s) => s.project?.mediaAssets) ?? []
-  const scenes = useProjectStore((s) => s.project?.scenes) ?? []
+  const assets = useProjectStore((s) => s.project?.mediaAssets) ?? NO_ASSETS
+  const scenes = useProjectStore((s) => s.project?.scenes) ?? NO_SCENES
   const [query, setQuery] = useState("")
 
   const { go } = info

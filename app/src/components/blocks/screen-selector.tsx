@@ -15,7 +15,7 @@ import {
 
 export const ScreenSelectorDialog = () => {
   const request = usePlaybackStore((s) => s.monitorRequest)
-  const setRequest = (val: any) =>
+  const setRequest = (val: null) =>
     usePlaybackStore.setState({ monitorRequest: val })
 
   const [selectedScreen, setSelectedScreen] = useState<MonitorDescriptor>()

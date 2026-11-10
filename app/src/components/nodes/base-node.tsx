@@ -101,7 +101,7 @@ export function BaseNode({
   const handleOpen = (open: boolean) => {
     if (readOnly) return
     setIsOpen(open)
-    open && onOpen?.()
+    if (open) onOpen?.()
   }
 
   return (

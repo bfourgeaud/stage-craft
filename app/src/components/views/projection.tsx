@@ -65,8 +65,8 @@ export const Projection = () => {
   useEffect(() => {
     const setupListeners = async () => {
       // 1. SHOW / CHANGE MEDIA
-      const unlistenShow = await listen(Events.SHOW_MEDIA, async (event: any) => {
-        const payload = event.payload as ShowMediaEvent
+      const unlistenShow = await listen<ShowMediaEvent>(Events.SHOW_MEDIA, async (event) => {
+        const payload = event.payload
         const request = ++showRequest.current
         if (payload.asset.type === "image") {
           // The previous picture stays on screen until this one can be drawn:
@@ -119,7 +119,7 @@ export const Projection = () => {
       )
 
       // 5. SET VOLUME
-      const unlistenVolume = await listen(Events.SET_MEDIA_VOLUME, (event: any) => {
+      const unlistenVolume = await listen<{ volume?: unknown } | null>(Events.SET_MEDIA_VOLUME, (event) => {
         if (videoRef.current && typeof event.payload?.volume === "number") {
           videoRef.current.volume = Math.max(0, Math.min(1, event.payload.volume))
         }
@@ -228,7 +228,7 @@ function MediaItem({
       // Le volume doit être compris entre 0.0 et 1.0
       ref.current.volume = volume
     }
-  }, [volume])
+  }, [ref, volume])
 
   switch (media.type) {
     case "image":

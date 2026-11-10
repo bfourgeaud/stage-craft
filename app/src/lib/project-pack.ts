@@ -21,6 +21,8 @@ export interface ProjectPack {
 /** Keeps a name valid on every system the pack may be opened on. */
 const safeFileName = (name: string) =>
   name
+    // Control characters are not allowed in Windows file names.
+    // eslint-disable-next-line no-control-regex
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_")
     .replace(/[. ]+$/, "")
     .trim()
