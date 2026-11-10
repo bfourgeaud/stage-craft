@@ -220,6 +220,11 @@ export interface PlaybackState {
 export interface ActiveProcess {
   nodeId: string
   mediaId?: string
+  /**
+   * This playback of the media: the id returned by `play_audio`, or the
+   * `timestamp` of the projection cue. Matched by the end events.
+   */
+  playId?: number
   type: "audio" | "video" | "light-preset"
   label: string
   startTime: number

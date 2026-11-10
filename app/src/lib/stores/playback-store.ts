@@ -67,6 +67,11 @@ interface PlaybackState {
   masterVolume: number
   setMasterVolume: (volume: number) => Promise<void>
   setMediaVolume: (assetId: string, volume: number) => Promise<void>
+  /**
+   * A sound ended in Rust (`audio-ended`) or a video in the projection window
+   * (`media-ended`): it no longer shows as playing.
+   */
+  mediaEnded: (type: "audio" | "video", playId: number) => void
 }
 
 /** Pause before an auto-follow scene, so the end of a scene shows. */
@@ -81,6 +86,17 @@ let currentRun: SceneRun | null = null
  */
 let stopCount = 0
 
+/**
+ * Playbacks that ended before being listed: a stop can be reported while
+ * `play_audio` still returns. Kept short, they are only needed for a moment.
+ */
+const endedEarly = new Set<number>()
+const MAX_ENDED_EARLY = 50
+
+/** Identifies a projection cue; also the `timestamp` sent to the window. */
+let lastShowId = 0
+const newShowId = () => (lastShowId = Math.max(Date.now(), lastShowId + 1))
+
 const NODE_SOURCES: Record<SceneNode["type"], NotificationSource> = {
   start: "system",
   "light-preset": "dmx",
@@ -94,13 +110,21 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
   const addProcess = (
     process: ActiveProcess,
     replaces: (p: ActiveProcess) => boolean,
-  ) =>
+  ) => {
+    if (process.playId !== undefined && endedEarly.delete(process.playId)) {
+      // Over already: only remove what it replaces.
+      set((state) => ({
+        activeProcesses: state.activeProcesses.filter((p) => !replaces(p)),
+      }))
+      return
+    }
     set((state) => ({
       activeProcesses: [
         ...state.activeProcesses.filter((p) => !replaces(p)),
         process,
       ],
     }))
+  }
 
   const updateProcesses = (
     matches: (p: ActiveProcess) => boolean,
@@ -168,7 +192,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
           case "play": {
             if (!asset) throw new Error("No sound selected.")
             const stopsBefore = stopCount
-            await invoke("play_audio", {
+            const playId = await invoke<number>("play_audio", {
               assetId: asset.id,
               path: forPlayback(asset).url,
               volume: data.volume,
@@ -182,6 +206,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
               {
                 nodeId: node.id,
                 mediaId: asset.id,
+                playId,
                 type: data.type,
                 label: data.label,
                 startTime: Date.now(),
@@ -242,13 +267,14 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
 
             const videoRelativeVol = data.volume ?? 1
             const masterFactor = get().masterVolume / 100
+            const playId = newShowId()
 
             await emit(Events.SHOW_MEDIA, {
               asset: projectionAsset,
               fadeIn: data.transition?.duration,
               loop: mode === "video" ? data.loop : false,
               volume: mode === "video" ? videoRelativeVol * masterFactor : 0,
-              timestamp: Date.now(),
+              timestamp: playId,
             })
 
             // Only one projector output at a time
@@ -256,6 +282,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
               {
                 nodeId: node.id,
                 mediaId: mode !== "color" ? data.assetId : undefined,
+                playId,
                 type: data.type,
                 label: data.label,
                 startTime: Date.now(),
@@ -499,45 +526,50 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
     },
 
     playMedia: async (asset: MediaAsset) => {
-      if (asset.type === "audio") {
-        const initialVol = 1
-        await invoke("play_audio", {
-          assetId: asset.id,
-          path: forPlayback(asset).url,
-          volume: initialVol,
-          loopAsset: false,
-        })
-        addProcess(
-          {
-            nodeId: `live-${asset.id}`,
-            mediaId: asset.id,
-            type: "audio",
-            label: asset.name,
-            startTime: Date.now(),
-            isPaused: false,
+      const initialVol = 1
+      try {
+        if (asset.type === "audio") {
+          const playId = await invoke<number>("play_audio", {
+            assetId: asset.id,
+            path: forPlayback(asset).url,
             volume: initialVol,
-          },
-          (p) => p.mediaId === asset.id,
-        )
-      } else {
-        // Video or image
+            loopAsset: false,
+          })
+          addProcess(
+            {
+              nodeId: `live-${asset.id}`,
+              mediaId: asset.id,
+              playId,
+              type: "audio",
+              label: asset.name,
+              startTime: Date.now(),
+              isPaused: false,
+              volume: initialVol,
+            },
+            (p) => p.mediaId === asset.id,
+          )
+          return
+        }
+
+        // Video or image: the projection window must be open.
         if (!get().isLive) {
-          await get().init()
+          if (!(await get().init())) return
           set({ isLive: true })
         }
-        const initialVol = 1
         const masterFactor = get().masterVolume / 100
+        const playId = newShowId()
         await emit(Events.SHOW_MEDIA, {
           asset: forPlayback(asset),
           fadeIn: 0.5,
           loop: false,
           volume: asset.type === "video" ? initialVol * masterFactor : 0,
-          timestamp: Date.now(),
+          timestamp: playId,
         })
         addProcess(
           {
             nodeId: `live-${asset.id}`,
             mediaId: asset.id,
+            playId,
             type: "video",
             label: asset.name,
             startTime: Date.now(),
@@ -546,7 +578,30 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
           },
           (p) => p.type === "video",
         )
+      } catch (error) {
+        notify({
+          severity: "error",
+          source: asset.type === "audio" ? "audio" : "video",
+          key: `play-media:${asset.id}`,
+          title: `Could not play "${asset.name}"`,
+          detail: errorMessage(error),
+        })
       }
+    },
+
+    mediaEnded: (type, playId) => {
+      const listed = get().activeProcesses.some(
+        (p) => p.type === type && p.playId === playId,
+      )
+      if (!listed) {
+        // Ended before `play_audio` returned: not listed when it does.
+        endedEarly.add(playId)
+        if (endedEarly.size > MAX_ENDED_EARLY) {
+          endedEarly.delete(endedEarly.values().next().value as number)
+        }
+        return
+      }
+      removeProcesses((p) => p.type === type && p.playId === playId)
     },
 
     pauseMedia: async (asset: MediaAsset) => {

@@ -1,6 +1,7 @@
 import { Events } from "@/lib/constants"
 import { useDMXHealthStore, useDMXStore } from "@/lib/stores/dmx-store"
 import { errorMessage, notify } from "@/lib/stores/notification-store"
+import { usePlaybackStore } from "@/lib/stores/playback-store"
 import { listen } from "@tauri-apps/api/event"
 import { useEffect } from "react"
 import { z } from "zod"
@@ -60,11 +61,23 @@ const dmxHealthSchema = z.object({
   restarts: z.number(),
 })
 
+// `audio.rs`, `AudioEnded`
+const audioEndedSchema = z.object({
+  assetId: z.string(),
+  playId: z.number(),
+  reason: z.enum(["finished", "stopped"]),
+})
+
+// `projection.tsx`, `MediaEndedEvent`
+const mediaEndedSchema = z.object({ playId: z.number() })
+
 /**
  * Feeds the status bar with events coming from outside React:
  * - `app-notification` Tauri events, with the payload described by the schema;
  * - `dmx-link` Tauri events, with the real state of the DMX link;
  * - `dmx-health` Tauri events, with the output measurements;
+ * - `audio-ended` (Rust) and `media-ended` (projection window), so a sound or
+ *   a video played to its end no longer shows as playing;
  * - promise rejections nobody caught, such as a failed `invoke` during playback.
  */
 export function useAppEvents() {
@@ -104,6 +117,13 @@ export function useAppEvents() {
         useDMXHealthStore.setState({ health })
       }
     })
+
+    subscribe(Events.AUDIO_ENDED, audioEndedSchema, ({ playId }) =>
+      usePlaybackStore.getState().mediaEnded("audio", playId),
+    )
+    subscribe(Events.MEDIA_ENDED, mediaEndedSchema, ({ playId }) =>
+      usePlaybackStore.getState().mediaEnded("video", playId),
+    )
 
     const onUnhandledRejection = (event: PromiseRejectionEvent) => {
       notify({

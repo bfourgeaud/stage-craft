@@ -13,7 +13,12 @@ export interface ShowMediaEvent {
   fadeIn?: number
   loop?: boolean
   volume?: number
+  /** Identifies the cue; sent back in `media-ended`. */
   timestamp?: number
+}
+
+export interface MediaEndedEvent {
+  playId: number
 }
 
 // Images decoded in advance, kept for as long as the window lives (the live).
@@ -147,7 +152,15 @@ export const Projection = () => {
             <MediaItem
               currentMedia={currentMedia}
               ref={videoRef}
-              onEnded={() => setCurrentMedia(null)}
+              onEnded={() => {
+                setCurrentMedia(null)
+                // The main window lists the video as playing until told.
+                if (currentMedia.timestamp !== undefined) {
+                  emit(Events.MEDIA_ENDED, {
+                    playId: currentMedia.timestamp,
+                  } satisfies MediaEndedEvent)
+                }
+              }}
             />
           </motion.div>
         )}
