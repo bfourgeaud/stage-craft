@@ -42,6 +42,9 @@ export enum Events {
   DMX_HEALTH = "dmx-health",
   DMX_FIRMWARE_PROGRESS = "dmx-firmware-progress",
   PROJECT_PACK_PROGRESS = "project-pack-progress",
+  LIVE_MEDIA_PROGRESS = "live-media-progress",
+  PRELOAD_IMAGES = "preload-images",
+  IMAGES_PRELOADED = "images-preloaded",
 }
 
 export const DEFAULT_TRANSITION: Transition = {

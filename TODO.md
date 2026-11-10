@@ -42,14 +42,14 @@ Found in a code review of `src-tauri/src/dmx.rs` and the live view.
 
 - [ ] `[app]` **Autosave and crash recovery**: save a recovery copy every N seconds and after every change; offer to restore it on the next launch.
 - [ ] `[app]` **Atomic saves**: write to a temporary file, then rename it, so a crash during a save can't corrupt the `.theatre` file. Keep the last 5 versions as backups.
-- [ ] `[app]` **Pre-show check** before going live: DMX interface connected and answering, all media files found, projection screen present, audio output available. Show a clear go / no-go list.
+- [ ] `[app]` **Pre-show check** before going live: DMX interface connected and answering, all media files found, projection screen present, audio output available. Show a clear go / no-go list. Started: the live preparation dialog checks media, broken references, scenes without a Start node and the DMX connection; still missing: the interface actually answering and the audio output.
 - [x] `[app]` **USB hot-plug**: detect when the interface is unplugged or plugged back in (poll `available_ports`) and reconnect on its own to the same port (match by USB VID/PID or serial number).
 - [ ] `[app]` **Blackout and emergency stop in Rust**: the `B` / `Esc` path should call one dedicated backend command that sets every channel to 0 at once, without depending on the React state or the playback store.
 - [ ] `[app]` Prevent the OS from sleeping, dimming the screen or starting the screensaver while live (Windows `SetThreadExecutionState`, macOS `IOPMAssertion`).
 - [ ] `[app]` Ask for confirmation before closing the window or the app while live.
 - [ ] `[app]` Global panic hook: write a crash report (Rust backtrace and frontend error) to the log folder; add a React error boundary so a UI crash never takes the live screen down.
 - [ ] `[app]` Persistent log file with rotation (`tauri-plugin-log` targets), including interface messages with timestamps. Add a "Open logs folder" menu item for support.
-- [ ] `[app]` Preload and decode audio when going live, so the first GO has no delay.
+- [x] `[app]` Preload and decode audio when going live, so the first GO has no delay. Done in the live preparation dialog: network media copied to a local cache, sounds loaded in memory, images decoded in the projection window.
 - [x] `[app]` Measure and display output health: real DMX frame rate, dropped frames, last message from the interface.
 - [ ] `[app]` Test with a long show (100+ scenes, 50+ media, several fixtures) and fix any UI slowdown.
 

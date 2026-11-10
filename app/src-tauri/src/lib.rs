@@ -2,6 +2,7 @@ mod audio;
 mod dmx;
 mod enttec;
 mod firmware_update;
+mod live_media;
 mod media;
 mod project_pack;
 mod title_bar;
@@ -55,6 +56,10 @@ pub fn run() {
             audio::stop_all_audio,
             audio::set_volume_audio,
             audio::set_master_volume,
+            audio::preload_audio,
+            audio::clear_audio_preload,
+            live_media::prepare_live_media,
+            live_media::cancel_live_media_preparation,
             media::check_media_files,
             project_pack::export_project_pack,
             project_pack::read_project_pack,
