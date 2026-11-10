@@ -92,7 +92,9 @@ beforeEach(async () => {
   useDMXStore.setState({ isConnected: true })
   usePlaybackStore.setState({ isLive: true })
   await usePlaybackStore.getState().stop()
+  // Only what the test does is checked.
   invokeMock.mockClear()
+  emitMock.mockClear()
 })
 
 afterEach(() => vi.useRealTimers())
@@ -335,5 +337,160 @@ describe("playback store", () => {
     expect(
       (args as { newUniverse: number[] }).newUniverse.every((v) => v === 0),
     ).toBe(true)
+  })
+})
+
+describe("end of the media", () => {
+  /** `play_audio` returns 1, 2, 3… like Rust. */
+  const numberThePlays = () => {
+    let nextPlayId = 1
+    invokeMock.mockImplementation(async (command) =>
+      command === "play_audio" ? nextPlayId++ : undefined,
+    )
+  }
+  const sound = () => project.current!.mediaAssets[0]
+  const clip = () => project.current!.mediaAssets[1]
+  const listed = () =>
+    usePlaybackStore.getState().activeProcesses.map((p) => p.mediaId)
+  const lastShowId = () => {
+    const shows = emitMock.mock.calls.filter(([e]) => e === "show-media")
+    return (shows.at(-1)?.[1] as { timestamp: number }).timestamp
+  }
+
+  beforeEach(() => {
+    load(scene([node("s", "start")], []))
+    numberThePlays()
+  })
+
+  it("a sound played by hand leaves the list when it ends (was: listed forever)", async () => {
+    const store = usePlaybackStore.getState()
+    await store.playMedia(sound())
+    expect(listed()).toEqual(["sound"])
+    store.mediaEnded("audio", 1)
+    expect(listed()).toEqual([])
+  })
+
+  it("the end of an earlier playback keeps the new one listed", async () => {
+    const store = usePlaybackStore.getState()
+    await store.playMedia(sound())
+    await store.playMedia(sound())
+    // Rust reports the first one as stopped when the second replaces it.
+    store.mediaEnded("audio", 1)
+    expect(usePlaybackStore.getState().activeProcesses).toMatchObject([
+      { mediaId: "sound", playId: 2 },
+    ])
+  })
+
+  it("a sound reported ended before play_audio returned is not listed", async () => {
+    const store = usePlaybackStore.getState()
+    store.mediaEnded("audio", 1)
+    await store.playMedia(sound())
+    expect(listed()).toEqual([])
+  })
+
+  it("a sound of a scene leaves the list when it ends", async () => {
+    load(scene([node("s", "start"), node("cue", "audio")], ["s>cue"]))
+    await usePlaybackStore.getState().play("scene")
+    expect(listed()).toEqual(["sound"])
+    usePlaybackStore.getState().mediaEnded("audio", 1)
+    expect(listed()).toEqual([])
+  })
+
+  it("a video leaves the list when the projection reports its end", async () => {
+    load(scene([node("s", "start"), node("cue", "video")], ["s>cue"]))
+    await usePlaybackStore.getState().play("scene")
+    expect(listed()).toEqual(["clip"])
+    usePlaybackStore.getState().mediaEnded("video", lastShowId() - 1)
+    expect(listed()).toEqual(["clip"])
+    usePlaybackStore.getState().mediaEnded("video", lastShowId())
+    expect(listed()).toEqual([])
+  })
+
+  it("a sound that cannot play is reported, not left as an unexpected error", async () => {
+    invokeMock.mockRejectedValue("File not found")
+    await usePlaybackStore.getState().playMedia(sound())
+    expect(listed()).toEqual([])
+    expect(useNotificationStore.getState().notifications[0]).toMatchObject({
+      source: "audio",
+      detail: "File not found",
+    })
+  })
+
+  describe("stop actions", () => {
+    it("Stop on a sound or a video of the media list", async () => {
+      const store = usePlaybackStore.getState()
+      await store.playMedia(sound())
+      await store.playMedia(clip())
+      expect(listed()).toEqual(["sound", "clip"])
+
+      await store.stopMedia(sound())
+      expect(commands("stop_audio")).toEqual([
+        ["stop_audio", { assetId: "sound" }],
+      ])
+      await store.stopMedia(clip())
+      expect(emitMock).toHaveBeenCalledWith("stop-media")
+      expect(listed()).toEqual([])
+    })
+
+    it("audio and video Stop cues of a scene", async () => {
+      load(
+        scene(
+          [
+            node("s", "start"),
+            node("play", "audio"),
+            node("show", "video"),
+            node("t", "trigger"),
+            node("stop-sound", "audio", { action: "stop" }),
+            node("stop-video", "video", { action: "stop" }),
+          ],
+          [
+            "s>play",
+            "s>show",
+            "play>t",
+            "show>t",
+            "t>stop-sound",
+            "t>stop-video",
+          ],
+        ),
+      )
+      const store = usePlaybackStore.getState()
+      const done = store.play("scene")
+      await settle()
+      expect(listed()).toEqual(["sound", "clip"])
+      store.triggerNext()
+      await done
+      expect(commands("stop_audio")).toEqual([
+        ["stop_audio", { assetId: "sound" }],
+      ])
+      expect(emitMock).toHaveBeenCalledWith("stop-media")
+      expect(listed()).toEqual([])
+    })
+
+    it("an audio Stop cue without a sound stops every sound", async () => {
+      await usePlaybackStore.getState().playMedia(sound())
+      load(
+        scene(
+          [
+            node("s", "start"),
+            node("stop", "audio", { action: "stop", assetId: undefined }),
+          ],
+          ["s>stop"],
+        ),
+      )
+      await usePlaybackStore.getState().play("scene")
+      expect(commands("stop_all_audio")).toHaveLength(1)
+      expect(listed()).toEqual([])
+    })
+
+    it("a Start node with Stop media clears the sounds and the projection", async () => {
+      const store = usePlaybackStore.getState()
+      await store.playMedia(sound())
+      await store.playMedia(clip())
+      load(scene([node("s", "start", { stopMedia: true })], []))
+      await store.play("scene")
+      expect(commands("stop_all_audio")).toHaveLength(1)
+      expect(emitMock).toHaveBeenCalledWith("stop-media")
+      expect(listed()).toEqual([])
+    })
   })
 })
