@@ -48,6 +48,17 @@ interface PlaybackState {
   waitingFor: WaitingFor
   /** A manual trigger waits: Next (or →) goes on. */
   awaitingTrigger: boolean
+  /** The trigger nodes waiting, to show their line to the operator. */
+  waitingTriggerIds: string[]
+  /** The current scene went to its end and waits for the operator. */
+  sceneEnded: boolean
+  /**
+   * The scene GO starts when no scene runs: the one after the scene played,
+   * or the interrupted scene after a Stop. Null before the first scene.
+   */
+  nextSceneId: string | null
+  /** A scene asked while another one runs, waiting for a confirmation. */
+  sceneJumpRequest: string | null
 
   // Actions
   init: () => Promise<boolean>
@@ -60,6 +71,16 @@ interface PlaybackState {
   stop: () => Promise<void>
   goToNode: (nodeId: string) => void
   triggerNext: () => void
+  /** The one GO of the live: see `goAction`. */
+  goNext: () => void
+  /** Plays a scene, after a confirmation if another scene is running. */
+  requestScene: (sceneId: string) => void
+  confirmSceneJump: () => void
+  cancelSceneJump: () => void
+  /** Blackout, sounds and projection stopped in Rust, then the playback state. */
+  emergencyStop: () => void
+  /** Lowers a sound (or fades the projection to black), then stops it. */
+  fadeOutMedia: (asset: MediaAsset, seconds?: number) => Promise<void>
   playMedia: (asset: MediaAsset) => Promise<void>
   pauseMedia: (asset: MediaAsset) => Promise<void>
   resumeMedia: (asset: MediaAsset) => Promise<void>
@@ -76,6 +97,46 @@ interface PlaybackState {
 
 /** Pause before an auto-follow scene, so the end of a scene shows. */
 const AUTO_FOLLOW_DELAY_MS = 50
+
+/** Default length of the Fade out button. */
+export const DEFAULT_FADE_OUT_S = 3
+
+/** What GO (Next, Space, →) does now. */
+export type GoAction =
+  | { kind: "trigger" }
+  | { kind: "scene"; sceneId: string }
+  | { kind: "none"; reason: "not-live" | "paused" | "running" | "end-of-show" }
+
+type GoState = Pick<
+  PlaybackState,
+  | "isLive"
+  | "isPaused"
+  | "isPlaying"
+  | "awaitingTrigger"
+  | "sceneEnded"
+  | "nextSceneId"
+>
+
+export function goAction(state: GoState, project: Project | null): GoAction {
+  if (!state.isLive) return { kind: "none", reason: "not-live" }
+  if (state.isPaused) return { kind: "none", reason: "paused" }
+  if (state.awaitingTrigger) return { kind: "trigger" }
+  // A scene running on its own (delays, cues): nothing to do.
+  if (state.isPlaying && !state.sceneEnded) {
+    return { kind: "none", reason: "running" }
+  }
+  const sceneId = state.sceneEnded
+    ? state.nextSceneId
+    : (state.nextSceneId ?? project?.scenes[0]?.id ?? null)
+  return sceneId
+    ? { kind: "scene", sceneId }
+    : { kind: "none", reason: "end-of-show" }
+}
+
+const sceneAfter = (project: Project, sceneId: string) => {
+  const index = project.scenes.findIndex((s) => s.id === sceneId)
+  return index < 0 ? null : (project.scenes[index + 1]?.id ?? null)
+}
 
 /** The scene playing. Only this run may change the playback state. */
 let currentRun: SceneRun | null = null
@@ -324,6 +385,10 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
     startTime: null,
     waitingFor: { type: null },
     awaitingTrigger: false,
+    waitingTriggerIds: [],
+    sceneEnded: false,
+    nextSceneId: null,
+    sceneJumpRequest: null,
     executionStack: [],
     activeProcesses: [],
     monitorRequest: null,
@@ -374,7 +439,13 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
           releaseLiveMedia()
           // Back to editing: presets must show on stage again.
           useDMXStore.getState().blackout(false)
-          set({ isLive: false })
+          // The next live starts again from the first scene.
+          set({
+            isLive: false,
+            sceneEnded: false,
+            nextSceneId: null,
+            sceneJumpRequest: null,
+          })
         }),
 
     play: async (sceneId) => {
@@ -402,9 +473,12 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
           if (currentRun !== run) return
           set({ waitingFor })
         },
-        onTriggerChange: (waiting) => {
+        onTriggerChange: (waitingNodeIds) => {
           if (currentRun !== run) return
-          set({ awaitingTrigger: waiting })
+          set({
+            awaitingTrigger: waitingNodeIds.length > 0,
+            waitingTriggerIds: waitingNodeIds,
+          })
         },
         onError: (node, error) => {
           console.error(
@@ -430,6 +504,10 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
         executionStack: [],
         waitingFor: { type: null },
         awaitingTrigger: false,
+        waitingTriggerIds: [],
+        sceneEnded: false,
+        nextSceneId: sceneAfter(project, sceneId),
+        sceneJumpRequest: null,
         startTime: Date.now(),
       })
 
@@ -449,6 +527,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
         currentNodeId: null,
         executionStack: [],
         waitingFor: { type: null },
+        sceneEnded: true,
       })
 
       // Live only: auto-follow on the next scene. Otherwise stay "playing".
@@ -493,6 +572,9 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
     stop: async () => {
       stopCount++
       cancelRun()
+      // GO then plays again the scene that was interrupted.
+      const { isPlaying, sceneEnded, currentSceneId, nextSceneId } = get()
+      const interrupted = isPlaying && !sceneEnded ? currentSceneId : null
 
       // Stop all audio/video
       invoke("stop_all_audio")
@@ -510,11 +592,68 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
         startTime: null,
         waitingFor: { type: null },
         awaitingTrigger: false,
+        waitingTriggerIds: [],
+        sceneEnded: false,
+        nextSceneId: interrupted ?? nextSceneId,
+        sceneJumpRequest: null,
         executionStack: [],
         activeProcesses: [],
       })
 
       console.log("Playback stopped")
+    },
+
+    goNext: () => {
+      const action = goAction(get(), useProjectStore.getState().project)
+      if (action.kind === "trigger") get().triggerNext()
+      else if (action.kind === "scene") void get().play(action.sceneId)
+    },
+
+    requestScene: (sceneId) => {
+      const { isPlaying, sceneEnded } = get()
+      if (isPlaying && !sceneEnded) set({ sceneJumpRequest: sceneId })
+      else void get().play(sceneId)
+    },
+
+    confirmSceneJump: () => {
+      const sceneId = get().sceneJumpRequest
+      set({ sceneJumpRequest: null })
+      if (sceneId) void get().play(sceneId)
+    },
+
+    cancelSceneJump: () => set({ sceneJumpRequest: null }),
+
+    emergencyStop: () => {
+      // The Rust command does the work, whatever the state of this store.
+      void useDMXStore.getState().emergencyStop()
+      if (get().isPlaying || get().activeProcesses.length > 0) {
+        void get()
+          .stop()
+          .catch(() => {})
+      }
+    },
+
+    fadeOutMedia: async (asset, seconds = DEFAULT_FADE_OUT_S) => {
+      try {
+        if (asset.type === "audio") {
+          await invoke("fade_out_audio", {
+            assetId: asset.id,
+            durationMs: Math.round(seconds * 1000),
+          })
+          // Removed by `audio-ended` when the fade is over.
+          updateProcesses((p) => p.mediaId === asset.id, { fadingOut: true })
+        } else {
+          await emit(Events.STOP_MEDIA, { fadeOut: seconds })
+          removeProcesses((p) => p.type === "video")
+        }
+      } catch (error) {
+        notify({
+          severity: "error",
+          source: asset.type === "audio" ? "audio" : "video",
+          title: `Could not fade out "${asset.name}"`,
+          detail: errorMessage(error),
+        })
+      }
     },
 
     goToNode: (nodeId) => {

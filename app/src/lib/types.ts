@@ -230,6 +230,8 @@ export interface ActiveProcess {
   startTime: number
   isPaused?: boolean
   volume?: number
+  /** A fade-out runs; the process ends with it. */
+  fadingOut?: boolean
 }
 
 export type MonitorDescriptor = {
