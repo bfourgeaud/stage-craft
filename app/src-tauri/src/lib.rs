@@ -2,6 +2,8 @@ mod audio;
 mod dmx;
 mod enttec;
 mod firmware_update;
+mod media;
+mod project_pack;
 mod title_bar;
 mod video;
 use dmx::DmxManager;
@@ -52,7 +54,11 @@ pub fn run() {
             audio::resume_all_audio,
             audio::stop_all_audio,
             audio::set_volume_audio,
-            audio::set_master_volume
+            audio::set_master_volume,
+            media::check_media_files,
+            project_pack::export_project_pack,
+            project_pack::read_project_pack,
+            project_pack::import_project_pack
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
