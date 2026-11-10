@@ -1,128 +1,129 @@
 import { useDMXStore } from "@/lib/stores/dmx-store"
 import { usePlaybackStore } from "@/lib/stores/playback-store"
-import { useProjectHistory, useProjectStore } from "@/lib/stores/project-store"
-import { useCallback, useEffect } from "react"
+import { useProjectStore } from "@/lib/stores/project-store"
+import { useEffect } from "react"
 
 interface KeyboardShortcutsOptions {
   isLiveScreen?: boolean
 }
 
+/** Shown on the live buttons and in the shortcut help. */
+export const LIVE_KEYS = {
+  go: "Space",
+  goAlt: "→",
+  pause: "P",
+  blackout: "B",
+  emergencyStop: "Esc",
+  scenes: "1-9",
+} as const
+
+const isTyping = (target: EventTarget | null) =>
+  target instanceof HTMLInputElement ||
+  target instanceof HTMLTextAreaElement ||
+  target instanceof HTMLSelectElement
+
+/**
+ * A key pressed in an open dialog belongs to it: Esc closes it (it must not
+ * black out the stage when the operator only wants to cancel), Space clicks
+ * the focused button. The emergency stop stays on the live screen's button.
+ */
+const inDialog = (target: EventTarget | null) =>
+  target instanceof Element &&
+  !!target.closest('[role="dialog"], [role="alertdialog"]')
+
+/** Controls that move with the arrow keys: → must not also GO. */
+const ARROW_ROLES = new Set(["slider", "tab", "radio", "menuitem", "option"])
+const usesArrows = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  ARROW_ROLES.has(target.getAttribute("role") ?? "")
+
+/**
+ * The stores are read when a key is pressed, not subscribed to: the live
+ * view would otherwise re-render, and the listener be added again, at every
+ * update of the playback (10 times a second during a delay).
+ */
 export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
   const { isLiveScreen = false } = options
-  const { blackout, emergencyStop } = useDMXStore()
-  const { isLive, isPaused, stop, pause, resume, triggerNext } =
-    usePlaybackStore()
-  const { project, save } = useProjectStore()
-  const { undo, redo } = useProjectHistory()
 
-  const handleKeyDown = useCallback(
-    (event: KeyboardEvent) => {
-      // Ignore if user is typing in an input
-      if (
-        event.target instanceof HTMLInputElement ||
-        event.target instanceof HTMLTextAreaElement ||
-        event.target instanceof HTMLSelectElement
-      ) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isTyping(event.target)) return
+
+      const playback = usePlaybackStore.getState()
+      const projectStore = useProjectStore.getState()
+      const ctrl = event.metaKey || event.ctrlKey
+      const key = event.key.toLowerCase()
+
+      // Ctrl+S: Save project - always available
+      if (ctrl && key === "s" && projectStore.project) {
+        event.preventDefault()
+        void projectStore.save()
         return
       }
 
-      // Ctrl+S: Save/Export project - always available
-      if (
-        (event.metaKey || event.ctrlKey) &&
-        event.key.toLowerCase() === "s" &&
-        project
-      ) {
+      // Undo / redo: never during a live, the show must not change under
+      // the operator's hands.
+      if (ctrl && (key === "z" || key === "y")) {
         event.preventDefault()
-        save()
+        if (playback.isLive) return
+        const history = useProjectStore.temporal.getState()
+        if (key === "z") history.undo()
+        else history.redo()
+        return
       }
 
-      // Ctrl+Z: Undo - always available
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
-        event.preventDefault()
-        undo()
-      }
-
-      // Ctrl+Y: Redo - always available
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "y") {
-        event.preventDefault()
-        redo()
-      }
+      if (!isLiveScreen || ctrl || inDialog(event.target)) return
 
       // Emergency keys of the live screen, live or not. The light and sound
       // part is done by one Rust command each, whatever the state of React or
       // of the playback engine.
-      if (isLiveScreen && !event.repeat) {
-        switch (event.key.toLowerCase()) {
+      if (!event.repeat) {
+        switch (key) {
           case "escape":
             event.preventDefault()
-            void emergencyStop()
-            // Then the playback state, which no longer drives anything.
-            if (usePlaybackStore.getState().isPlaying) void stop()
+            // Esc in the "change scene?" dialog only closes it.
+            if (playback.sceneJumpRequest) {
+              playback.cancelSceneJump()
+              return
+            }
+            playback.emergencyStop()
             return
 
           case "b":
             event.preventDefault()
-            void blackout()
+            void useDMXStore.getState().blackout()
             return
         }
       }
 
-      // Playback shortcuts - only available when live mode is active and playing
-      if (isLiveScreen && isLive) {
-        switch (event.key.toLowerCase()) {
-          case " ":
-            // Space: Pause/Resume
-            event.preventDefault()
-            if (isPaused) {
-              resume()
-            } else {
-              pause()
-            }
-            return
+      if (!playback.isLive) return
 
-          case "arrowright":
-            // Trigger next (for manual conditions). Ignored while paused,
-            // like the Next button.
-            event.preventDefault()
-            triggerNext()
-            return
-        }
-
-        // Number keys 1-9: Quick scene triggers - only when playing
-        if (
-          event.key >= "1" &&
-          event.key <= "9" &&
-          !event.metaKey &&
-          !event.ctrlKey
-        ) {
+      switch (key) {
+        case "arrowright":
+        case " ":
+          if (key === "arrowright" && usesArrows(event.target)) return
+          // GO. preventDefault also keeps Space from clicking a focused button.
           event.preventDefault()
-          const sceneIndex = parseInt(event.key) - 1
-          if (project && project.scenes[sceneIndex]) {
-            const { play } = usePlaybackStore.getState()
-            play(project.scenes[sceneIndex].id)
-          }
+          if (!event.repeat && !playback.sceneJumpRequest) playback.goNext()
           return
-        }
-      }
-    },
-    [
-      blackout,
-      emergencyStop,
-      isPaused,
-      stop,
-      pause,
-      resume,
-      triggerNext,
-      project,
-      isLiveScreen,
-      save,
-      undo,
-      redo,
-    ],
-  )
 
-  useEffect(() => {
-    window.addEventListener("keydown", handleKeyDown)
-    return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [handleKeyDown])
+        case "p":
+          event.preventDefault()
+          if (event.repeat) return
+          if (playback.isPaused) playback.resume()
+          else playback.pause()
+          return
+      }
+
+      // 1-9: jump to a scene, confirmed when another scene is running.
+      if (event.key >= "1" && event.key <= "9" && !event.repeat) {
+        event.preventDefault()
+        const scene = projectStore.project?.scenes[parseInt(event.key, 10) - 1]
+        if (scene) playback.requestScene(scene.id)
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [isLiveScreen])
 }

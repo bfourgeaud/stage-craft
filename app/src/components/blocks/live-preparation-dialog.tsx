@@ -7,9 +7,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Progress } from "@/components/ui/progress"
-import { ScrollArea } from "@/components/ui/scroll-area"
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
+import { Progress } from "@/components/ui/progress"
+import {
+  PrepStep,
   PrepStepStatus,
   useLivePrepStore,
 } from "@/lib/stores/live-prep-store"
@@ -17,6 +22,7 @@ import { cn } from "@/lib/utils"
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   Circle,
   Loader2,
   XCircle,
@@ -31,9 +37,73 @@ const STATUS_ICONS: Record<PrepStepStatus, ReactNode> = {
   failed: <XCircle className="size-4 text-destructive" />,
 }
 
+/** One step, with what it found wrong one click away. */
+function PrepStepRow({
+  step,
+  defaultOpen,
+}: {
+  step: PrepStep
+  defaultOpen: boolean
+}) {
+  const hasIssues = step.issues.length > 0
+
+  return (
+    <li>
+      <Collapsible
+        defaultOpen={defaultOpen && hasIssues}
+        className="grid grid-cols-[auto_1fr] gap-x-3"
+      >
+        <span className="mt-0.5">{STATUS_ICONS[step.status]}</span>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <p
+              className={cn(
+                "text-sm",
+                step.status === "pending" && "text-muted-foreground",
+              )}
+            >
+              {step.label}
+            </p>
+            {hasIssues && (
+              <CollapsibleTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="group ml-auto h-6 gap-1 px-2 text-xs text-muted-foreground"
+                >
+                  Details
+                  <ChevronDown className="size-3.5 transition-transform group-data-[state=open]:rotate-180" />
+                </Button>
+              </CollapsibleTrigger>
+            )}
+          </div>
+          {step.detail && (
+            <p className="truncate text-xs text-muted-foreground">
+              {step.detail}
+            </p>
+          )}
+          {step.status === "running" && step.progress !== undefined && (
+            <Progress value={step.progress} className="mt-1.5" />
+          )}
+          <CollapsibleContent>
+            <ul className="mt-2 grid max-h-48 gap-1.5 overflow-y-auto rounded-md bg-muted p-3 text-xs">
+              {step.issues.map((issue, index) => (
+                <li key={index} className="flex gap-2">
+                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-node-light" />
+                  <span className="break-words select-text">{issue}</span>
+                </li>
+              ))}
+            </ul>
+          </CollapsibleContent>
+        </div>
+      </Collapsible>
+    </li>
+  )
+}
+
 /** Shows the preparation of the show, between "Go Live" and the live itself. */
 export function LivePreparationDialog() {
-  const { phase, steps, warnings, error, confirm, cancel } = useLivePrepStore()
+  const { phase, steps, error, confirm, cancel } = useLivePrepStore()
 
   const title =
     phase === "review"
@@ -56,42 +126,14 @@ export function LivePreparationDialog() {
 
         <ol className="grid gap-3">
           {steps.map((step) => (
-            <li key={step.id} className="grid grid-cols-[auto_1fr] gap-x-3">
-              <span className="mt-0.5">{STATUS_ICONS[step.status]}</span>
-              <div className="min-w-0">
-                <p
-                  className={cn(
-                    "text-sm",
-                    step.status === "pending" && "text-muted-foreground",
-                  )}
-                >
-                  {step.label}
-                </p>
-                {step.detail && (
-                  <p className="truncate text-xs text-muted-foreground">
-                    {step.detail}
-                  </p>
-                )}
-                {step.status === "running" && step.progress !== undefined && (
-                  <Progress value={step.progress} className="mt-1.5" />
-                )}
-              </div>
-            </li>
+            <PrepStepRow
+              // Unfolded by itself when the operator has to decide.
+              key={`${step.id}-${phase === "review"}`}
+              step={step}
+              defaultOpen={phase === "review"}
+            />
           ))}
         </ol>
-
-        {warnings.length > 0 && phase !== "running" && (
-          <ScrollArea className="max-h-40 rounded-md bg-muted">
-            <ul className="grid gap-1.5 p-3 text-xs">
-              {warnings.map((warning, index) => (
-                <li key={index} className="flex gap-2">
-                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-node-light" />
-                  <span className="select-text">{warning}</span>
-                </li>
-              ))}
-            </ul>
-          </ScrollArea>
-        )}
 
         {error && (
           <p className="rounded-md bg-muted p-3 text-xs text-destructive select-text">

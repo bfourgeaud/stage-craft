@@ -16,12 +16,15 @@ export interface SceneRunHooks {
   perform: (node: SceneNode) => Promise<void>
   /** A node starts. `next` lists the nodes it leads to. */
   onNode?: (node: SceneNode, next: string[]) => void
+  /** A node is over (its cue played, its delay or trigger passed, or failed). */
+  onNodeEnd?: (node: SceneNode) => void
   onWait?: (waitingFor: WaitingFor) => void
   /**
-   * A manual trigger starts or stops waiting. Kept apart from `onWait`: a
-   * trigger can wait on one branch while a delay counts down on another.
+   * The trigger nodes waiting changed (empty: none waits). Kept apart from
+   * `onWait`: a trigger can wait on one branch while a delay counts down on
+   * another.
    */
-  onTriggerChange?: (waiting: boolean) => void
+  onTriggerChange?: (waitingNodeIds: string[]) => void
   onError?: (node: SceneNode, error: unknown) => void
 }
 
@@ -45,6 +48,7 @@ export class SceneRun {
   private paused = false
   private resumeWaiters: (() => void)[] = []
   private triggerWaiters: (() => void)[] = []
+  private waitingTriggers: string[] = []
   /** Every pending wait, released at once by `cancel`. */
   private wakers = new Set<() => void>()
   private arrivals = new Map<string, number>()
@@ -102,7 +106,8 @@ export class SceneRun {
       return false
     }
     this.releaseAll("trigger")
-    this.hooks.onTriggerChange?.(false)
+    this.waitingTriggers = []
+    this.hooks.onTriggerChange?.([])
     return true
   }
 
@@ -158,6 +163,7 @@ export class SceneRun {
       if (!this.cancelled) this.hooks.onError?.(node, error)
     }
     if (this.cancelled) return
+    this.hooks.onNodeEnd?.(node)
 
     await Promise.all(next.map((id) => this.arrive(id)))
   }
@@ -184,9 +190,8 @@ export class SceneRun {
         })
         await new Promise<void>((resolve) => {
           this.triggerWaiters.push(resolve)
-          if (this.triggerWaiters.length === 1) {
-            this.hooks.onTriggerChange?.(true)
-          }
+          this.waitingTriggers = [...this.waitingTriggers, node.id]
+          this.hooks.onTriggerChange?.(this.waitingTriggers)
         })
         if (!this.cancelled) this.hooks.onWait?.({ type: null })
         return
