@@ -34,6 +34,8 @@ export interface PrepStep {
   detail?: string
   /** 0 to 100, for steps that can measure it. */
   progress?: number
+  /** What this step found wrong, in full: shown when the step is unfolded. */
+  issues: string[]
 }
 
 interface PreparedMedia {
@@ -46,7 +48,10 @@ interface PreparedMedia {
 interface LivePrepState {
   phase: "idle" | "running" | "review" | "failed"
   steps: PrepStep[]
-  /** Problems found on the way: the operator decides whether to go on. */
+  /**
+   * Problems found on the way, all steps together: the operator decides
+   * whether to go on. Each step also keeps its own (`issues`).
+   */
   warnings: string[]
   error?: string
   /** Prepares the show, then goes live on its own if nothing is wrong. */
@@ -102,13 +107,20 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
           step.id === id ? { ...step, ...change } : step,
         ),
       }))
-    const warn = (...messages: string[]) =>
+    const warn = (id: PrepStepId, ...messages: string[]) =>
       alive() &&
-      set((state) => ({ warnings: [...state.warnings, ...messages] }))
+      set((state) => ({
+        warnings: [...state.warnings, ...messages],
+        steps: state.steps.map((step) =>
+          step.id === id
+            ? { ...step, issues: [...step.issues, ...messages] }
+            : step,
+        ),
+      }))
 
     set({
       phase: "running",
-      steps: STEPS.map((step) => ({ ...step, status: "pending" })),
+      steps: STEPS.map((step) => ({ ...step, status: "pending", issues: [] })),
       warnings: [],
       error: undefined,
     })
@@ -137,7 +149,7 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
       if (!useDMXStore.getState().isConnected) {
         problems.push("No DMX interface is connected: the lights will not respond.")
       }
-      warn(...problems)
+      warn("check", ...problems)
       update("check", {
         status: problems.length > 0 ? "warning" : "done",
         detail:
@@ -175,7 +187,7 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
           prepared.some((media) => media.id === asset.id && media.error),
         )
         if (failed.length > 0) {
-          warn(
+          warn("copy", 
             `${plural(failed.length, "media file")} could not be copied and will be read from their original location: ${listNames(failed)}.`,
           )
         }
@@ -196,7 +208,7 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
       } catch (error) {
         if (!alive()) return
         clearPlaybackPaths()
-        warn(`Media could not be copied locally: ${errorMessage(error)}.`)
+        warn("copy", `Media could not be copied locally: ${errorMessage(error)}.`)
         update("copy", {
           status: "warning",
           progress: undefined,
@@ -229,7 +241,7 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
             const names = sounds
               .filter((sound) => sound.path === path)
               .map((sound) => sound.asset.name)
-            warn(`"${names.join('", "')}" will not play: ${reason}`)
+            warn("audio", `"${names.join('", "')}" will not play: ${reason}`)
           }
           const fromDisk =
             new Set(audioPaths).size -
@@ -247,7 +259,7 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
               .join(", "),
           })
         } catch (error) {
-          warn(`Sounds could not be loaded in memory: ${errorMessage(error)}.`)
+          warn("audio", `Sounds could not be loaded in memory: ${errorMessage(error)}.`)
           update("audio", { status: "warning", detail: "Read from disk" })
         }
       }
@@ -274,10 +286,15 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
       const failedImages = await preloadProjectionImages(imagePaths)
       if (!alive()) return
       if (failedImages === null) {
-        warn("The projection window did not confirm the images: they will load when shown.")
+        warn("images", "The projection window did not confirm the images: they will load when shown.")
         update("images", { status: "warning", detail: "Not confirmed" })
       } else if (failedImages.length > 0) {
-        warn(`${plural(failedImages.length, "image")} could not be prepared.`)
+        warn(
+          "images",
+          `${plural(failedImages.length, "image")} could not be prepared: ${failedImages
+            .map((path) => path.split(/[\\/]/).pop())
+            .join(", ")}.`,
+        )
         update("images", {
           status: "warning",
           detail: `${imagePaths.length - failedImages.length} of ${imagePaths.length} ready`,
