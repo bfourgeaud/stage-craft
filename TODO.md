@@ -133,7 +133,7 @@ All jobs are in [.github/workflows/ci.yml](.github/workflows/ci.yml). Require on
 - [x] `[ci]` **Firmware**: build with `arduino-cli compile` for the Nano, fail if flash or RAM use goes over a threshold (the Nano has 2 KB of RAM), publish the `.hex` file as an artifact.
 - [x] `[ci]` **Hardware**: `kicad-cli sch erc` and `kicad-cli pcb drc` must pass; export Gerbers, drill files, BOM, PDF schematic as artifacts.
   - [x] `[hw]` Fix the 30 ERC errors so the job goes green: no-connect flags on the unused Nano pins (D0/RX, D1/TX, D4–D6, D9–D13, A0–A7, AREF, RESET, 3V3, VIN) and `PWR_FLAG` symbols on the power nets.
-  - [ ] `[hw]` Point the 3D models of the Nano, the MAX485 module and the XLR at `${KIPRJMOD}/../models/…` (they still use absolute paths to the old `Projects/DMX` folder), then add the STEP export to CI.
+  - [x] `[hw]` Point the 3D models of the Nano, the MAX485 module and the XLR at `${KIPRJMOD}/../models/…` (they still use absolute paths to the old `Projects/DMX` folder), then add the STEP export to CI.
 - [ ] `[ci]` **Protocol contract test**: a Rust test builds frames with the same code as `dmx.rs` and checks them against `protocol/` test vectors; the firmware decoding logic is compiled for the host and tested against the same vectors.
 - [x] `[ci]` Branch protection on `main`: CI must pass before merging.
 - [x] `[ci]` Dependabot or Renovate for npm, Cargo and GitHub Actions updates ([.github/dependabot.yml](.github/dependabot.yml)).
