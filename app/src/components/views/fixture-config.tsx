@@ -34,17 +34,17 @@ export function FixtureConfig() {
   )
 
   return (
-    <div className="h-full flex">
+    <div className="flex h-full">
       {/* Left column: fixture list / presets, with the inspector below */}
-      <aside className="w-80 shrink-0 border-r border-border flex flex-col bg-card">
+      <aside className="flex w-80 shrink-0 flex-col border-r border-border bg-card">
         <Tabs
           defaultValue="fixtures"
           className={cn(
             "min-h-0",
-            selectedFixture ? "basis-2/5 shrink-0" : "flex-1",
+            selectedFixture ? "shrink-0 basis-2/5" : "flex-1",
           )}
         >
-          <div className="p-3 border-b border-border flex items-center justify-between">
+          <div className="flex items-center justify-between border-b border-border p-3">
             <TabsList className="w-full">
               <TabsTrigger value="fixtures">
                 <Lightbulb className="size-4" /> Fixtures
@@ -60,7 +60,7 @@ export function FixtureConfig() {
             <ScrollArea className="min-h-0 flex-1">
               {project?.fixtures.length === 0 ? (
                 <div className="p-4 text-center">
-                  <Lightbulb className="h-8 w-8 mx-auto text-muted-foreground/30 mb-2" />
+                  <Lightbulb className="mx-auto mb-2 h-8 w-8 text-muted-foreground/30" />
                   <p className="text-xs text-muted-foreground">No fixtures</p>
                 </div>
               ) : (
@@ -74,15 +74,15 @@ export function FixtureConfig() {
                         )
                       }
                       className={cn(
-                        "w-full flex items-center gap-2 p-2 rounded-md text-left text-sm transition-colors cursor-pointer group",
+                        "group flex w-full cursor-pointer items-center gap-2 rounded-md p-2 text-left text-sm transition-colors",
                         selectedFixtureId === fixture.id
                           ? "bg-primary/10 text-primary"
                           : "hover:bg-muted",
                       )}
                     >
                       <Lightbulb className="h-4 w-4 shrink-0" />
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium truncate">{fixture.name}</p>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium">{fixture.name}</p>
                         <p className="text-[10px] text-muted-foreground">
                           Ch {fixture.startChannel} · {fixture.channelCount} ch
                         </p>
@@ -94,7 +94,7 @@ export function FixtureConfig() {
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"
+                              className="h-6 w-6 opacity-0 transition-opacity group-hover:opacity-100"
                               onClick={(e) => e.stopPropagation()}
                               title="Edit fixture"
                             >
@@ -137,9 +137,9 @@ export function FixtureConfig() {
       </aside>
 
       {/* Main Content Area */}
-      <div className="h-full min-w-0 flex-1 flex flex-col">
+      <div className="flex h-full min-w-0 flex-1 flex-col">
         {/* Header */}
-        <div className="p-4 border-b border-border flex items-center justify-between">
+        <div className="flex items-center justify-between border-b border-border p-4">
           <div>
             <h2 className="text-xl font-semibold">Fixture Configuration</h2>
             <p className="text-sm text-muted-foreground">
@@ -150,9 +150,9 @@ export function FixtureConfig() {
 
         <Tabs
           defaultValue="stage"
-          className="flex-1 min-h-0 flex flex-col overflow-hidden"
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
-          <TabsList className="px-4 py-2 border-b border-border shrink-0">
+          <TabsList className="shrink-0 border-b border-border px-4 py-2">
             <TabsTrigger value="stage" className="gap-2">
               <Theater className="h-4 w-4" />
               Stage View

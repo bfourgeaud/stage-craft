@@ -69,7 +69,9 @@ export function useCloseGuard() {
         if (usePlaybackStore.getState().isLive) {
           // Without the app, the interface holds its last frame: make it black.
           await useDMXStore.getState().emergencyStop()
-          await new Promise((resolve) => setTimeout(resolve, LAST_FRAME_DELAY_MS))
+          await new Promise((resolve) =>
+            setTimeout(resolve, LAST_FRAME_DELAY_MS),
+          )
         }
         await whenRecoveryIdle()
         await window.destroy()

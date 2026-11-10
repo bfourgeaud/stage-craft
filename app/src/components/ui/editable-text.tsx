@@ -42,7 +42,7 @@ export function EditableText({
         onBlur={handleBlur}
         onKeyDown={handleKeyDown}
         onClick={(e) => e.stopPropagation()}
-        className="h-6 py-0 px-1 text-sm focus-visible:ring-1"
+        className="h-6 px-1 py-0 text-sm focus-visible:ring-1"
       />
     )
   }
@@ -54,7 +54,7 @@ export function EditableText({
         setIsEditing(true)
       }}
       className={cn(
-        "cursor-text hover:bg-accent/50 px-1 rounded transition-colors",
+        "cursor-text rounded px-1 transition-colors hover:bg-accent/50",
         className,
       )}
     >

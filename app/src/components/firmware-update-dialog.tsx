@@ -147,7 +147,9 @@ export function FirmwareUpdateDialog({
           {isRunning ? (
             <div className="grid gap-2">
               <p className="text-xs text-muted-foreground">
-                {progress ? PHASE_LABELS[progress.phase] : PHASE_LABELS.connecting}{" "}
+                {progress
+                  ? PHASE_LABELS[progress.phase]
+                  : PHASE_LABELS.connecting}{" "}
                 Do not unplug the interface.
               </p>
               <Progress value={progress?.percent ?? 0} />

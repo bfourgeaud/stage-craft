@@ -268,7 +268,7 @@ function SceneFlow({ scene }: { scene: Scene }) {
             size={1}
             color="var(--border)"
           />
-          <Controls className="bg-card! border-border! [&>button]:bg-card! [&>button]:border-border! [&>button]:text-foreground! [&>button:hover]:bg-muted!" />
+          <Controls className="border-border! bg-card! [&>button]:border-border! [&>button]:bg-card! [&>button]:text-foreground! [&>button:hover]:bg-muted!" />
 
           {/* Add Node Panel */}
           <Panel position="top-left" className="m-4!">
@@ -285,7 +285,7 @@ function SceneFlow({ scene }: { scene: Scene }) {
                         key={type}
                         variant="outline"
                         size="sm"
-                        className={cn("text-xs gap-1.5")}
+                        className={cn("gap-1.5 text-xs")}
                         style={{
                           borderColor: `var(--${config.color})`,
                           color: `var(--${config.color})`,
@@ -313,11 +313,11 @@ function SceneFlow({ scene }: { scene: Scene }) {
                         updateScene(scene.id, { name: newName.trim() })
                       }
                     }}
-                    className="text-sm font-medium text-foreground truncate flex-1"
+                    className="flex-1 truncate text-sm font-medium text-foreground"
                   />
-                  <Pencil className="h-3 w-3 text-muted-foreground shrink-0" />
+                  <Pencil className="h-3 w-3 shrink-0 text-muted-foreground" />
                 </div>
-                <p className="text-xs text-muted-foreground mt-1">
+                <p className="mt-1 text-xs text-muted-foreground">
                   {nodes.length} nodes / {edges.length} connections
                 </p>
               </CardContent>
@@ -389,7 +389,7 @@ function Player({ scene }: { scene: Scene }) {
         </ButtonGroup>
         {isPlaying && (
           <div className="flex items-center gap-4 overflow-hidden">
-            <div className="border p-2 rounded-md bg-accent/20">
+            <div className="rounded-md border bg-accent/20 p-2">
               <p>{currentNode?.data.label}</p>
               {waitingFor && (
                 <div>

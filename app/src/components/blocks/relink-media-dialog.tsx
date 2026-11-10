@@ -24,10 +24,7 @@ import {
   checkMediaFiles,
   useMediaStatusStore,
 } from "@/lib/stores/media-status-store"
-import {
-  notify,
-  useNotificationStore,
-} from "@/lib/stores/notification-store"
+import { notify, useNotificationStore } from "@/lib/stores/notification-store"
 import { usePlaybackStore } from "@/lib/stores/playback-store"
 import { useProjectStore } from "@/lib/stores/project-store"
 import type { MediaAsset } from "@/lib/types"

@@ -73,7 +73,7 @@ export function LightPresets({ className, ...props }: ComponentProps<"div">) {
           key={preset.id}
           onClick={handleSelect(preset)}
           className={cn(
-            "hover:bg-muted cursor-pointer",
+            "cursor-pointer hover:bg-muted",
             selected === preset.id && "bg-muted",
           )}
           size={"sm"}
@@ -89,7 +89,7 @@ export function LightPresets({ className, ...props }: ComponentProps<"div">) {
               />
             </ItemTitle>
           </ItemContent>
-          <ItemActions className="opacity-0 group-hover/item:opacity-100 transition-opacity">
+          <ItemActions className="opacity-0 transition-opacity group-hover/item:opacity-100">
             <TrashIcon
               className="size-4 hover:text-destructive/50"
               onClick={handleDelete(preset.id)}

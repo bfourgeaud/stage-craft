@@ -78,7 +78,9 @@ function InterfaceDetails({
 }) {
   const health = useDMXHealthStore((state) => state.health)
   const version =
-    info.protocol === null ? info.firmware : `${info.firmware} · protocol v${info.protocol}`
+    info.protocol === null
+      ? info.firmware
+      : `${info.firmware} · protocol v${info.protocol}`
 
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-xs">
@@ -187,10 +189,7 @@ export function DMXConnectionDialog({ trigger }: { trigger?: ReactNode }) {
     }
   }, [open, isConnected])
 
-  const handleConnect = async (
-    mode: DMXConnectMode,
-    allowOutdated = false,
-  ) => {
+  const handleConnect = async (mode: DMXConnectMode, allowOutdated = false) => {
     setIsConnecting(true)
     setFailedPort(null)
     const result = await connect(selectedPort, { mode, allowOutdated })
@@ -278,7 +277,7 @@ export function DMXConnectionDialog({ trigger }: { trigger?: ReactNode }) {
                   disabled={isLoading || isConnecting}
                 >
                   <RefreshCcw
-                    className={`h-4 w-4 mr-2 ${isLoading ? "animate-spin" : ""}`}
+                    className={`mr-2 h-4 w-4 ${isLoading ? "animate-spin" : ""}`}
                   />
                   Refresh
                 </Button>

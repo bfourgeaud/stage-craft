@@ -14,9 +14,7 @@ import {
 export type DMXLinkStatus = "ok" | "no-signal" | "reconnecting"
 
 export type DMXInterfaceKind =
-  | "stagecraft-box"
-  | "enttec-usb-pro"
-  | "enttec-open-dmx"
+  "stagecraft-box" | "enttec-usb-pro" | "enttec-open-dmx"
 
 /** `open-dmx` is an explicit choice: this device cannot be identified. */
 export type DMXConnectMode = "auto" | "open-dmx"
@@ -300,8 +298,9 @@ export const useDMXStore = create<DMXState>()((set, get) => {
 
     updateFirmware: async (path) => {
       try {
-        const interfaceInfo = await runTask(`Updating firmware on ${path}…`, () =>
-          invoke<DMXInterfaceInfo>("update_dmx_firmware", { path }),
+        const interfaceInfo = await runTask(
+          `Updating firmware on ${path}…`,
+          () => invoke<DMXInterfaceInfo>("update_dmx_firmware", { path }),
         )
         setConnected(path, interfaceInfo)
         notify({

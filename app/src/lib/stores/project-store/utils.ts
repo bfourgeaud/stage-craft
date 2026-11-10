@@ -5,7 +5,10 @@ import { ProjectState, ProjectUpdater } from "./types"
 type DraftSetter = (recipe: (state: Draft<ProjectState>) => void) => void
 
 // Cette fonction sera utilisée par tes slices
-export const applyProjectChange = (set: DraftSetter, recipe: ProjectUpdater) => {
+export const applyProjectChange = (
+  set: DraftSetter,
+  recipe: ProjectUpdater,
+) => {
   set((state: Draft<ProjectState>) => {
     if (!state.project) return
 
