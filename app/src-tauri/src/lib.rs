@@ -1,5 +1,7 @@
 mod audio;
 mod dmx;
+mod enttec;
+mod firmware_update;
 mod title_bar;
 mod video;
 use dmx::DmxManager;
@@ -32,11 +34,13 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             dmx::list_serial_ports,
             dmx::open_dmx_port,
+            dmx::update_dmx_firmware,
             dmx::update_dmx_universe,
             dmx::close_dmx_port,
             dmx::get_dmx_state,
             dmx::start_dmx_transition,
             dmx::set_dmx_master,
+            dmx::set_dmx_output_channels,
             video::get_available_monitors,
             video::open_projection_window,
             video::close_projection_window,

@@ -27,6 +27,8 @@ export enum Events {
   SET_MEDIA_VOLUME = "set-media-volume",
   APP_NOTIFICATION = "app-notification",
   DMX_LINK = "dmx-link",
+  DMX_HEALTH = "dmx-health",
+  DMX_FIRMWARE_PROGRESS = "dmx-firmware-progress",
 }
 
 export const DEFAULT_TRANSITION: Transition = {

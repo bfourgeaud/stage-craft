@@ -1,4 +1,6 @@
-# Continuous integration: runs on every push and every pull request.
+# Continuous integration: runs on every pull request and every push to `main`.
+# A branch without a pull request is not checked: open a draft PR, or start the
+# workflow by hand.
 #
 # Only the jobs for the parts that changed are run (see the `changes` job).
 # Editing this file runs every job.
@@ -14,7 +16,7 @@ name: CI
 
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -54,6 +56,7 @@ jobs:
             firmware:
               - "firmware/**"
               - "protocol/**"
+              - "app/src-tauri/firmware/**"
               - ".github/workflows/ci.yml"
             hardware:
               - "hardware/pcb/**"
@@ -184,6 +187,10 @@ jobs:
       MAX_RAM_PERCENT: 75
     steps:
       - uses: actions/checkout@v7
+
+      # The app embeds a compiled copy of the firmware for its update feature.
+      - name: Check the firmware embedded in the app is up to date
+        run: node app/scripts/bundle-firmware.mjs --check
 
       - uses: arduino/setup-arduino-cli@v2
 
