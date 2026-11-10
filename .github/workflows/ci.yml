@@ -1,4 +1,6 @@
-# Continuous integration: runs on every push and every pull request.
+# Continuous integration: runs on every pull request and every push to `main`.
+# A branch without a pull request is not checked: open a draft PR, or start the
+# workflow by hand.
 #
 # Only the jobs for the parts that changed are run (see the `changes` job).
 # Editing this file runs every job.
@@ -14,7 +16,7 @@ name: CI
 
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 

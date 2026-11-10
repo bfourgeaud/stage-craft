@@ -62,7 +62,7 @@ Pour le Rust seul : `cargo check` dans `src-tauri/`. Les tests Rust (`cargo test
 
 ### Intégration continue
 
-[.github/workflows/ci.yml](.github/workflows/ci.yml) tourne à chaque push et à chaque PR, et ne lance que les jobs des briques modifiées. Pour qu'un changement passe la CI :
+[.github/workflows/ci.yml](.github/workflows/ci.yml) tourne à chaque PR et à chaque push sur `main`, et ne lance que les jobs des briques modifiées. Une branche sans PR n'est pas vérifiée (ouvrir une PR en brouillon, ou lancer le workflow à la main). Pour qu'un changement passe la CI :
 
 - **App** : `pnpm check`, `vite build`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` et `cargo test` (Linux et Windows). Lance `cargo fmt` avant de committer du Rust.
 - `dmx.rs` et `audio.rs` interdisent `unwrap` / `expect` (`#![deny(clippy::unwrap_used, clippy::expect_used)]`) : utiliser `lock_or_recover` pour les mutex et propager les erreurs. Une exception doit être justifiée par un `#[allow]` commenté.
