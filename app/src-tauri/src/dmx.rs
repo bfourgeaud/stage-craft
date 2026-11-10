@@ -1070,10 +1070,10 @@ pub fn emergency_stop(
 
 // --- Moteur d'émission ---------------------------------------------------------
 
-/// Calcule l'univers intermédiaire à un instant T
+/// Calcule l'univers intermédiaire à l'instant `now`.
 /// Retourne (L'univers calculé, si la transition est terminée)
-fn interpolate_state(t: &Transition) -> (Vec<u8>, bool) {
-    let elapsed = t.start_time.elapsed().as_secs_f32();
+fn interpolate_state(t: &Transition, now: Instant) -> (Vec<u8>, bool) {
+    let elapsed = now.saturating_duration_since(t.start_time).as_secs_f32();
     let duration = t.duration.as_secs_f32();
 
     // On sature le progrès à 1.0
@@ -1219,7 +1219,7 @@ fn output_tick(manager: &DmxManager, health: &mut WriteHealth, emit: &dyn Fn(Dmx
     {
         let mut trans_lock = lock_or_recover(&manager.current_transition);
         if let Some(t) = trans_lock.as_ref() {
-            let (computed_universe, is_finished) = interpolate_state(t);
+            let (computed_universe, is_finished) = interpolate_state(t, Instant::now());
 
             // Mettre à jour l'univers réel avec le calcul de l'interpolation
             *lock_or_recover(&manager.universe) = computed_universe;
@@ -1900,6 +1900,175 @@ mod tests {
         let result = probe_widget(&mut port, SHORT_PROBE);
         let wire = written.lock().unwrap().clone();
         (result, wire)
+    }
+
+    // --- Easing et interpolation ---------------------------------------------
+
+    const EASINGS: [&str; 4] = ["linear", "ease-in", "ease-out", "ease-in-out"];
+
+    fn assert_close(actual: f32, expected: f32) {
+        assert!(
+            (actual - expected).abs() < 1e-6,
+            "attendu {expected}, obtenu {actual}"
+        );
+    }
+
+    #[test]
+    fn every_easing_starts_at_zero_and_ends_at_one() {
+        for easing in EASINGS {
+            assert_close(apply_easing(0.0, easing), 0.0);
+            assert_close(apply_easing(1.0, easing), 1.0);
+        }
+    }
+
+    #[test]
+    fn easing_values_at_midpoint() {
+        assert_close(apply_easing(0.5, "linear"), 0.5);
+        assert_close(apply_easing(0.5, "ease-in"), 0.25);
+        assert_close(apply_easing(0.5, "ease-out"), 0.75);
+        assert_close(apply_easing(0.5, "ease-in-out"), 0.5);
+        assert_close(apply_easing(0.25, "ease-in-out"), 0.125);
+        assert_close(apply_easing(0.75, "ease-in-out"), 0.875);
+    }
+
+    /// Un fondu ne doit jamais repartir en arrière ni sortir de [0, 1] :
+    /// sinon une lampe clignote pendant la transition.
+    #[test]
+    fn every_easing_is_monotonic_and_bounded() {
+        for easing in EASINGS {
+            let mut previous = 0.0;
+            for step in 0..=1000 {
+                let value = apply_easing(step as f32 / 1000.0, easing);
+                assert!(
+                    (0.0..=1.0).contains(&value),
+                    "{easing}: {value} hors bornes"
+                );
+                assert!(value >= previous, "{easing} décroît au pas {step}");
+                previous = value;
+            }
+        }
+    }
+
+    #[test]
+    fn ease_in_out_is_symmetric() {
+        for step in 0..=100 {
+            let t = step as f32 / 100.0;
+            let sum = apply_easing(t, "ease-in-out") + apply_easing(1.0 - t, "ease-in-out");
+            assert!((sum - 1.0).abs() < 1e-5, "asymétrie à t = {t}");
+        }
+    }
+
+    #[test]
+    fn unknown_easing_falls_back_to_linear() {
+        for t in [0.0, 0.3, 0.5, 0.9, 1.0] {
+            assert_close(apply_easing(t, "bounce"), t);
+            assert_close(apply_easing(t, ""), t);
+        }
+    }
+
+    fn transition(start: Vec<u8>, target: Vec<u8>, duration_ms: u64, easing: &str) -> Transition {
+        Transition {
+            start_universe: start,
+            target_universe: target,
+            start_time: Instant::now(),
+            duration: Duration::from_millis(duration_ms),
+            easing: easing.into(),
+        }
+    }
+
+    fn at(t: &Transition, elapsed_ms: u64) -> (Vec<u8>, bool) {
+        interpolate_state(t, t.start_time + Duration::from_millis(elapsed_ms))
+    }
+
+    #[test]
+    fn interpolation_starts_from_the_current_state() {
+        let t = transition(vec![10; 512], vec![200; 512], 1000, "linear");
+        let (universe, finished) = at(&t, 0);
+        assert_eq!(universe.len(), 512);
+        assert!(universe.iter().all(|&v| v == 10));
+        assert!(!finished);
+    }
+
+    #[test]
+    fn linear_interpolation_halfway_rounds_to_nearest() {
+        let t = transition(vec![0; 512], vec![255; 512], 1000, "linear");
+        let (universe, finished) = at(&t, 500);
+        assert!(universe.iter().all(|&v| v == 128), "127.5 arrondi à 128");
+        assert!(!finished);
+    }
+
+    #[test]
+    fn interpolation_fades_down_as_well_as_up() {
+        let mut start = vec![0; 512];
+        let mut target = vec![0; 512];
+        start[0] = 200; // descend
+        target[1] = 200; // monte
+        start[2] = 77; // ne bouge pas
+        target[2] = 77;
+        let t = transition(start, target, 1000, "linear");
+        let (universe, _) = at(&t, 250);
+        assert_eq!(&universe[..3], &[150, 50, 77]);
+    }
+
+    #[test]
+    fn interpolation_follows_the_easing() {
+        let t = transition(vec![0; 512], vec![200; 512], 1000, "ease-in");
+        assert_eq!(at(&t, 500).0[0], 50);
+        let t = transition(vec![0; 512], vec![200; 512], 1000, "ease-out");
+        assert_eq!(at(&t, 500).0[0], 150);
+    }
+
+    #[test]
+    fn interpolation_ends_exactly_on_target() {
+        let target: Vec<u8> = (0..512).map(|i| (i % 256) as u8).collect();
+        let t = transition(vec![255; 512], target.clone(), 1000, "ease-in-out");
+        let (universe, finished) = at(&t, 1000);
+        assert_eq!(universe, target);
+        assert!(finished);
+
+        // Une frame en retard ne dépasse pas la cible.
+        let (universe, finished) = at(&t, 5000);
+        assert_eq!(universe, target);
+        assert!(finished);
+    }
+
+    #[test]
+    fn zero_duration_jumps_to_target() {
+        let t = transition(vec![0; 512], vec![99; 512], 0, "linear");
+        let (universe, finished) = at(&t, 0);
+        assert!(universe.iter().all(|&v| v == 99));
+        assert!(finished);
+    }
+
+    /// Une horloge qui semble revenir avant le début ne doit pas paniquer.
+    #[test]
+    fn time_before_start_stays_on_start_state() {
+        let t = transition(vec![30; 512], vec![90; 512], 1000, "linear");
+        let earlier = t.start_time.checked_sub(Duration::from_millis(10));
+        if let Some(earlier) = earlier {
+            let (universe, finished) = interpolate_state(&t, earlier);
+            assert!(universe.iter().all(|&v| v == 30));
+            assert!(!finished);
+        }
+    }
+
+    /// Des univers incomplets sont complétés par des zéros, jamais d'accès hors bornes.
+    #[test]
+    fn short_universes_are_padded_with_zeros() {
+        let t = transition(vec![100; 3], vec![200; 5], 1000, "linear");
+        let (universe, _) = at(&t, 500);
+        assert_eq!(universe.len(), 512);
+        assert_eq!(&universe[..6], &[150, 150, 150, 100, 100, 0]);
+        assert!(universe[5..].iter().all(|&v| v == 0));
+    }
+
+    #[test]
+    fn output_tick_clears_a_finished_transition() {
+        let manager = new_manager();
+        manager.begin_transition(vec![60; 512], 0, "linear".into());
+        tick(&manager);
+        assert!(lock_or_recover(&manager.current_transition).is_none());
+        assert!(lock_or_recover(&manager.universe).iter().all(|&v| v == 60));
     }
 
     /// Régression : `set_universe` pendant une transition en cours ne doit pas

@@ -153,9 +153,9 @@ All jobs are in [.github/workflows/ci.yml](.github/workflows/ci.yml). Require on
 
 Start with the parts where a bug shows on stage.
 
-- [ ] `[app]` **P0 – Rust unit tests**: easing and interpolation, frame building (start byte, label, length, 512 bytes, end byte), lock behaviour under concurrent calls (regression test for the deadlock). Done except easing and interpolation.
+- [x] `[app]` **P0 – Rust unit tests**: easing and interpolation, frame building (start byte, label, length, 512 bytes, end byte), lock behaviour under concurrent calls (regression test for the deadlock). Easing and interpolation are tested in `dmx.rs` (bounds, monotony, rounding, end on target, zero duration, short universes).
 - [x] `[app]` **P0 – Playback engine tests** (Vitest): scene graph traversal, auto-follow, delays, manual triggers, stop, blackout, with Tauri `invoke` mocked. Done in `scene-run.test.ts` and `playback-store.test.ts` (with a real scene of `demo-v2.theatre`); the blackout itself is tested in Rust.
-- [ ] `[app]` **P0 – Project file tests**: load, migrate and save the real `.theatre` files; save → load must give back the same project.
+- [x] `[app]` **P0 – Project file tests**: load, migrate and save the real `.theatre` files; save → load must give back the same project. Done in `project-file.test.ts`, with relative media paths, backups and damaged files.
 - [ ] `[app]` P1 – End-to-end tests of the main user flows with WebdriverIO and `tauri-driver`.
 - [ ] `[fw][ci]` P1 – **Hardware-in-the-loop bench**: a self-hosted runner with an interface board connected to a second Nano running `DMX_receive`; CI sends known universes and checks what comes out on the DMX line.
 - [ ] `[app]` P0 – **Soak test** before every release: an 8-hour automatic show loop with the real interface, checking memory, frame rate and logs.
