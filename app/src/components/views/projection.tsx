@@ -1,4 +1,5 @@
 import { Events } from "@/lib/constants"
+import type { ImagesPreloaded, PreloadImagesRequest } from "@/lib/live-media"
 import { MediaAsset } from "@/lib/types"
 import { convertFileSrc } from "@tauri-apps/api/core"
 import { emit, listen } from "@tauri-apps/api/event"
@@ -15,19 +16,59 @@ export interface ShowMediaEvent {
   timestamp?: number
 }
 
+// Images decoded in advance, kept for as long as the window lives (the live).
+const readyImages = new Map<string, HTMLImageElement>()
+const IMAGE_WAIT_LIMIT_MS = 10_000
+
+const prepareImage = async (src: string) => {
+  if (readyImages.has(src)) return
+  const image = new Image()
+  image.src = src
+  await image.decode()
+  readyImages.set(src, image)
+}
+
 export const Projection = () => {
   const [currentMedia, setCurrentMedia] = useState<ShowMediaEvent | null>({
     asset: { type: "color", value: "black" },
   })
 
   const videoRef = useRef<HTMLVideoElement>(null)
+  // A newer cue wins over an image that is still being decoded.
+  const showRequest = useRef(0)
 
   useEffect(() => {
     const setupListeners = async () => {
       // 1. SHOW / CHANGE MEDIA
-      const unlistenShow = await listen(Events.SHOW_MEDIA, (event: any) => {
-        setCurrentMedia(event.payload as ShowMediaEvent)
+      const unlistenShow = await listen(Events.SHOW_MEDIA, async (event: any) => {
+        const payload = event.payload as ShowMediaEvent
+        const request = ++showRequest.current
+        if (payload.asset.type === "image") {
+          // The previous picture stays on screen until this one can be drawn:
+          // no black frame while a file loads, and the fade starts on time.
+          await Promise.race([
+            prepareImage(convertUrl(payload.asset.url)).catch(() => {}),
+            new Promise((resolve) => setTimeout(resolve, IMAGE_WAIT_LIMIT_MS)),
+          ])
+          if (request !== showRequest.current) return
+        }
+        setCurrentMedia(payload)
       })
+
+      const unlistenPreload = await listen<PreloadImagesRequest>(
+        Events.PRELOAD_IMAGES,
+        async ({ payload: { requestId, paths } }) => {
+          const failed: string[] = []
+          // One at a time: decoding them all at once would spike the memory.
+          for (const path of paths) {
+            await prepareImage(convertUrl(path)).catch(() => failed.push(path))
+          }
+          emit(Events.IMAGES_PRELOADED, {
+            requestId,
+            failed,
+          } satisfies ImagesPreloaded)
+        },
+      )
 
       // 2. PAUSE
       const unlistenPause = await listen(Events.PAUSE_MEDIA, () => {
@@ -41,6 +82,7 @@ export const Projection = () => {
 
       // 4. STOP
       const unlistenStop = await listen(Events.STOP_MEDIA, () => {
+        showRequest.current++
         setCurrentMedia(null)
       })
 
@@ -51,9 +93,13 @@ export const Projection = () => {
         }
       })
 
+      // Only now can the main window talk to us: an event sent earlier is lost.
+      emit(Events.PROJECTION_READY)
+
       // Nettoyage de tous les listeners
       return () => {
         unlistenShow()
+        unlistenPreload()
         unlistenPause()
         unlistenResume()
         unlistenStop()
@@ -62,9 +108,6 @@ export const Projection = () => {
     }
 
     const cleanup = setupListeners()
-
-    // Signalement au main que tout est prêt
-    emit(Events.PROJECTION_READY)
 
     return () => {
       cleanup.then((f) => f?.())

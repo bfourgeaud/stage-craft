@@ -224,7 +224,7 @@ const describeProblem = (issue: z.core.$ZodIssue, value: unknown) => {
   }
 }
 
-const findBrokenReferences = (project: Project) => {
+export const findBrokenReferences = (project: Project) => {
   const assetIds = new Set(project.mediaAssets.map((asset) => asset.id))
   const presetIds = new Set(project.presets.map((preset) => preset.id))
   const warnings: string[] = []

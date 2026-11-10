@@ -80,6 +80,7 @@ Pour le Rust seul : `cargo check` dans `src-tauri/`. Les tests Rust (`cargo test
 - [audio.rs](app/src-tauri/src/audio.rs) : lecture audio avec `rodio` (play, pause, resume, stop par asset, volume par piste et volume master).
 - [video.rs](app/src-tauri/src/video.rs) : liste des écrans, ouverture et fermeture de la fenêtre `projection` sur l'écran choisi.
 - [media.rs](app/src-tauri/src/media.rs) : vérification en arrière-plan de la présence des médias, avec délai maximal (partages réseau).
+- [live_media.rs](app/src-tauri/src/live_media.rs) : avant le live, copie des médias situés sur un partage réseau ou un support amovible dans un cache local (réutilisé tant que le fichier source ne change pas). Les sons sont ensuite chargés en mémoire (`preload_audio` dans `audio.rs`) et les images décodées dans la fenêtre de projection ; tout passe par le modal de préparation ([live-prep-store.ts](app/src/lib/stores/live-prep-store.ts)).
 - [project_pack.rs](app/src-tauri/src/project_pack.rs) : export et import des `.theatrepack` (zip non compressé : un `.theatre` à la racine et les médias sous `Media/`).
 
 ### Frontend React — [src/](app/src/)

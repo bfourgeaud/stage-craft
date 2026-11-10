@@ -16,9 +16,11 @@ import { emit } from "@tauri-apps/api/event"
 import { create } from "zustand"
 import { Events } from "../constants"
 import { decompressUniverse } from "../dmx-utils"
+import { forPlayback } from "../live-media"
 import { openProjectionWindow, selectPlaybackScreen } from "../screen-utils"
 import { runTask } from "./activity-store"
 import { useDMXStore } from "./dmx-store"
+import { releaseLiveMedia, useLivePrepStore } from "./live-prep-store"
 import { errorMessage, notify } from "./notification-store"
 import { useProjectStore } from "./project-store"
 
@@ -112,16 +114,16 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
     }
   },
 
-  goLive: () =>
-    get()
-      .init()
-      .then((success) => success && set({ isLive: true })),
+  // The preparation dialog checks the project, copies and preloads the media,
+  // opens the projection window, then sets `isLive`.
+  goLive: () => void useLivePrepStore.getState().start(),
 
   quit: () =>
     get()
       .stop()
       .finally(() => {
         invoke("close_projection_window")
+        releaseLiveMedia()
         set({ isLive: false })
       }),
 
@@ -250,7 +252,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
       const initialVol = 1
       await invoke("play_audio", {
         assetId: asset.id,
-        path: asset.url,
+        path: forPlayback(asset).url,
         volume: initialVol,
         loopAsset: false,
       })
@@ -277,7 +279,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
       const initialVol = 1
       const masterFactor = get().masterVolume / 100
       await emit(Events.SHOW_MEDIA, {
-        asset,
+        asset: forPlayback(asset),
         fadeIn: 0.5,
         loop: false,
         volume: asset.type === "video" ? initialVol * masterFactor : 0,
@@ -452,7 +454,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
             if (!asset) break
             await invoke("play_audio", {
               assetId: asset.id,
-              path: asset.url,
+              path: forPlayback(asset).url,
               volume: data.volume,
               loopAsset: data.loop,
             })
@@ -526,7 +528,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
             } else {
               const asset = project.mediaAssets.find((a) => a.id === data.assetId)
               if (!asset) break
-              projectionAsset = asset
+              projectionAsset = forPlayback(asset)
             }
 
             const videoRelativeVol = data.volume ?? 1
