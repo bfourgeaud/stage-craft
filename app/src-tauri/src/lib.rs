@@ -52,6 +52,8 @@ pub fn run() {
 
             // Les threads DMX ont besoin de l'AppHandle pour prévenir l'interface
             dmx::spawn_dmx_thread(app.state::<DmxManager>().inner(), app.handle().clone());
+            // Reports the sounds played to the end (`audio-ended`).
+            audio::spawn_end_watcher(app.handle().clone());
 
             if let Some(window) = app.get_webview_window("main") {
                 title_bar::apply_app_colors(&window);

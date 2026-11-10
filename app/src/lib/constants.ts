@@ -35,6 +35,10 @@ export enum Events {
   PLAY_MEDIA = "play-media",
   PAUSE_MEDIA = "pause-media",
   STOP_MEDIA = "stop-media",
+  /** Projection → main window: a video played to its end. */
+  MEDIA_ENDED = "media-ended",
+  /** Rust → main window: a sound ended (`audio.rs`, `AudioEnded`). */
+  AUDIO_ENDED = "audio-ended",
   PROJECTION_READY = "projection-ready",
   SET_MEDIA_VOLUME = "set-media-volume",
   APP_NOTIFICATION = "app-notification",
