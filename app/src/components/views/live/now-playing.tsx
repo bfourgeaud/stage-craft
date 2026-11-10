@@ -2,13 +2,15 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardHeader, CardTitle } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
-import { ScrollArea } from "@/components/ui/scroll-area"
 import { Slider } from "@/components/ui/slider"
 import {
   formatTime,
   useAudioProgress,
+  useVideoProgressStore,
   type AudioProgress,
 } from "@/hooks/use-audio-progress"
+import { forPlayback } from "@/lib/live-media"
+import { mediaSrc } from "@/lib/media-src"
 import {
   DEFAULT_FADE_OUT_S,
   usePlaybackStore,
@@ -34,7 +36,10 @@ import {
   Video,
   Volume2,
 } from "lucide-react"
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
+import { StageOverview } from "../stage-overview"
+import { FillScrollArea } from "./fill-scroll-area"
+import { PreviewBox } from "./preview-box"
 
 /** A projection without a media: a solid colour. */
 const COLOUR_ASSET: MediaAsset = {
@@ -64,13 +69,27 @@ export function NowPlaying() {
         </CardTitle>
       </CardHeader>
       <div className="relative min-h-0 flex-1">
-        <ScrollArea className="absolute inset-0">
+        <FillScrollArea>
           <div className="space-y-4 p-3">
             <Section icon={<Lightbulb />} title="Light">
+              <PreviewBox title="Stage">
+                <StageOverview readOnly className="rounded-md border" />
+              </PreviewBox>
               {light ? (
                 <LightRow process={light} />
               ) : (
                 <Empty>No preset played yet</Empty>
+              )}
+            </Section>
+
+            <Section icon={<Video />} title="Projection">
+              <PreviewBox title="Projection">
+                <ProjectionPreview process={projection} />
+              </PreviewBox>
+              {projection ? (
+                <ProjectionRow process={projection} />
+              ) : (
+                <Empty>Black screen</Empty>
               )}
             </Section>
 
@@ -91,16 +110,8 @@ export function NowPlaying() {
                 <Empty>Silence</Empty>
               )}
             </Section>
-
-            <Section icon={<Video />} title="Projection">
-              {projection ? (
-                <ProjectionRow process={projection} />
-              ) : (
-                <Empty>Black screen</Empty>
-              )}
-            </Section>
           </div>
-        </ScrollArea>
+        </FillScrollArea>
       </div>
     </Card>
   )
@@ -172,31 +183,109 @@ function SoundRow({
       canPause
       canSetVolume
     >
-      <div className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
-        <span>{formatTime(position)}</span>
-        <Progress
-          value={duration ? Math.min(100, (position / duration) * 100) : 0}
-          className="h-1.5 flex-1"
-        />
-        <span>
-          {duration ? `-${formatTime(duration - position)}` : "--:--"}
-        </span>
-      </div>
+      <ProgressLine positionMs={position} durationMs={duration} />
     </MediaCard>
   )
 }
 
-function ProjectionRow({ process }: { process: ActiveProcess }) {
-  const asset = useAsset(process.mediaId)
-  const colour = useProjectStore((s) => {
-    if (process.mediaId) return undefined
+/** Elapsed time, bar, and time left (when the length is known). */
+function ProgressLine({
+  positionMs,
+  durationMs,
+}: {
+  positionMs: number
+  durationMs: number | null
+}) {
+  return (
+    <div className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
+      <span>{formatTime(positionMs)}</span>
+      <Progress
+        value={durationMs ? Math.min(100, (positionMs / durationMs) * 100) : 0}
+        className="h-1.5 flex-1"
+      />
+      <span>
+        {durationMs ? `-${formatTime(durationMs - positionMs)}` : "--:--"}
+      </span>
+    </div>
+  )
+}
+
+/** What the audience sees, from the media and the cue (not a live capture). */
+function ProjectionPreview({ process }: { process?: ActiveProcess }) {
+  const asset = useAsset(process?.mediaId)
+  const colour = useCueColour(process)
+  const src = asset ? mediaSrc(forPlayback(asset).url) : undefined
+  // The file may be unreadable here even when the projection shows it.
+  const [failedSrc, setFailedSrc] = useState<string>()
+
+  let content: ReactNode = null
+  if (asset && src === failedSrc) {
+    content = (
+      <span className="absolute inset-0 flex items-center justify-center px-2 text-center text-xs text-white/60">
+        {asset.name}: no preview
+      </span>
+    )
+  } else if (asset?.type === "image") {
+    content = (
+      <img
+        src={src}
+        alt=""
+        onError={() => setFailedSrc(src)}
+        className="size-full object-contain"
+      />
+    )
+  } else if (asset?.type === "video") {
+    // The first frame: a second player kept in sync would cost decoding
+    // power during the show for a thumbnail.
+    content = (
+      <>
+        <video
+          src={`${src}#t=0.5`}
+          muted
+          preload="metadata"
+          onError={() => setFailedSrc(src)}
+          className="size-full object-contain"
+        />
+        <span className="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-white">
+          <Video className="size-3" />
+          Video
+        </span>
+      </>
+    )
+  } else if (colour) {
+    content = <div className="size-full" style={{ backgroundColor: colour }} />
+  }
+
+  return (
+    <div className="relative size-full bg-black">
+      {content ?? (
+        <span className="absolute inset-0 flex items-center justify-center text-xs text-white/50">
+          Black screen
+        </span>
+      )}
+    </div>
+  )
+}
+
+/** The colour of a projection cue in colour mode. */
+function useCueColour(process?: ActiveProcess) {
+  return useProjectStore((s) => {
+    if (!process || process.mediaId) return undefined
     const node = s.project?.scenes
       .flatMap((scene) => scene.nodes)
       .find((n) => n.id === process.nodeId)
     return (node?.data as VideoData | undefined)?.color
   })
+}
+
+function ProjectionRow({ process }: { process: ActiveProcess }) {
+  const asset = useAsset(process.mediaId)
+  const colour = useCueColour(process)
   const isVideo = asset?.type === "video"
   const icon = asset ? isVideo ? <Video /> : <ImageIcon /> : <Palette />
+  const video = useVideoProgressStore((s) =>
+    s.progress?.playId === process.playId ? s.progress : null,
+  )
 
   return (
     <MediaCard
@@ -207,10 +296,10 @@ function ProjectionRow({ process }: { process: ActiveProcess }) {
       canPause={isVideo}
       canSetVolume={isVideo}
     >
-      {colour && (
-        <span
-          className="block h-3 w-full rounded-sm border"
-          style={{ backgroundColor: colour }}
+      {isVideo && (
+        <ProgressLine
+          positionMs={video?.positionMs ?? 0}
+          durationMs={video?.durationMs ?? null}
         />
       )}
     </MediaCard>
