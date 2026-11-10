@@ -35,6 +35,13 @@ Found in a code review of `src-tauri/src/dmx.rs` and the live view.
 - [x] `[app]` **`println!` on every frame during a transition** (`interpolate_state`). Remove it, or move it behind a debug log level.
 - [x] `[app]` **Master intensity conflicts with playback.** The master fader sends a full universe with `update_dmx_universe`, which cancels any running transition, and the next preset then overwrites the master. Apply the master inside the Rust output thread, as a last stage just before sending.
 - [x] `[app]` Interface messages (`[STATUS]`, `[ERROR]`) only go to the terminal. Emit them as Tauri events so the UI shows the real link state, not just "port open".
+- [x] `[app]` **Playback engine bugs** (found in a review of `playback-store.ts`, fixed with the scene engine in [scene-run.ts](app/src/lib/playback/scene-run.ts)):
+  - Pausing during a delay, or while a cue was starting, lost the rest of the scene: nothing went on after resume.
+  - A cue that failed (missing sound file, deleted preset) stopped its branch, and the error went unreported.
+  - A node with several incoming edges (a join, frequent in real projects) ran once per branch, so the cues after it were played several times.
+  - Replaying the scene running, or a Stop just before an auto-follow, left two runs going in parallel; a trigger left waiting never released its promise.
+  - A sound still opening when Stop was pressed started after the stop.
+  - The Next button and `→` were disabled while a delay counted down on another branch; the delay progress bar assumed 10 s.
 
 ---
 
@@ -120,7 +127,7 @@ Run only the jobs for the folders that changed (path filters).
 
 All jobs are in [.github/workflows/ci.yml](.github/workflows/ci.yml). Require only the `CI OK` check in branch protection.
 
-- [ ] `[ci]` **App**: `pnpm install --frozen-lockfile`, `pnpm check`, ESLint, Prettier, Vitest; `cargo fmt --check`, `cargo clippy -- -D warnings` (with a lint that forbids `unwrap` in `dmx.rs` and `audio.rs`), `cargo test`. Done except ESLint, Prettier and Vitest, which are not set up in `app/` yet: the CI already runs the `lint`, `format:check` and `test` scripts as soon as they exist in `package.json`.
+- [ ] `[ci]` **App**: `pnpm install --frozen-lockfile`, `pnpm check`, ESLint, Prettier, Vitest; `cargo fmt --check`, `cargo clippy -- -D warnings` (with a lint that forbids `unwrap` in `dmx.rs` and `audio.rs`), `cargo test`. Done except ESLint and Prettier, which are not set up in `app/` yet: the CI already runs the `lint` and `format:check` scripts as soon as they exist in `package.json`. Vitest runs with `pnpm test`.
 - [x] `[ci]` **Firmware**: build with `arduino-cli compile` for the Nano, fail if flash or RAM use goes over a threshold (the Nano has 2 KB of RAM), publish the `.hex` file as an artifact.
 - [x] `[ci]` **Hardware**: `kicad-cli sch erc` and `kicad-cli pcb drc` must pass; export Gerbers, drill files, BOM, PDF schematic as artifacts.
   - [x] `[hw]` Fix the 30 ERC errors so the job goes green: no-connect flags on the unused Nano pins (D0/RX, D1/TX, D4–D6, D9–D13, A0–A7, AREF, RESET, 3V3, VIN) and `PWR_FLAG` symbols on the power nets.
@@ -142,10 +149,10 @@ All jobs are in [.github/workflows/ci.yml](.github/workflows/ci.yml). Require on
 
 ## 7. Tests (P0 / P1)
 
-There are no automated tests yet. Start with the parts where a bug shows on stage.
+Start with the parts where a bug shows on stage.
 
-- [ ] `[app]` **P0 – Rust unit tests**: easing and interpolation, frame building (start byte, label, length, 512 bytes, end byte), lock behaviour under concurrent calls (regression test for the deadlock).
-- [ ] `[app]` **P0 – Playback engine tests** (Vitest): scene graph traversal, auto-follow, delays, manual triggers, stop, blackout, with Tauri `invoke` mocked.
+- [ ] `[app]` **P0 – Rust unit tests**: easing and interpolation, frame building (start byte, label, length, 512 bytes, end byte), lock behaviour under concurrent calls (regression test for the deadlock). Done except easing and interpolation.
+- [x] `[app]` **P0 – Playback engine tests** (Vitest): scene graph traversal, auto-follow, delays, manual triggers, stop, blackout, with Tauri `invoke` mocked. Done in `scene-run.test.ts` and `playback-store.test.ts` (with a real scene of `Passeport.theatre`); the blackout itself is tested in Rust.
 - [ ] `[app]` **P0 – Project file tests**: load, migrate and save the real `.theatre` files; save → load must give back the same project.
 - [ ] `[app]` P1 – End-to-end tests of the main user flows with WebdriverIO and `tauri-driver`.
 - [ ] `[fw][ci]` P1 – **Hardware-in-the-loop bench**: a self-hosted runner with an interface board connected to a second Nano running `DMX_receive`; CI sends known universes and checks what comes out on the DMX line.
