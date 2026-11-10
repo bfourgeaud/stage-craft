@@ -81,7 +81,7 @@ export function MediaBrowser({ info }: { info: LiveInfo }) {
   ]
 
   return (
-    <Card className="min-h-0 flex-[2] gap-0 py-0">
+    <Card className="min-h-0 flex-1 gap-0 py-0">
       <Tabs defaultValue="scene" className="min-h-0 flex-1 gap-0">
         <div className="@container/media flex flex-wrap items-center gap-2 border-b px-3 py-2">
           <TabsList>

@@ -4,12 +4,11 @@ import { Card } from "@/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { usePlaybackStore } from "@/lib/stores/playback-store"
 import { useProjectStore } from "@/lib/stores/project-store"
-import type { ActiveProcess, Scene, StartData } from "@/lib/types"
+import type { Scene, StartData } from "@/lib/types"
 import { cn } from "@/lib/utils"
-import { format } from "date-fns"
-import { FastForward, LayoutGrid, ListOrdered, Square } from "lucide-react"
-import { BaseNode } from "../../nodes/base-node"
+import { FastForward, ListOrdered, Workflow } from "lucide-react"
 import { FillScrollArea } from "./fill-scroll-area"
+import { SceneGraph } from "./scene-graph"
 import type { LiveInfo } from "./use-live-status"
 
 type SceneState = "playing" | "next" | "done" | "upcoming"
@@ -29,10 +28,9 @@ function useSceneStates(info: LiveInfo) {
   }
 }
 
-/** The scenes of the show: running order, quick access, cues on stage. */
+/** The scenes of the show: running order, and the graph of the scene. */
 export function ShowPanel({ info }: { info: LiveInfo }) {
   const scenes = useProjectStore((s) => s.project?.scenes) ?? []
-  const activeProcesses = usePlaybackStore((s) => s.activeProcesses)
   const requestScene = usePlaybackStore((s) => s.requestScene)
   const stateOf = useSceneStates(info)
   const currentSceneId = usePlaybackStore((s) => s.currentSceneId)
@@ -40,9 +38,14 @@ export function ShowPanel({ info }: { info: LiveInfo }) {
   const nextId = info.go.kind === "scene" ? info.go.sceneId : null
   // The scene playing, or the one GO starts when none plays.
   const focusId = (!sceneEnded && currentSceneId) || nextId || currentSceneId
+  // The graph shows the scene playing, or else the one GO will start.
+  const graphScene =
+    (!sceneEnded && info.scene) ||
+    scenes.find((s) => s.id === nextId) ||
+    info.scene
 
   return (
-    <Card className="min-h-0 flex-[3] gap-0 py-0">
+    <Card className="min-h-0 flex-[2] gap-0 py-0">
       <Tabs defaultValue="order" className="min-h-0 flex-1 gap-0">
         <div className="border-b px-3 py-2">
           <TabsList>
@@ -50,13 +53,9 @@ export function ShowPanel({ info }: { info: LiveInfo }) {
               <ListOrdered />
               Running order
             </TabsTrigger>
-            <TabsTrigger value="quick">
-              <LayoutGrid />
-              Quick scenes
-            </TabsTrigger>
-            <TabsTrigger value="nodes">
-              <Square />
-              Cues playing
+            <TabsTrigger value="graph">
+              <Workflow />
+              Scene graph
             </TabsTrigger>
           </TabsList>
         </div>
@@ -79,43 +78,10 @@ export function ShowPanel({ info }: { info: LiveInfo }) {
           </FillScrollArea>
         </TabsContent>
 
-        <TabsContent value="quick" className="relative min-h-0">
-          <FillScrollArea>
-            {/* Columns follow the width of the card, not of the window. */}
-            <div className="@container p-3">
-              <div className="grid grid-cols-2 gap-3 @md:grid-cols-3 @2xl:grid-cols-4 @4xl:grid-cols-6">
-                {scenes.map((scene, index) => {
-                  const state = stateOf(scene, index)
-                  return (
-                    <Button
-                      key={scene.id}
-                      variant={state === "playing" ? "default" : "outline"}
-                      className={cn(
-                        "h-auto min-h-20 flex-col gap-1 p-2 whitespace-normal",
-                        state === "next" && "ring-2 ring-emerald-500",
-                        state === "done" && "opacity-60",
-                      )}
-                      onClick={() => requestScene(scene.id)}
-                    >
-                      <span className="text-2xl font-bold">{index + 1}</span>
-                      <span className="line-clamp-2 text-xs leading-tight">
-                        {scene.name}
-                      </span>
-                    </Button>
-                  )
-                })}
-              </div>
-              {scenes.length === 0 && <NoScene />}
-            </div>
-          </FillScrollArea>
-        </TabsContent>
-
-        <TabsContent value="nodes" className="relative min-h-0">
-          <FillScrollArea>
-            <div className="p-3">
-              <CuesPlaying processes={activeProcesses} />
-            </div>
-          </FillScrollArea>
+        <TabsContent value="graph" className="relative min-h-0">
+          <div className="absolute inset-0">
+            <SceneGraph scene={graphScene} />
+          </div>
         </TabsContent>
       </Tabs>
     </Card>
@@ -203,35 +169,5 @@ function NoScene() {
     <p className="py-6 text-center text-sm text-muted-foreground">
       No scenes in this project yet.
     </p>
-  )
-}
-
-/** The cues whose effect is on stage now, as nodes. */
-function CuesPlaying({ processes }: { processes: ActiveProcess[] }) {
-  const scenes = useProjectStore((s) => s.project?.scenes)
-  const nodes = scenes?.flatMap((s) => s.nodes)
-  if (processes.length === 0) {
-    return (
-      <p className="py-6 text-center text-sm text-muted-foreground">
-        No cue on stage.
-      </p>
-    )
-  }
-  return (
-    <div className="flex flex-wrap items-start gap-4">
-      {processes.map((p) => {
-        const node = nodes?.find((n) => n.id === p.nodeId)
-        if (!node) return null
-        return (
-          <BaseNode
-            key={`${p.nodeId}-${p.playId ?? p.startTime}`}
-            data={node.data}
-            subLabel={format(p.startTime, "HH:mm:ss")}
-            selected
-            readOnly
-          />
-        )
-      })}
-    </div>
   )
 }
