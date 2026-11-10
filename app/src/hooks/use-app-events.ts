@@ -2,6 +2,7 @@ import { Events } from "@/lib/constants"
 import { useDMXHealthStore, useDMXStore } from "@/lib/stores/dmx-store"
 import { errorMessage, notify } from "@/lib/stores/notification-store"
 import { usePlaybackStore } from "@/lib/stores/playback-store"
+import { useVideoProgressStore } from "./use-audio-progress"
 import { listen } from "@tauri-apps/api/event"
 import { useEffect } from "react"
 import { z } from "zod"
@@ -71,6 +72,14 @@ const audioEndedSchema = z.object({
 // `projection.tsx`, `MediaEndedEvent`
 const mediaEndedSchema = z.object({ playId: z.number() })
 
+// `projection.tsx`, `MediaProgressEvent`
+const mediaProgressSchema = z.object({
+  playId: z.number(),
+  positionMs: z.number(),
+  durationMs: z.number().nullable(),
+  paused: z.boolean(),
+})
+
 /**
  * Feeds the status bar with events coming from outside React:
  * - `app-notification` Tauri events, with the payload described by the schema;
@@ -123,6 +132,9 @@ export function useAppEvents() {
     )
     subscribe(Events.MEDIA_ENDED, mediaEndedSchema, ({ playId }) =>
       usePlaybackStore.getState().mediaEnded("video", playId),
+    )
+    subscribe(Events.MEDIA_PROGRESS, mediaProgressSchema, (progress) =>
+      useVideoProgressStore.setState({ progress }),
     )
 
     const onUnhandledRejection = (event: PromiseRejectionEvent) => {

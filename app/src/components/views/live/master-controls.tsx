@@ -51,7 +51,7 @@ export function MasterControls() {
 
   return (
     <Card size="sm" className="shrink-0">
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-3">
         <LevelSlider
           label="Light master"
           value={masterIntensity}
@@ -94,20 +94,20 @@ function LevelSlider({
   value: number
   onChange: (value: number) => void
 }) {
+  // One line each: the right column keeps its height for Now playing.
   return (
-    <div className="space-y-2">
-      <div className="flex justify-between">
-        <Label>{label}</Label>
-        <span className="text-sm text-muted-foreground tabular-nums">
-          {value}%
-        </span>
-      </div>
+    <div className="flex items-center gap-3">
+      <Label className="w-24 shrink-0">{label}</Label>
       <Slider
         value={[value]}
         onValueChange={([v]) => onChange(v)}
         max={100}
         step={1}
+        className="flex-1"
       />
+      <span className="w-10 text-right text-sm text-muted-foreground tabular-nums">
+        {value}%
+      </span>
     </div>
   )
 }

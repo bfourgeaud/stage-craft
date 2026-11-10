@@ -1,7 +1,7 @@
 import { Events } from "@/lib/constants"
 import type { ImagesPreloaded, PreloadImagesRequest } from "@/lib/live-media"
 import { MediaAsset } from "@/lib/types"
-import { convertFileSrc } from "@tauri-apps/api/core"
+import { mediaSrc } from "@/lib/media-src"
 import { emit, listen } from "@tauri-apps/api/event"
 import { AnimatePresence, motion, Variants } from "framer-motion"
 import { Ref, useEffect, useRef, useState } from "react"
@@ -19,6 +19,14 @@ export interface ShowMediaEvent {
 
 export interface MediaEndedEvent {
   playId: number
+}
+
+/** Where the video is, sent twice a second while it plays. */
+export interface MediaProgressEvent {
+  playId: number
+  positionMs: number
+  durationMs: number | null
+  paused: boolean
 }
 
 /** Payload of `stop-media`; Rust and older calls send none. */
@@ -190,7 +198,7 @@ export const Projection = () => {
 }
 
 function MediaItem({
-  currentMedia: { asset: media, loop = false, volume = 0 },
+  currentMedia: { asset: media, loop = false, volume = 0, timestamp },
   onEnded,
   ref,
 }: {
@@ -198,6 +206,23 @@ function MediaItem({
   onEnded?: () => void
   ref: Ref<HTMLVideoElement | null>
 }) {
+  const lastProgress = useRef(0)
+  /** Tells the main window where the video is (progress bar of Now playing). */
+  const reportProgress = (video: HTMLVideoElement, now: boolean) => {
+    if (timestamp === undefined) return
+    const time = Date.now()
+    if (!now && time - lastProgress.current < PROGRESS_INTERVAL_MS) return
+    lastProgress.current = time
+    emit(Events.MEDIA_PROGRESS, {
+      playId: timestamp,
+      positionMs: Math.round(video.currentTime * 1000),
+      durationMs: Number.isFinite(video.duration)
+        ? Math.round(video.duration * 1000)
+        : null,
+      paused: video.paused,
+    } satisfies MediaProgressEvent)
+  }
+
   useEffect(() => {
     if (ref && typeof ref === "object" && "current" in ref && ref.current) {
       // Le volume doit être compris entre 0.0 et 1.0
@@ -223,6 +248,9 @@ function MediaItem({
           muted={volume === 0}
           loop={loop}
           onEnded={() => !loop && onEnded?.()}
+          onTimeUpdate={(e) => reportProgress(e.currentTarget, false)}
+          onPause={(e) => reportProgress(e.currentTarget, true)}
+          onPlay={(e) => reportProgress(e.currentTarget, true)}
           className="w-full h-full object-contain"
         />
       )
@@ -238,8 +266,7 @@ function MediaItem({
   }
 }
 
-const convertUrl = (url: string) => {
-  return url.startsWith("http") || url.startsWith("data")
-    ? url
-    : convertFileSrc(url)
-}
+const convertUrl = mediaSrc
+
+/** Between two `media-progress` events of a video playing. */
+const PROGRESS_INTERVAL_MS = 500

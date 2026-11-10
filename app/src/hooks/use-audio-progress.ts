@@ -1,5 +1,19 @@
 import { invoke } from "@tauri-apps/api/core"
 import { useEffect, useState } from "react"
+import { create } from "zustand"
+
+/**
+ * The last position reported by the projection window for the video playing
+ * (`media-progress`, fed by `use-app-events.ts`). Matched by play id.
+ */
+export const useVideoProgressStore = create<{
+  progress: {
+    playId: number
+    positionMs: number
+    durationMs: number | null
+    paused: boolean
+  } | null
+}>()(() => ({ progress: null }))
 
 /** `audio.rs`, `AudioProgress`. */
 export interface AudioProgress {
