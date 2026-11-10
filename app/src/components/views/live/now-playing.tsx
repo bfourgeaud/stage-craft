@@ -61,8 +61,8 @@ export function NowPlaying() {
   const projection = processes.find((p) => p.type === "video")
 
   return (
-    <Card className="min-h-0 flex-1 gap-0 py-0">
-      <CardHeader className="border-b py-3">
+    <Card className="min-h-0 flex-[3] gap-0 py-0">
+      <CardHeader className="border-b py-2.5">
         <CardTitle className="flex items-center gap-2">
           <Activity className="size-5" />
           Now playing
@@ -70,46 +70,50 @@ export function NowPlaying() {
       </CardHeader>
       <div className="relative min-h-0 flex-1">
         <FillScrollArea>
-          <div className="space-y-4 p-3">
-            <Section icon={<Lightbulb />} title="Light">
-              <PreviewBox title="Stage">
-                <StageOverview readOnly className="rounded-md border" />
-              </PreviewBox>
-              {light ? (
-                <LightRow process={light} />
-              ) : (
-                <Empty>No preset played yet</Empty>
-              )}
-            </Section>
+          {/* Light, projection and sound side by side when the card is wide
+              enough, so everything shows without scrolling. */}
+          <div className="@container">
+            <div className="grid gap-4 p-3 @xl:grid-cols-3">
+              <Section icon={<Lightbulb />} title="Light">
+                <PreviewBox title="Stage">
+                  <StageOverview readOnly className="rounded-md border" />
+                </PreviewBox>
+                {light ? (
+                  <LightRow process={light} />
+                ) : (
+                  <Empty>No preset played yet</Empty>
+                )}
+              </Section>
 
-            <Section icon={<Video />} title="Projection">
-              <PreviewBox title="Projection">
-                <ProjectionPreview process={projection} />
-              </PreviewBox>
-              {projection ? (
-                <ProjectionRow process={projection} />
-              ) : (
-                <Empty>Black screen</Empty>
-              )}
-            </Section>
+              <Section icon={<Video />} title="Projection">
+                <PreviewBox title="Projection">
+                  <ProjectionPreview process={projection} />
+                </PreviewBox>
+                {projection ? (
+                  <ProjectionRow process={projection} />
+                ) : (
+                  <Empty>Black screen</Empty>
+                )}
+              </Section>
 
-            <Section icon={<Music />} title="Sound">
-              {sounds.length > 0 ? (
-                sounds.map((p) => (
-                  <SoundRow
-                    key={p.playId ?? p.nodeId}
-                    process={p}
-                    progress={
-                      p.playId !== undefined
-                        ? progress.get(p.playId)
-                        : undefined
-                    }
-                  />
-                ))
-              ) : (
-                <Empty>Silence</Empty>
-              )}
-            </Section>
+              <Section icon={<Music />} title="Sound">
+                {sounds.length > 0 ? (
+                  sounds.map((p) => (
+                    <SoundRow
+                      key={p.playId ?? p.nodeId}
+                      process={p}
+                      progress={
+                        p.playId !== undefined
+                          ? progress.get(p.playId)
+                          : undefined
+                      }
+                    />
+                  ))
+                ) : (
+                  <Empty>Silence</Empty>
+                )}
+              </Section>
+            </div>
           </div>
         </FillScrollArea>
       </div>
@@ -127,7 +131,7 @@ function Section({
   children: ReactNode
 }) {
   return (
-    <section className="space-y-2">
+    <section className="min-w-0 space-y-2">
       <h3 className="flex items-center gap-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase [&_svg]:size-3.5">
         {icon}
         {title}

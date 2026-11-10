@@ -21,8 +21,8 @@ import { useLiveStatus } from "./live/use-live-status"
 
 /**
  * The show screen. Before the live: only the GO LIVE button. During the live:
- * what happens and what to do (top), the show and its media (left), what is
- * on stage and the levels (right). The page itself never scrolls on a wide
+ * what happens and what to do (top), the show and what is on stage (left),
+ * the media to play by hand and the levels (right). The page itself never scrolls on a wide
  * screen: each card scrolls inside.
  */
 export function LiveMode() {
@@ -39,12 +39,14 @@ function LiveConsole() {
       <NowNextBanner info={info} />
 
       <div className="grid min-h-0 flex-1 auto-rows-[minmax(20rem,auto)] gap-4 overflow-auto p-4 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)] lg:grid-rows-1 lg:overflow-hidden">
+        {/* What happens: the show (2/5) and what is on stage (3/5). */}
         <div className="flex min-h-0 flex-col gap-4 max-lg:min-h-[44rem]">
           <ShowPanel info={info} />
-          <MediaBrowser info={info} />
-        </div>
-        <div className="flex min-h-0 flex-col gap-4 max-lg:min-h-[32rem]">
           <NowPlaying />
+        </div>
+        {/* By hand: media to play and levels. */}
+        <div className="flex min-h-0 flex-col gap-4 max-lg:min-h-[32rem]">
+          <MediaBrowser info={info} />
           <MasterControls />
         </div>
       </div>
