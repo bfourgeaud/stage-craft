@@ -1,50 +1,59 @@
 # StageCraft serial protocol
 
-The serial link between the StageCraft app (PC) and the StageCraft DMX interface (Arduino Nano + MAX485).
+The serial link between the StageCraft app (PC) and a DMX interface.
 
-This file is **the single source of truth** for that link. The two implementations must follow it:
+This file is **the single source of truth** for that link. The implementations must follow it:
 
 | Side | File |
 |---|---|
-| Host (app) | [app/src-tauri/src/dmx.rs](../app/src-tauri/src/dmx.rs) |
-| Interface (firmware) | [firmware/DMX_interface/DMX_interface.ino](../firmware/DMX_interface/DMX_interface.ino) |
+| Host (app), message format | [app/src-tauri/src/enttec.rs](../app/src-tauri/src/enttec.rs) |
+| Host (app), connection and output engine | [app/src-tauri/src/dmx.rs](../app/src-tauri/src/dmx.rs) |
+| Interface (firmware) | [firmware/DMX_interface/DMX_interface.ino](../firmware/DMX_interface/DMX_interface.ino), [EnttecParser.h](../firmware/DMX_interface/EnttecParser.h) |
 
-The protocol is modelled on the Enttec DMX USB Pro API. The vendor document is kept in [reference/DMX_USB_PRO_API.pdf](reference/DMX_USB_PRO_API.pdf) (API v1.44). Section 9 lists where StageCraft differs from it.
+The protocol is the Enttec DMX USB Pro API. The vendor document is kept in [reference/DMX_USB_PRO_API.pdf](reference/DMX_USB_PRO_API.pdf) (API v1.44). The StageCraft box is a standard widget: any software that speaks this API on a COM port can drive it. Section 9 lists what it does not implement.
 
 The keywords **MUST**, **SHOULD** and **MAY** are used in the RFC 2119 sense.
 
 ---
 
-## 1. Versions
+## 1. Versions and supported interfaces
 
 | Protocol | Status | Summary |
 |---|---|---|
-| **v0** | **Current**, in production | DMX output only (label 6), text status lines from the interface. No version number is exchanged on the wire. |
-| v1 | Draft, see section 10 | Version handshake, signal-loss setting, Enttec-compliant start code. |
+| v0 | **Retired** | Label 6 without start code, text status lines. The app recognises this firmware and refuses it, asking for a firmware update. |
+| **v1** | **Current** | Enttec-compliant label 6, binary replies only, handshake by Get Widget Parameters. |
 
-Because v0 has no handshake, the host cannot tell which firmware it talks to. Any change to the frame format, a label, a message or a timing value in sections 2 to 8 is a **protocol change**: it needs a new protocol version, a matching change on both sides, and a new line in the compatibility matrix (section 12).
+| Interface | How it is recognised | Output | Reports its state |
+|---|---|---|---|
+| StageCraft box | Label 3 reply containing the StageCraft block (section 5.2) | Label 6 | Yes: heartbeat and counters |
+| Enttec DMX USB Pro | Label 3 reply without that block | Label 6 | Yes: heartbeat |
+| Enttec Open DMX | Cannot be recognised. **Explicit user choice**, on an FTDI FT232 port (USB `0403:6001`) only | Raw DMX, section 5.5 | No |
+
+The host MUST NOT report a connection on a port that did not pass this identification. A port that gives no valid reply is refused. Any change to the frame format, a label or a timing value is a **protocol change**: it needs a new protocol version, a matching change on both sides, and a new line in the compatibility matrix (section 12).
 
 ---
 
 ## 2. Physical link
 
-| Setting | Host (`dmx.rs`) | Interface (`.ino`) |
-|---|---|---|
-| Transport | USB virtual COM port, provided by the Nano's USB-serial chip | Hardware UART of the ATmega328P |
-| Baud rate | 115200 | 115200 |
-| Format | 8 data bits, no parity, **2 stop bits** | `Serial.begin(115200)`: 8 data bits, no parity, **1 stop bit** (Arduino default) |
-| Flow control | None | None |
-| Read timeout | 10 ms | n/a |
+| Setting | StageCraft box | Enttec DMX USB Pro | Enttec Open DMX |
+|---|---|---|---|
+| Transport | USB virtual COM port of the Nano's USB-serial chip | FTDI virtual COM port | FTDI virtual COM port |
+| Baud rate | 115200 (real) | 115200 (dummy value, see the Enttec API) | 250000 (the DMX line itself) |
+| Format | 8N1 | 8N1 | 8N2 |
+| Flow control | None | None | None |
+| Port timeout | 100 ms, read and write | 100 ms | 100 ms |
 
-The stop-bit mismatch works in practice, because a UART receiver only checks the first stop bit. It is still a difference between the two sides: v1 SHOULD align them (section 10.4).
+The port timeout is shared by reads and writes, and MUST stay above the time a frame takes on the wire (45 ms), or frames get cut short.
 
-**Board reset when the port opens.** On most Nano boards, opening the COM port toggles DTR, which resets the ATmega328P. The firmware then needs some time before it reads frames: the bootloader wait, plus about 400 ms in `setup()` (3 LED blinks of 100 ms, then `delay(100)`). Frames sent during that time are lost. The end of the boot is reported by `[SYSTEM] BOOT_SUCCESS` (section 6).
+**The host MUST NOT leave a read pending on an idle port.** On Windows the port is opened for synchronous I/O, so a read waiting for data blocks the writes until its timeout. The host checks that bytes have arrived before it reads.
+
+**Board reset when the port opens.** Opening the COM port can toggle DTR, which resets the ATmega328P. The firmware then answers after the bootloader wait plus about 300 ms of LED blinks. The host handshake (section 5.2) retries for 3.5 s to cover this.
 
 ---
 
-## 3. Frame format (host → interface)
+## 3. Frame format
 
-Every message from the host is one binary frame:
+Every message, in both directions, is one binary frame:
 
 | Offset | Size | Field | Value |
 |---|---|---|---|
@@ -55,106 +64,133 @@ Every message from the host is one binary frame:
 | 4 | `len` | Data | depends on the label |
 | 4 + `len` | 1 | End delimiter | `0xE7` |
 
-The total size is `len + 5` bytes. Multi-byte integers are **little-endian**. There is no checksum: integrity relies on the end delimiter only.
+The total size is `len + 5` bytes, with `len` from 0 to 600. Multi-byte integers are **little-endian**. There is no checksum: integrity relies on the delimiters and the length checks.
 
 ---
 
 ## 4. Labels
 
-| Label | Direction | Enttec meaning | StageCraft v0 |
+| Label | Direction | Meaning | StageCraft box |
 |---|---|---|---|
-| 1 | host → interface | Reprogram firmware | Not supported |
-| 2 | both | Program flash page | Not supported |
-| 3 | both | Get widget parameters | Not supported (planned for v1, section 10.1) |
-| 4 | host → interface | Set widget parameters | Not supported (planned for v1, section 10.2) |
-| 5 | interface → host | Received DMX packet | Not supported (the board has no DMX input) |
-| **6** | host → interface | Output only send DMX packet | **Supported**, section 5 |
-| 7 | host → interface | Send RDM packet | Not supported |
-| 8, 9 | both | Receive DMX on change / change of state | Not supported |
-| 10 | both | Get widget serial number | Not supported (planned for v1, section 10.1) |
-| 11 | host → interface | Send RDM discovery request | Not supported |
+| 1, 2 | both | Reprogram firmware, program flash page | Ignored |
+| **3** | both | Get Widget Parameters | **Supported**, section 5.2 |
+| 4 | host → interface | Set Widget Parameters | Accepted and ignored: DmxSimple timings are fixed |
+| 5 | interface → host | Received DMX packet | Never sent (no DMX input) |
+| **6** | host → interface | Output Only Send DMX | **Supported**, section 5.1 |
+| 7, 8, 9, 11 | both | RDM, receive on change | Ignored |
+| **10** | both | Get Widget Serial Number | **Supported**, section 5.3 |
+| **128** | both | StageCraft status (extension) | **Supported**, section 5.4 |
 
-In v0, any label other than 6 is rejected with `[ERROR] BAD_HEADER_LABEL_<label>_LEN_<len>` and the receive buffer is flushed (section 7).
+An interface MUST ignore a label it does not support, without sending anything back, as the Enttec API requires. Label 128 MUST only be sent to an interface identified as a StageCraft box. A genuine widget may use the high labels for its own purposes.
 
 ---
 
-## 5. Label 6: DMX output
+## 5. Messages
 
-### 5.1 Content
+### 5.1 Label 6: DMX output
 
-| Field | Value sent by the host in v0 |
+| Field | Value |
 |---|---|
-| Label | `6` |
-| Length | `512` (`0x0200`, so LSB `0x00`, MSB `0x02`) |
-| Data | 512 bytes. `data[i]` is the value (0–255) of DMX channel `i + 1`. |
+| Length | 1 to 513 (the host sends 25 to 513) |
+| Data | DMX start code (`0x00`), then the channels. `data[i]` is the value of channel `i`. |
 
-**No DMX start code.** In the Enttec API, the data of label 6 begins with the DMX start code (`0x00`), followed by up to 512 channels (25 to 513 bytes). StageCraft v0 sends the 512 channel values **without** the start code. A genuine Enttec DMX USB Pro would read channel 1 as the start code, and every channel would be shifted by one. See section 9.
+Host rules:
 
-### 5.2 Host rules
+- The host sends channels 1 to N, where N is the highest channel of the project's patch (512 when nothing is patched, 24 at least). Internally the universe is always 512 channels.
+- When N goes down, the host keeps sending the previous size for 500 ms with the removed channels at 0. A channel that stops being transmitted holds its last value on the fixture, so a fixture removed from the patch would otherwise stay lit.
+- The host sends the current universe **continuously**, even when nothing changes, at the period given in section 8.
+- Transitions and the intensity master are computed on the host. The interface only ever receives final values.
+- The host closes the port after **3 hard write errors in a row**, or after **2 s without a successful write** when the writes only stall (`TimedOut`, or `WriteZero` on Windows). It then tries to find the same device every second (section 7). The universe keeps being updated in the meantime, so the first frame after reconnecting carries the current state.
 
-- The host MUST always send a full universe of 512 channels. `set_universe` and `begin_transition` pad shorter arrays with zeros.
-- The host sends the current universe **continuously**, even when nothing changes. The output thread builds a frame, writes it with `write_all`, then sleeps 30 ms. The target is about 33 frames per second. Section 8 explains why the real rate is lower.
-- Transitions (fades) are computed on the host. The interface only ever receives finished universes.
-- A failed write is logged (`[DMX] Erreur d'écriture`) and the next frame is tried 30 ms later. The host closes the port after **3 hard errors in a row**, or after **2 s without a successful write** when the writes only stall (`TimedOut`, or `WriteZero` on Windows, which can happen briefly on a healthy link). It then tries to reopen the same port every second, until it succeeds or the user disconnects. The universe keeps being updated in the meantime, so the first frame after reopening carries the current state. Reopening usually resets the board (section 2).
-- The intensity master is applied by the host to each outgoing frame. The interface only ever receives final values.
+Interface rules:
 
-### 5.3 Interface rules
+- A frame is applied **only once its end delimiter has been checked**, and only if its start code is `0x00`. The interface buffers the data before applying it.
+- A frame with a length outside 1..513 is rejected as soon as its header is read.
+- As on an Enttec widget, the frame size sets the universe size: 24 channels at least, the rest of the universe is not transmitted.
+- On loss of the host, `DmxSimple` keeps sending the last values, forever.
 
-- The interface accepts **any** length for label 6. It writes the first 512 data bytes to channels 1–512 (`DmxSimple.write(i + 1, value)`) and reads and drops the rest.
-- Channels are written **as they arrive**, before the end delimiter is checked. A frame with a bad end byte has already changed the DMX output (section 9).
-- `DmxSimple` refreshes the DMX line on its own, from a timer interrupt, with the last values written. The DMX output never stops, even when no frame arrives.
+### 5.2 Label 3: Get Widget Parameters (handshake)
 
----
+Request data: the size of the user configuration wanted (2 bytes, 0 to 508). The reply has that many user configuration bytes after a 5-byte header:
 
-## 6. Messages (interface → host)
+| Offset | Size | Field | StageCraft box |
+|---|---|---|---|
+| 0 | 1 | Firmware version LSB | Firmware minor version |
+| 1 | 1 | Firmware version MSB | `1`, "Normal DMX firmware" in the Enttec API |
+| 2 | 1 | Break time, in 10.67 µs units | `9` |
+| 3 | 1 | Mark After Break, in 10.67 µs units | `1` |
+| 4 | 1 | Output rate, packets per second, 1 to 40 | Computed from the universe size, section 8 |
+| 5 | n | User configuration | StageCraft block, then zeros |
 
-The interface sends **ASCII text lines**, never binary frames, in v0.
+The StageCraft block is 8 bytes, so the handshake asks for 8. It identifies the box:
 
-```
-[TYPE] MESSAGE\r\n
-```
-
-- `TYPE` is one of `SYSTEM`, `STATUS`, `ERROR`.
-- Lines end with `\r\n` (`Serial.println`).
-- Numbers inside messages are written in **decimal**.
-- No message contains `~` (`0x7E`). This leaves room to send binary frames on the same stream later (section 10.1).
-
-| Line | When |
-|---|---|
-| `[SYSTEM] BOOT_SUCCESS` | End of `setup()`, once after each reset. |
-| `[STATUS] CONNECTED` | First byte received after a boot or after a `DISCONNECTED`. Any byte counts, not only a valid frame. |
-| `[STATUS] DISCONNECTED` | No byte received for more than **2000 ms** while connected. |
-| `[ERROR] BAD_END_BYTE_<n>` | A label 6 frame ended with `<n>` instead of `231` (`0xE7`). The receive buffer is then flushed. |
-| `[ERROR] BAD_HEADER_LABEL_<label>_LEN_<len>` | A frame started with an unsupported label. The receive buffer is then flushed. |
-
-Examples: `[ERROR] BAD_END_BYTE_0`, `[ERROR] BAD_HEADER_LABEL_3_LEN_2`.
-
-**Host handling in v0** (`read_tick` in `dmx.rs`): lines are read with a 10 ms timeout, sorted by substring (`[ERROR]`, `[STATUS]`, anything else) and printed to the terminal. New message types MUST keep the `[TYPE] MESSAGE` shape so that this sorting keeps working.
-
-The host also reports them to the UI, with `app-notification` and `dmx-link` Tauri events:
-
-| Line | Link state (`dmx-link`) | Notification |
+| Offset | Size | Field |
 |---|---|---|
-| `[STATUS] DISCONNECTED` | `no-signal` | Warning |
-| `[STATUS] CONNECTED` | `ok`, after a `no-signal` only | Success, after a `no-signal` only. This line follows every boot, so it stays silent otherwise. |
-| `[ERROR] …` | unchanged | Warning, at most one every 2 s |
-| `[SYSTEM] …` and others | unchanged | None |
+| 0 | 2 | Magic: `'S'`, `'C'` |
+| 2 | 1 | Protocol version (`1`) |
+| 3 | 3 | Firmware version: major, minor, patch |
+| 6 | 1 | Hardware revision |
+| 7 | 1 | Reserved, `0` |
+
+Handshake on the host, in `probe_widget`:
+
+1. Send label 3 with a size of 8, again every 300 ms, for up to **3.5 s**.
+2. Text containing `[SYSTEM]`, `[STATUS]` or `[ERROR]` means a v0 firmware: refuse the port and ask for a firmware update.
+3. No valid label 3 reply: refuse the port.
+4. Valid reply with the StageCraft block: refuse the port if the protocol version is not the one the app needs.
+5. Ask for the serial number (label 10, 300 ms). A missing answer is not an error.
+
+### 5.3 Label 10: Get Widget Serial Number
+
+The request has no data. The reply has 4 BCD bytes, LSB first. The Nano has no unique ID: the StageCraft box replies `FF FF FF FF`, which the Enttec API defines as "not programmed".
+
+### 5.4 Label 128: StageCraft status
+
+The request has no data. The reply has 12 bytes:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Seconds since boot |
+| 4 | 4 | Valid label 6 frames received since boot |
+| 8 | 4 | Frames rejected since boot (bad length, bad end byte, cut short) |
+
+### 5.5 Enttec Open DMX
+
+An Open DMX is a passive FT232 connected to an RS-485 driver. It has no firmware, so the host produces the DMX signal: break (`set_break`, 1 ms, then `clear_break`), then 513 raw bytes (start code `0x00` and 512 channels) at 250000 bauds. Nothing is ever received. The break length depends on the OS timer, which the DMX512 standard allows.
+
+### 5.6 Silence
+
+The interface MUST NOT send anything except a reply to a request: no boot banner, no status text.
 
 ---
 
-## 7. Interface receive logic
+## 6. Liveness and link states (host)
 
-`loop()` in `DMX_interface.ino` works like this:
+The host sends one request per second: label 128 to a StageCraft box, label 3 with a size of 0 to a genuine Pro (the only request that does not stop the widget's DMX output, see the Enttec API). Nothing is sent to an Open DMX.
 
-1. **Nothing received**: the signal LED is off. If the board was connected and nothing has arrived for more than 2000 ms, it sends `[STATUS] DISCONNECTED`.
-2. **Bytes available**: if not yet connected, it sends `[STATUS] CONNECTED`. The last-packet time is updated.
-3. **Resync**: if the next byte is not `0x7E`, it is dropped, and the loop starts again.
-4. **Header**: the parser waits until 4 bytes are available (start, label, length LSB, length MSB), then reads them.
-5. **Label 6**: the signal LED turns on. The `len` data bytes are read one by one, waiting for each byte with no timeout. The first 512 go to `DmxSimple`.
-6. **End byte**: the parser waits for one more byte. If it is `0xE7`, the signal LED turns off. Otherwise, it sends `BAD_END_BYTE_<n>` and flushes the receive buffer.
-7. **Other label**: it sends `BAD_HEADER_LABEL_…` and flushes the receive buffer.
+| State (`dmx-link`) | Meaning |
+|---|---|
+| `ok` | The port is open and the interface answered within the last 3 s. For an Open DMX: the port is open. |
+| `no-signal` | The port is open, but no reply for **3 s**. Warning notification, once. |
+| `reconnecting` | The port was lost. Error notification, once. |
 
-**Firmware constraints** (also in [CLAUDE.md](../CLAUDE.md)): the Nano has 2 KB of RAM and a 64-byte serial receive buffer. At 115200 bauds a byte arrives about every 95 µs, so the loop MUST read the incoming bytes faster than that on average. Do not add long `delay()` calls, large `String`s or slow work inside the receive path.
+| Event | Notification |
+|---|---|
+| Reply after `no-signal` | Success, state back to `ok` |
+| Uptime goes down between two status replies | Warning, "interface restarted" |
+| Rejected frames increase | Warning, at most one every 2 s |
+
+The `dmx-health` event carries the measurements once per second during a session: real output rate, frames sent, write errors, time since the last reply, and the counters of section 5.4.
+
+---
+
+## 7. Reconnection (host)
+
+The USB identity of the port (VID, PID, serial number) is kept when the session starts. Every second during `reconnecting`:
+
+1. A port with the same VID, PID and serial number (when there is one) is looked for. The original path is preferred. A different path is only used when exactly one port matches: the host does not guess between identical devices.
+2. It goes through the normal identification (section 5.2), so a different device cannot receive DMX by mistake.
+3. The interface kind MUST be the same as before.
 
 ---
 
@@ -162,96 +198,111 @@ The host also reports them to the UI, with `app-notification` and `dmx-link` Tau
 
 | Value | Where | Number |
 |---|---|---|
-| Host frame period | `spawn_dmx_thread`, `thread::sleep` | 30 ms **after** each write |
-| Frame size | | 517 bytes |
-| Time to carry one frame | 115200 bauds, 8N2 = 11 bits per byte | 517 × 11 / 115200 ≈ **49.4 ms** |
-| Disconnection timeout | firmware `TIMEOUT_MS` | 2000 ms |
-| Host read timeout | `open_dmx_port` | 10 ms |
-| Host read polling | logger thread | every 5 ms |
+| Frame size | | N + 6 bytes, 518 at most |
+| Time to carry one frame | 115200 bauds, 8N1 | (N + 6) × 10 / 115200, so **45 ms** at 512 channels and 2.9 ms at 27 |
+| Host frame period, StageCraft box | `stagecraft_output_period` | Wire time + 10 %, 20 ms at least: **20 Hz** at 512 channels, **50 Hz** up to about 200 |
+| Host frame period, Enttec Pro | `ENTTEC_PRO_OUTPUT_PERIOD` | 30 ms, 33 Hz |
+| Host frame period, Open DMX | `OPEN_DMX_OUTPUT_PERIOD` | 33 ms, 30 Hz |
+| Heartbeat | `HEARTBEAT_PERIOD` | 1 s |
+| Heartbeat timeout | `HEARTBEAT_TIMEOUT` | 3 s |
+| Interrupted frame dropped after | firmware `FRAME_TIMEOUT_MS` | 100 ms |
 
-**The link is slower than the target rate.** One frame needs about 49 ms on the wire (about 45 ms on the UART with 1 stop bit). The real rate is therefore **at most about 20 frames per second**, not 33. The extra frames queue up in the OS and USB-serial driver buffers until `write_all` blocks. Consequences:
+The host paces on an absolute schedule: the time spent writing counts in the period, so frames do not pile up in the driver.
 
-- Fades are smooth enough for theatre, but they reach the stage at about 20 steps per second.
-- A change can wait behind frames already queued in the driver, which adds latency.
+**DMX refresh of the StageCraft box.** `DmxSimple` runs on a 2.04 ms timer tick and sends 11 channels per tick, or 8 in the tick that carries the break. A universe of `n` channels takes `1 + ceil((n - 8) / 11)` ticks:
 
-Ways to fix this in a future version: raise the baud rate (250000 or 500000 are exact on a 16 MHz AVR), send only the channels in use (a shorter `len`), or pace the host on the real link capacity. Any of these is a protocol change (section 1).
+| Universe | Refresh on the DMX line |
+|---|---|
+| 512 channels | **10 Hz** |
+| 200 channels | 25 Hz |
+| 100 channels | 49 Hz |
+| 27 channels | 163 Hz |
 
----
+What reaches the fixtures is the lower of this rate and the host frame rate. The label 3 reply only describes the universe at that moment (40 at most, the Enttec maximum), and the handshake happens before the first frame: the host computes the real rate itself from N.
 
-## 9. Known limitations and differences from Enttec (v0)
-
-1. **No start code** in label 6 data (section 5.1). The app cannot drive a genuine Enttec DMX USB Pro without a change.
-2. **No version handshake.** The host cannot detect an outdated or foreign firmware (TODO, section 4).
-3. **No length check.** Label 6 accepts any length up to 65535. After a resync on a `0x7E` byte that is really a DMX value (126) followed by a `0x06` value, the parser can read a random length and swallow several real frames before it fails on the end byte.
-4. **Blocking reads with no timeout** (steps 5 and 6 of section 7). If a frame is cut short (cable pulled, host stops), the firmware waits for the missing bytes. When data comes back, the start of the next frame is read as the end of the old one, which gives a `BAD_END_BYTE` and a flush. While it waits, the 2 s `DISCONNECTED` check does not run.
-5. **Channels are applied before the end byte is checked.** A corrupt frame can reach the projectors for one DMX refresh.
-6. **`CONNECTED` means "bytes are arriving"**, not "valid frames are arriving".
-7. **Signal loss: the last frame is held forever.** After `DISCONNECTED`, `DmxSimple` keeps sending the last values. This is the usual theatre choice, but it cannot be configured (TODO, section 4).
-8. **Stop bits differ** between host (2) and firmware (1). Harmless today (section 2).
-9. **The real frame rate is about 20 Hz**, not 33 Hz (section 8).
-10. **No checksum.** Only the end delimiter protects the frame.
+**Firmware constraints** (also in [CLAUDE.md](../CLAUDE.md)): the Nano has 2 KB of RAM and a 64-byte serial receive buffer. At 115200 bauds a byte arrives about every 87 µs, so the loop MUST read faster than that on average. Do not add long `delay()` calls, `String`s or slow work inside the receive path.
 
 ---
 
-## 10. Planned changes (v1 draft, not implemented)
+## 9. Known limitations
 
-These items come from [TODO.md](../TODO.md). They are a starting point and will be fixed when the work is done. Implement each one in `dmx.rs` and `DMX_interface.ino` together, then move it into sections 2 to 8.
+1. **Use with other software.** The box follows the Enttec API, but software that looks for a genuine Enttec device through the FTDI D2XX driver (rather than a COM port) will not see a Nano using a CH340 chip. Software that opens a COM port MUST use 115200 bauds.
+2. **The DMX refresh depends on the highest patched channel**: 10 Hz at 512 channels (section 8). A fixture patched at the end of the universe slows down the whole rig, so patch from channel 1 without large gaps.
+3. **Not implemented:** DMX input, RDM, changing the break and MAB times (label 4 is ignored), serial number (always "not programmed").
+4. **An Open DMX cannot be verified.** Any FT232 cable passes the check, once the user confirms. Its timing also depends on the OS.
+5. **Signal loss: the last frame is held forever.** It cannot be configured (TODO, section 4).
+6. **No checksum.** The delimiters and the length checks protect the frame.
+7. **Resync on a false start.** After a resync on a `0x7E` byte that is really a DMX value, the parser can read a plausible header and swallow up to one real frame before it fails on the end byte.
 
-### 10.1 Version handshake (TODO, section 4, P0)
+---
 
-- The host sends **label 3, Get Widget Parameters** after `[SYSTEM] BOOT_SUCCESS`, or after opening the port if no boot line comes within a timeout.
-- The interface answers with a **binary label 3 frame**, laid out like the Enttec reply: firmware version LSB and MSB, break time, MAB time, output rate, then StageCraft data in the "user configuration" part: protocol version, firmware version (major, minor, patch), hardware revision.
-- **Label 10** returns a 4-byte serial number, as in Enttec.
-- Recommended: binary Enttec-style replies, not text lines. The same host code can then recognise both a StageCraft box and a genuine Enttec Pro (P2 goal). The host reader must then separate binary frames (they start with `0x7E`) from text lines (they never contain `0x7E`, section 6).
-- The app refuses to go live with an unknown or incompatible protocol version, and tells the user why.
+## 10. Planned changes
 
-### 10.2 Signal-loss behaviour (TODO, section 4, P0)
+### 10.1 Signal-loss behaviour (TODO, section 4, P0)
 
-- Set by the host with **label 4, Set Widget Parameters**, or with a StageCraft-specific label from 128 upward (Enttec does not use them).
+- Set by the host with a StageCraft label from 129 upward.
 - Choices: hold the last frame (default) or fade to black over N ms.
 - The interface stores the choice in EEPROM so it applies even if the PC is gone.
 
-### 10.3 Robust receive
+### 10.2 Watchdog
 
-- Reject a label 6 frame whose `len` is not in `25..=513` before reading the data.
-- Add a timeout of a few ms per byte in the data and end-byte waits.
-- Write channels to a buffer, and copy it to `DmxSimple` only once the end byte is valid.
-- Add a watchdog (`avr/wdt.h`).
-
-### 10.4 Enttec alignment
-
-- Send a start code (`0x00`) first in label 6 data, so a frame is 518 bytes. The firmware skips it, or ignores the frame if it is not `0x00`.
-- Use the same stop bits on both sides.
+The receive path no longer has any blocking wait. A watchdog (`avr/wdt.h`) is still planned, but MUST be tested first on the real boards: the bootloader of older Nano boards does not clear the watchdog after a reset, which leaves the board in an endless reset loop.
 
 ---
 
 ## 11. Test vectors
 
-These frames are also meant for the planned contract test (TODO, section 6): a Rust test checks the frame built by `dmx.rs`, and the firmware parser, compiled for the PC, decodes the same bytes.
+The Rust side of these vectors is in the unit tests of `enttec.rs` and `dmx.rs`. The firmware parser has no Arduino dependency, so it can be compiled for the PC and run against the same bytes (TODO, section 6).
 
-**All channels at 0** (517 bytes):
+**All channels at 0** (518 bytes):
 
 ```
-7E 06 00 02  00 00 … 00 (512 bytes)  E7
+7E 06 01 02  00  00 … 00 (512 bytes)  E7
+             ^start code
 ```
 
 **Channel 1 = 255, channel 512 = 128, all others 0**:
 
 ```
-7E 06 00 02  FF 00 … 00 80  E7
-            ^ch1        ^ch512
+7E 06 01 02  00  FF 00 … 00 80  E7
+                 ^ch1      ^ch512
 ```
 
-**Bad end byte**: the interface MUST send `[ERROR] BAD_END_BYTE_0` and flush its buffer:
+**Handshake request, and reply of a StageCraft box** (firmware 1.0.0, protocol 1, hardware revision 1, 512 channels):
 
 ```
-7E 06 00 02  00 … 00 (512 bytes)  00
+7E 03 02 00  08 00  E7
+7E 03 0D 00  00 01 09 01 0A  53 43 01 01 00 00 01 00  E7
 ```
 
-**Unsupported label** (label 3, length 2): in v0 the interface MUST send `[ERROR] BAD_HEADER_LABEL_3_LEN_2` and flush its buffer:
+**Status request**:
 
 ```
-7E 03 02 00  00 00  E7
+7E 80 00 00  E7
+```
+
+**Universe of 27 channels, all at 0** (33 bytes):
+
+```
+7E 06 1C 00  00  00 … 00 (27 bytes)  E7
+```
+
+**Bad end byte**: the interface MUST NOT change its DMX output, and adds one to the rejected frames:
+
+```
+7E 06 01 02  00 … 00 (513 bytes)  00
+```
+
+**Bad length** (label 6, length 514): rejected as soon as the header is read:
+
+```
+7E 06 02 02
+```
+
+**Unsupported label** (label 11, length 2): the interface MUST ignore it and send nothing:
+
+```
+7E 0B 02 00  00 00  E7
 ```
 
 ---
@@ -262,18 +313,41 @@ One line per tagged product release. App, firmware and hardware are released tog
 
 | Product release | App | Firmware | Hardware (PCB) | Protocol | Notes |
 |---|---|---|---|---|---|
-| *untagged* (Nov 2026) | 0.1.0 | no version number (`DMX_interface.ino` at commit `7fce14b`) | no revision marked on the board | v0 | Current prototype. |
-| v1.0 (target 31 Dec 2026) | 1.0.0 | 1.0.0 | Rev to be set | v1 | Needs the handshake (section 10.1). |
+| *untagged* (Nov 2026) | 0.1.0 | no version number (`DMX_interface.ino` at commit `7fce14b`) | no revision marked on the board | v0 | Retired prototype. |
+| *untagged* (Nov 2026) | 0.1.0 | 1.0.0 | revision 1 in the firmware, not yet on the silkscreen | v1 | Boards on v0 must be flashed. |
+| v1.0 (target 31 Dec 2026) | 1.0.0 | 1.0.0 | Rev to be set | v1 | |
 
-When a line is added: tag the repository, fill in the firmware `FW_VERSION`, the board revision printed on the silkscreen, and the protocol version returned by the handshake.
+When a line is added: tag the repository, fill in the firmware version constants, the board revision printed on the silkscreen, and the protocol version returned by the handshake.
 
 ---
 
-## 13. Changing the protocol: checklist
+## 13. Firmware update from the app
+
+The app embeds the compiled firmware in `app/src-tauri/firmware/`, generated by `node app/scripts/bundle-firmware.mjs`. CI fails if it no longer matches the sources.
+
+This does not use the protocol above: the host resets the board and talks to the Nano's bootloader in STK500v1, in [firmware_update.rs](../app/src-tauri/src/firmware_update.rs).
+
+1. Pulse DTR low for 250 ms to reset the board, then send `GET_SYNC` up to 10 times. Try 115200 bauds (Optiboot), then reset and try 57600 bauds (older bootloader).
+2. Refuse the board unless its signature is `1E 95 0F` (ATmega328P).
+3. Write the image page by page (128 bytes), read every page back and compare it, then leave the bootloader.
+4. Run the normal identification (section 5.2), for up to 8 s, and open the session.
+
+The bootloader lives in a protected flash section, so an interrupted update cannot brick the board. It is only offered when no session is open, never in live mode, and never during an automatic reconnection.
+
+| Firmware found at connection | What the app does |
+|---|---|
+| v0 (text lines), or an older protocol | Asks for an update, and cannot connect without it |
+| Same protocol, older than the embedded version | Offers the update, or to connect without updating |
+| No answer, on a USB port | Connection refused, with a manual "Install firmware" option |
+
+---
+
+## 14. Changing the protocol: checklist
 
 1. Update this file first: sections 3 to 8, then section 9 or 10 as needed.
-2. Change `dmx.rs` **and** `DMX_interface.ino` in the same commit.
+2. Change `enttec.rs`, `dmx.rs` **and** the firmware in the same commit.
 3. Raise the protocol version (section 1) and add a line to the compatibility matrix (section 12).
 4. Update the test vectors (section 11).
 5. Check the impact on the hardware (pins, baud rate, transceiver) and on [CLAUDE.md](../CLAUDE.md).
-6. Test on the real interface before a release. A Rust unit test alone is not enough.
+6. Regenerate the embedded firmware: `node app/scripts/bundle-firmware.mjs`.
+7. Test on the real interface before a release. A Rust unit test alone is not enough.

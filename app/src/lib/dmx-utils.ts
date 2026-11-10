@@ -49,6 +49,15 @@ export const calculateNextChannel = (fixtures: DMXFixture[]): number => {
   return 512
 }
 
+/** Last DMX channel to send. Without any patch, the whole universe. */
+export const highestPatchedChannel = (fixtures: DMXFixture[] = []): number => {
+  if (fixtures.length === 0) return 512
+  return Math.min(
+    512,
+    Math.max(...fixtures.map((f) => f.startChannel + f.channelCount - 1)),
+  )
+}
+
 export const generateRenderPoints = (fixture: DMXFixture): RenderPoint[] => {
   const points: RenderPoint[] = []
 

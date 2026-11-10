@@ -1,9 +1,11 @@
 // Pas de panique dans le moteur DMX : vérifié par clippy en CI.
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 
-use serde::Serialize;
-use serialport::SerialPort;
-use std::io::{self, BufRead, BufReader, Write};
+use crate::enttec::{self, Frame, FrameDecoder, InterfaceCounters};
+use crate::firmware_update::{self, FlashPhase, FlashProgress};
+use serde::{Deserialize, Serialize};
+use serialport::{SerialPort, SerialPortType};
+use std::io::{self, Read};
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
@@ -17,7 +19,8 @@ use tauri::{AppHandle, Emitter, State};
 //   Ordre autorisé quand deux verrous sont imbriqués : `current_transition` -> `universe`.
 // - `link` -> `write_port` -> `read_port` (open / close / reconnexion du port).
 //   Le thread d'émission relâche `write_port` avant de prendre `link`.
-// - `master` n'est jamais imbriqué avec un autre verrou.
+// - `master`, `output_size` et `diagnostics` ne sont jamais imbriqués avec un
+//   autre verrou.
 // - Le thread d'émission relâche `universe` avant de prendre `write_port`.
 //
 // Tous les verrous passent par `lock_or_recover` : si un thread a paniqué en
@@ -34,21 +37,58 @@ pub(crate) fn lock_or_recover<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Clés des notifications : une nouvelle notification remplace la précédente
-/// de même clé. `dmx-connection` est partagée avec `dmx-store.ts`.
+/// de même clé. `dmx-connection` et `dmx-interface-signal` sont partagées avec
+/// `dmx-store.ts`.
 const CONNECTION_KEY: &str = "dmx-connection";
 const SIGNAL_KEY: &str = "dmx-interface-signal";
 const INTERFACE_ERROR_KEY: &str = "dmx-interface-error";
+const INTERFACE_RESTART_KEY: &str = "dmx-interface-restart";
 
 /// Échecs d'écriture francs d'affilée avant de considérer le port comme perdu.
 const HARD_FAILURE_LIMIT: u32 = 3;
 /// Durée sans aucune écriture réussie avant de considérer le port comme perdu.
-/// Une écriture bloquée au-delà du timeout de 10 ms peut arriver sur un lien
-/// sain. Or fermer le port à tort redémarre l'Arduino : on reste donc patient.
+/// Fermer le port à tort redémarre l'Arduino : on reste donc patient.
 const STALL_LIMIT: Duration = Duration::from_secs(2);
 const RECONNECT_PERIOD: Duration = Duration::from_secs(1);
 /// Au plus une notification d'erreur de l'interface par période.
 const INTERFACE_ERROR_PERIOD: Duration = Duration::from_secs(2);
-const MAX_INTERFACE_LINE: usize = 256;
+
+/// Timeout du port, commun aux lectures et aux écritures. Il doit dépasser la
+/// durée d'une trame sur le fil (45 ms) pour ne jamais en couper une.
+const PORT_TIMEOUT: Duration = Duration::from_millis(100);
+const WIDGET_BAUD_RATE: u32 = 115_200;
+const DMX_BAUD_RATE: u32 = 250_000;
+
+/// Couvre le redémarrage du Nano (bootloader, puis clignotement de `setup`).
+const PROBE_TIMEOUT: Duration = Duration::from_millis(3500);
+const PROBE_RETRY_PERIOD: Duration = Duration::from_millis(300);
+const SERIAL_NUMBER_TIMEOUT: Duration = Duration::from_millis(300);
+/// Un ancien bootloader peut attendre plusieurs secondes avant de rendre la main.
+const POST_UPDATE_PROBE_TIMEOUT: Duration = Duration::from_secs(8);
+
+const HEARTBEAT_PERIOD: Duration = Duration::from_secs(1);
+const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(3);
+const MONITOR_PERIOD: Duration = Duration::from_secs(1);
+
+const IDLE_OUTPUT_PERIOD: Duration = Duration::from_millis(30);
+/// 50 Hz : assez pour passer par les 255 niveaux d'un fondu complet de 5 s.
+const FASTEST_OUTPUT_PERIOD: Duration = Duration::from_millis(20);
+const DMX_SIMPLE_TICKS_PER_SECOND: u32 = 490;
+const ENTTEC_PRO_OUTPUT_PERIOD: Duration = Duration::from_millis(30);
+/// 513 octets à 250000 bauds prennent 23 ms. La marge évite de lancer un break
+/// avant que la trame précédente ait fini de sortir.
+const OPEN_DMX_OUTPUT_PERIOD: Duration = Duration::from_millis(33);
+const OPEN_DMX_BREAK: Duration = Duration::from_millis(1);
+
+const FTDI_VID: u16 = 0x0403;
+const FT232_PID: u16 = 0x6001;
+
+const FULL_UNIVERSE: usize = 512;
+/// Le plus petit univers autorisé par l'API Enttec.
+const MIN_OUTPUT_CHANNELS: usize = 24;
+/// Temps laissé à l'extinction des canaux retirés : au moins deux
+/// rafraîchissements complets de la ligne DMX, même à 512 canaux.
+const OUTPUT_SHRINK_GRACE: Duration = Duration::from_millis(500);
 
 pub struct Transition {
     pub start_universe: Vec<u8>,
@@ -58,26 +98,142 @@ pub struct Transition {
     pub easing: String,
 }
 
-/// Côté lecture du port série (logs de l'Arduino).
-pub type SerialReader = BufReader<Box<dyn SerialPort>>;
-type OpenedPort = (Box<dyn SerialPort>, SerialReader);
+type BoxedPort = Box<dyn SerialPort>;
 
 /// État réel de la liaison pendant une session (un port choisi par l'utilisateur).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum LinkStatus {
-    /// Port ouvert, l'interface reçoit les trames.
+    /// Port ouvert, l'interface répond.
     Ok,
-    /// Port ouvert, mais l'interface signale qu'elle ne reçoit plus rien.
+    /// Port ouvert, mais l'interface ne répond plus.
     NoSignal,
     /// Port perdu : on essaie de le rouvrir.
     Reconnecting,
+}
+
+/// Temps de la trame sur le fil à 115200 bauds en 8N1, plus 10 % de marge pour
+/// que les trames ne s'accumulent pas dans le pilote.
+fn stagecraft_output_period(channels: usize) -> Duration {
+    // En-tête (4), start code, canaux et octet de fin.
+    let bytes = channels as u64 + 6;
+    let wire_us = bytes * 10 * 1_000_000 / u64::from(WIDGET_BAUD_RATE);
+    Duration::from_micros(wire_us + wire_us / 10).max(FASTEST_OUTPUT_PERIOD)
+}
+
+/// `DmxSimple` envoie 11 canaux par tick de 2,04 ms, ou 8 dans celui du break.
+fn stagecraft_dmx_refresh_hz(channels: usize) -> u32 {
+    let ticks = 1 + channels.saturating_sub(8).div_ceil(11) as u32;
+    DMX_SIMPLE_TICKS_PER_SECOND / ticks
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum InterfaceKind {
+    StagecraftBox,
+    EnttecUsbPro,
+    EnttecOpenDmx,
+}
+
+impl InterfaceKind {
+    fn name(self) -> &'static str {
+        match self {
+            InterfaceKind::StagecraftBox => "StageCraft DMX interface",
+            InterfaceKind::EnttecUsbPro => "Enttec DMX USB Pro",
+            InterfaceKind::EnttecOpenDmx => "Enttec Open DMX",
+        }
+    }
+
+    fn output_period(self, channels: usize) -> Duration {
+        match self {
+            InterfaceKind::StagecraftBox => stagecraft_output_period(channels),
+            InterfaceKind::EnttecUsbPro => ENTTEC_PRO_OUTPUT_PERIOD,
+            InterfaceKind::EnttecOpenDmx => OPEN_DMX_OUTPUT_PERIOD,
+        }
+    }
+
+    /// Rafraîchissement réel de la ligne DMX, quand il est connu.
+    fn dmx_refresh_hz(self, channels: usize, reported: Option<u8>) -> Option<u32> {
+        match self {
+            InterfaceKind::StagecraftBox => Some(stagecraft_dmx_refresh_hz(channels)),
+            InterfaceKind::EnttecUsbPro => reported.map(u32::from),
+            InterfaceKind::EnttecOpenDmx => None,
+        }
+    }
+
+    /// Requête périodique qui prouve que l'interface est vivante. Une Open DMX
+    /// est passive : elle ne peut rien répondre.
+    fn heartbeat_request(self) -> Option<Vec<u8>> {
+        match self {
+            InterfaceKind::StagecraftBox => {
+                Some(enttec::encode(enttec::LABEL_STAGECRAFT_STATUS, &[]))
+            }
+            // Le seul message qu'un widget accepte sans arrêter sa sortie DMX.
+            InterfaceKind::EnttecUsbPro => Some(enttec::get_params_request(0)),
+            InterfaceKind::EnttecOpenDmx => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ConnectMode {
+    /// Identifie le widget par une requête : refuse s'il ne répond pas.
+    Auto,
+    /// Choix explicite : une Open DMX ne peut pas être identifiée.
+    OpenDmx,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsbIdentity {
+    pub vid: u16,
+    pub pid: u16,
+    pub serial_number: Option<String>,
+    pub manufacturer: Option<String>,
+    pub product: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortInfo {
+    pub path: String,
+    pub usb: Option<UsbIdentity>,
+    /// Seule une puce FT232 peut être une Open DMX.
+    pub open_dmx_candidate: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InterfaceInfo {
+    pub kind: InterfaceKind,
+    pub name: String,
+    pub firmware: Option<String>,
+    pub protocol: Option<u8>,
+    pub hardware_revision: Option<u8>,
+    pub serial_number: Option<String>,
+    pub break_us: Option<u16>,
+    pub mab_us: Option<u16>,
+    /// Rafraîchissement annoncé par l'interface lors de l'identification.
+    pub interface_rate_hz: Option<u8>,
+    pub usb: Option<UsbIdentity>,
 }
 
 pub struct LinkState {
     /// Port voulu par l'utilisateur. `None` : pas de session en cours.
     pub target_port: Option<String>,
     pub status: LinkStatus,
+    pub interface: Option<InterfaceInfo>,
+}
+
+#[derive(Default)]
+pub struct Diagnostics {
+    frames_sent: u64,
+    write_errors: u64,
+    last_reply: Option<Instant>,
+    last_heartbeat: Option<Instant>,
+    counters: Option<InterfaceCounters>,
+    restarts: u32,
 }
 
 /// Master d'intensité, appliqué à chaque trame juste avant l'envoi.
@@ -87,14 +243,60 @@ pub struct Master {
     pub channels: Vec<usize>,
 }
 
+/// Nombre de canaux envoyés : moins il y en a, plus la sortie est rapide.
+pub struct OutputSize {
+    channels: usize,
+    /// Après une réduction, taille précédente et fin de l'extinction. Un canal
+    /// qui n'est plus transmis garde sa dernière valeur : on l'éteint d'abord,
+    /// sinon un projecteur retiré du patch resterait allumé pour de bon.
+    draining: Option<(usize, Instant)>,
+}
+
+impl OutputSize {
+    fn new() -> Self {
+        OutputSize {
+            channels: FULL_UNIVERSE,
+            draining: None,
+        }
+    }
+
+    fn set(&mut self, requested: usize, now: Instant) {
+        let channels = requested.clamp(MIN_OUTPUT_CHANNELS, FULL_UNIVERSE);
+        let (sent, _) = self.frame(now);
+        self.draining = (channels < sent).then_some((sent, now + OUTPUT_SHRINK_GRACE));
+        self.channels = channels;
+    }
+
+    /// Canaux à envoyer, et premier canal (base 0) à forcer à zéro.
+    fn frame(&mut self, now: Instant) -> (usize, usize) {
+        match self.draining {
+            Some((previous, until)) if now < until => (previous, self.channels),
+            _ => {
+                self.draining = None;
+                (self.channels, self.channels)
+            }
+        }
+    }
+}
+
+/// Une interface ouverte et identifiée, prête à recevoir des trames.
+pub struct Connection {
+    path: String,
+    writer: BoxedPort,
+    reader: Option<BoxedPort>,
+    interface: InterfaceInfo,
+}
+
 #[derive(Clone)]
 pub struct DmxManager {
     pub universe: Arc<Mutex<Vec<u8>>>,
-    pub read_port: Arc<Mutex<Option<SerialReader>>>,
-    pub write_port: Arc<Mutex<Option<Box<dyn SerialPort>>>>,
+    pub read_port: Arc<Mutex<Option<BoxedPort>>>,
+    pub write_port: Arc<Mutex<Option<BoxedPort>>>,
     pub current_transition: Arc<Mutex<Option<Transition>>>,
     pub link: Arc<Mutex<LinkState>>,
     pub master: Arc<Mutex<Master>>,
+    pub output_size: Arc<Mutex<OutputSize>>,
+    pub diagnostics: Arc<Mutex<Diagnostics>>,
 }
 
 impl DmxManager {
@@ -107,11 +309,14 @@ impl DmxManager {
             link: Arc::new(Mutex::new(LinkState {
                 target_port: None,
                 status: LinkStatus::Ok,
+                interface: None,
             })),
             master: Arc::new(Mutex::new(Master {
                 percent: 100,
                 channels: Vec::new(),
             })),
+            output_size: Arc::new(Mutex::new(OutputSize::new())),
+            diagnostics: Arc::new(Mutex::new(Diagnostics::default())),
         }
     }
 
@@ -161,12 +366,44 @@ impl DmxManager {
         };
     }
 
+    fn start_session(&self, connection: Connection) {
+        let mut link = lock_or_recover(&self.link);
+        *lock_or_recover(&self.write_port) = Some(connection.writer);
+        *lock_or_recover(&self.read_port) = connection.reader;
+        link.target_port = Some(connection.path);
+        link.status = LinkStatus::Ok;
+        link.interface = Some(connection.interface);
+        drop(link);
+        self.reset_diagnostics();
+    }
+
+    /// L'identification vient de prouver que l'interface répond.
+    fn reset_diagnostics(&self) {
+        *lock_or_recover(&self.diagnostics) = Diagnostics {
+            last_reply: Some(Instant::now()),
+            ..Diagnostics::default()
+        };
+    }
+
     fn close(&self) {
         let mut link = lock_or_recover(&self.link);
         link.target_port = None;
         link.status = LinkStatus::Ok;
+        link.interface = None;
         *lock_or_recover(&self.write_port) = None;
         *lock_or_recover(&self.read_port) = None;
+        drop(link);
+        *lock_or_recover(&self.diagnostics) = Diagnostics::default();
+    }
+
+    fn output_period(&self) -> Duration {
+        let (channels, _) = lock_or_recover(&self.output_size).frame(Instant::now());
+        lock_or_recover(&self.link)
+            .interface
+            .as_ref()
+            .map_or(IDLE_OUTPUT_PERIOD, |interface| {
+                interface.kind.output_period(channels)
+            })
     }
 }
 
@@ -199,21 +436,416 @@ impl AppNotification {
 pub struct LinkEvent {
     status: LinkStatus,
     port: Option<String>,
+    interface: Option<InterfaceInfo>,
+}
+
+/// Charge utile de `dmx-health`, envoyée une fois par seconde pendant une session.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthEvent {
+    output_hz: f32,
+    target_hz: f32,
+    dmx_refresh_hz: Option<u32>,
+    channels: u16,
+    frames_sent: u64,
+    write_errors: u64,
+    last_reply_ms: Option<u64>,
+    interface_uptime_s: Option<u32>,
+    interface_frames_ok: Option<u32>,
+    interface_frames_bad: Option<u32>,
+    restarts: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum DmxEvent {
     Notification(AppNotification),
     Link(LinkEvent),
+    Health(HealthEvent),
 }
 
 fn emit_to_ui(app: &AppHandle, event: DmxEvent) {
     let result = match event {
         DmxEvent::Notification(notification) => app.emit("app-notification", notification),
         DmxEvent::Link(link) => app.emit("dmx-link", link),
+        DmxEvent::Health(health) => app.emit("dmx-health", health),
     };
     if let Err(e) = result {
         eprintln!("[DMX] Événement non transmis à l'interface: {}", e);
+    }
+}
+
+// --- Détection et identification des interfaces ---------------------------------
+
+fn is_open_dmx_candidate(usb: Option<&UsbIdentity>) -> bool {
+    usb.is_some_and(|usb| usb.vid == FTDI_VID && usb.pid == FT232_PID)
+}
+
+fn list_ports() -> Vec<PortInfo> {
+    let mut ports: Vec<PortInfo> = serialport::available_ports()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|port| {
+            let usb = match port.port_type {
+                SerialPortType::UsbPort(usb) => Some(UsbIdentity {
+                    vid: usb.vid,
+                    pid: usb.pid,
+                    serial_number: usb.serial_number,
+                    manufacturer: usb.manufacturer,
+                    product: usb.product,
+                }),
+                _ => None,
+            };
+            PortInfo {
+                path: port.port_name,
+                open_dmx_candidate: is_open_dmx_candidate(usb.as_ref()),
+                usb,
+            }
+        })
+        .collect();
+    ports.sort_by_key(|port| port.usb.is_none());
+    ports
+}
+
+/// Retrouve un périphérique après une coupure : son numéro de port peut changer.
+fn match_port(ports: &[PortInfo], path: &str, wanted: Option<&UsbIdentity>) -> Option<String> {
+    let Some(wanted) = wanted else {
+        return ports
+            .iter()
+            .find(|port| port.path == path)
+            .map(|port| port.path.clone());
+    };
+
+    let candidates: Vec<&PortInfo> = ports
+        .iter()
+        .filter(|port| {
+            port.usb.as_ref().is_some_and(|usb| {
+                usb.vid == wanted.vid
+                    && usb.pid == wanted.pid
+                    && (wanted.serial_number.is_none() || usb.serial_number == wanted.serial_number)
+            })
+        })
+        .collect();
+
+    if candidates.iter().any(|port| port.path == path) {
+        return Some(path.to_string());
+    }
+    match candidates.as_slice() {
+        [only] => Some(only.path.clone()),
+        _ => None,
+    }
+}
+
+fn open_serial(
+    path: &str,
+    baud_rate: u32,
+    stop_bits: serialport::StopBits,
+) -> Result<BoxedPort, String> {
+    serialport::new(path, baud_rate)
+        .timeout(PORT_TIMEOUT)
+        .stop_bits(stop_bits)
+        .data_bits(serialport::DataBits::Eight)
+        .parity(serialport::Parity::None)
+        .flow_control(serialport::FlowControl::None)
+        .open()
+        .map_err(|e| format!("Could not open {}: {}", path, e))
+}
+
+/// Réponse d'un widget à l'identification.
+#[derive(Debug, PartialEq, Eq)]
+struct ProbedWidget {
+    params: enttec::WidgetParams,
+    serial_number: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum ProbeError {
+    NoAnswer,
+    LegacyFirmware,
+    Port(String),
+}
+
+/// Un ancien firmware (protocole v0) parle en texte, jamais en trames.
+fn looks_like_legacy_firmware(received: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(received);
+    ["[SYSTEM]", "[STATUS]", "[ERROR]"]
+        .iter()
+        .any(|tag| text.contains(tag))
+}
+
+fn write_tolerating_stalls(port: &mut dyn SerialPort, message: &[u8]) -> Result<(), ProbeError> {
+    match port.write_all(message) {
+        Err(e) if !matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WriteZero) => {
+            Err(ProbeError::Port(e.to_string()))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Attend un message portant `label`. `retry` est renvoyé périodiquement, car
+/// l'interface peut être encore en train de démarrer.
+fn wait_for_reply(
+    port: &mut dyn SerialPort,
+    label: u8,
+    retry: &[u8],
+    timeout: Duration,
+) -> Result<Frame, ProbeError> {
+    let started = Instant::now();
+    let mut decoder = FrameDecoder::default();
+    let mut received = Vec::new();
+    let mut last_sent: Option<Instant> = None;
+    let mut buffer = [0u8; 256];
+
+    while started.elapsed() < timeout {
+        if last_sent.is_none_or(|sent| sent.elapsed() >= PROBE_RETRY_PERIOD) {
+            write_tolerating_stalls(port, retry)?;
+            last_sent = Some(Instant::now());
+        }
+
+        let count = match port.read(&mut buffer) {
+            Ok(count) => count,
+            Err(e) if e.kind() == io::ErrorKind::TimedOut => continue,
+            Err(e) => return Err(ProbeError::Port(e.to_string())),
+        };
+
+        for &byte in &buffer[..count] {
+            if let Some(frame) = decoder.push(byte) {
+                if frame.label == label {
+                    return Ok(frame);
+                }
+            }
+        }
+
+        if received.len() < 512 {
+            received.extend_from_slice(&buffer[..count]);
+            if looks_like_legacy_firmware(&received) {
+                return Err(ProbeError::LegacyFirmware);
+            }
+        }
+    }
+    Err(ProbeError::NoAnswer)
+}
+
+fn probe_widget(port: &mut dyn SerialPort, timeout: Duration) -> Result<ProbedWidget, ProbeError> {
+    let request = enttec::get_params_request(enttec::STAGECRAFT_CONFIG_LEN);
+    let reply = wait_for_reply(port, enttec::LABEL_GET_PARAMS, &request, timeout)?;
+    let params = enttec::parse_params(&reply.data).ok_or(ProbeError::NoAnswer)?;
+
+    // Facultatif : une réponse manquante n'invalide pas l'interface.
+    let request = enttec::encode(enttec::LABEL_GET_SERIAL, &[]);
+    let serial_number = wait_for_reply(
+        port,
+        enttec::LABEL_GET_SERIAL,
+        &request,
+        SERIAL_NUMBER_TIMEOUT,
+    )
+    .ok()
+    .and_then(|reply| enttec::parse_serial_number(&reply.data));
+
+    Ok(ProbedWidget {
+        params,
+        serial_number,
+    })
+}
+
+/// Proposition de mise à jour faite à l'utilisateur avant de se connecter.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FirmwareOffer {
+    /// `None` : un firmware trop ancien pour annoncer sa version.
+    installed: Option<String>,
+    available: String,
+    can_connect_anyway: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum ConnectError {
+    Failed(String),
+    OutdatedFirmware(FirmwareOffer),
+}
+
+impl From<String> for ConnectError {
+    fn from(message: String) -> Self {
+        ConnectError::Failed(message)
+    }
+}
+
+impl ConnectError {
+    fn into_message(self) -> String {
+        match self {
+            ConnectError::Failed(message) => message,
+            ConnectError::OutdatedFirmware(_) => "The firmware is out of date".to_string(),
+        }
+    }
+}
+
+/// Un firmware dépassé n'est pas une erreur : c'est une décision à proposer.
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "kebab-case")]
+pub enum ConnectOutcome {
+    Connected { interface: InterfaceInfo },
+    OutdatedFirmware(FirmwareOffer),
+}
+
+fn required_update(installed: Option<String>) -> ConnectError {
+    ConnectError::OutdatedFirmware(FirmwareOffer {
+        installed,
+        available: firmware_update::bundled_version(),
+        can_connect_anyway: false,
+    })
+}
+
+/// Une version plus ancienne mais compatible n'empêche pas de se connecter.
+fn optional_update(interface: &InterfaceInfo) -> Option<FirmwareOffer> {
+    if interface.kind != InterfaceKind::StagecraftBox {
+        return None;
+    }
+    let installed = interface.firmware.as_deref()?;
+    firmware_update::is_older_than_bundled(installed).then(|| FirmwareOffer {
+        installed: Some(installed.to_string()),
+        available: firmware_update::bundled_version(),
+        can_connect_anyway: true,
+    })
+}
+
+fn describe_widget(
+    probed: ProbedWidget,
+    usb: Option<UsbIdentity>,
+    path: &str,
+) -> Result<InterfaceInfo, ConnectError> {
+    let ProbedWidget {
+        params,
+        serial_number,
+    } = probed;
+
+    let (kind, firmware, protocol, hardware_revision) = match &params.stagecraft {
+        Some(info) => {
+            let (major, minor, patch) = info.firmware;
+            if info.protocol < enttec::STAGECRAFT_PROTOCOL {
+                return Err(required_update(Some(format!(
+                    "{}.{}.{}",
+                    major, minor, patch
+                ))));
+            }
+            if info.protocol > enttec::STAGECRAFT_PROTOCOL {
+                return Err(ConnectError::Failed(format!(
+                    "The StageCraft interface on {} speaks protocol v{}, this app needs v{}. Update the app.",
+                    path, info.protocol, enttec::STAGECRAFT_PROTOCOL
+                )));
+            }
+            (
+                InterfaceKind::StagecraftBox,
+                format!("{}.{}.{}", major, minor, patch),
+                Some(info.protocol),
+                Some(info.hardware_revision),
+            )
+        }
+        None => (
+            InterfaceKind::EnttecUsbPro,
+            format!("{}.{}", params.firmware >> 8, params.firmware & 0xFF),
+            None,
+            None,
+        ),
+    };
+
+    Ok(InterfaceInfo {
+        kind,
+        name: kind.name().to_string(),
+        firmware: Some(firmware),
+        protocol,
+        hardware_revision,
+        serial_number,
+        break_us: Some(params.break_us),
+        mab_us: Some(params.mab_us),
+        interface_rate_hz: Some(params.rate_hz),
+        usb,
+    })
+}
+
+fn connect_widget(
+    path: &str,
+    usb: Option<UsbIdentity>,
+    timeout: Duration,
+    allow_outdated: bool,
+) -> Result<Connection, ConnectError> {
+    let mut port = open_serial(path, WIDGET_BAUD_RATE, serialport::StopBits::One)?;
+
+    let probed = probe_widget(port.as_mut(), timeout).map_err(|error| match error {
+        ProbeError::NoAnswer => ConnectError::Failed(format!(
+            "No DMX interface answered on {}. StageCraft only connects to a StageCraft interface or an Enttec DMX USB Pro.",
+            path
+        )),
+        ProbeError::LegacyFirmware => required_update(None),
+        ProbeError::Port(detail) => {
+            ConnectError::Failed(format!("Communication with {} failed: {}", path, detail))
+        }
+    })?;
+
+    let interface = describe_widget(probed, usb, path)?;
+    if !allow_outdated {
+        if let Some(offer) = optional_update(&interface) {
+            return Err(ConnectError::OutdatedFirmware(offer));
+        }
+    }
+
+    let reader = port
+        .try_clone()
+        .map_err(|e| format!("Could not read from {}: {}", path, e))?;
+
+    Ok(Connection {
+        path: path.to_string(),
+        writer: port,
+        reader: Some(reader),
+        interface,
+    })
+}
+
+fn connect_open_dmx(path: &str, usb: Option<UsbIdentity>) -> Result<Connection, String> {
+    if !is_open_dmx_candidate(usb.as_ref()) {
+        return Err(format!(
+            "{} is not an FTDI FT232 port, so it cannot be an Enttec Open DMX.",
+            path
+        ));
+    }
+
+    let writer = open_serial(path, DMX_BAUD_RATE, serialport::StopBits::Two)?;
+    let kind = InterfaceKind::EnttecOpenDmx;
+
+    Ok(Connection {
+        path: path.to_string(),
+        writer,
+        reader: None,
+        interface: InterfaceInfo {
+            kind,
+            name: kind.name().to_string(),
+            firmware: None,
+            protocol: None,
+            hardware_revision: None,
+            serial_number: usb.as_ref().and_then(|usb| usb.serial_number.clone()),
+            break_us: None,
+            mab_us: None,
+            interface_rate_hz: None,
+            usb,
+        },
+    })
+}
+
+fn port_usb_identity(path: &str) -> Option<UsbIdentity> {
+    list_ports()
+        .into_iter()
+        .find(|port| port.path == path)
+        .and_then(|port| port.usb)
+}
+
+fn connect_port(
+    path: &str,
+    mode: ConnectMode,
+    allow_outdated: bool,
+) -> Result<Connection, ConnectError> {
+    let usb = port_usb_identity(path);
+
+    match mode {
+        ConnectMode::Auto => connect_widget(path, usb, PROBE_TIMEOUT, allow_outdated),
+        ConnectMode::OpenDmx => connect_open_dmx(path, usb).map_err(ConnectError::Failed),
     }
 }
 
@@ -246,52 +878,93 @@ fn apply_easing(t: f32, easing: &str) -> f32 {
 }
 
 #[tauri::command]
-pub fn list_serial_ports() -> Vec<String> {
-    serialport::available_ports()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|p| p.port_name)
-        .collect()
+pub fn list_serial_ports() -> Vec<PortInfo> {
+    list_ports()
 }
 
-fn open_port(path: &str) -> Result<OpenedPort, String> {
-    let port = serialport::new(path, 115200)
-        .timeout(Duration::from_millis(10))
-        .stop_bits(serialport::StopBits::Two)
-        .data_bits(serialport::DataBits::Eight)
-        .parity(serialport::Parity::None)
-        .open()
-        .map_err(|e| e.to_string())?;
-
-    let read_port_clone = port
-        .try_clone()
-        .map_err(|e| format!("Erreur clonage lecture: {}", e))?;
-
-    Ok((port, BufReader::new(read_port_clone)))
+/// `async` : l'identification peut durer plusieurs secondes, jamais sur le
+/// thread principal.
+#[tauri::command(async)]
+pub fn open_dmx_port(
+    state: State<'_, DmxManager>,
+    path: String,
+    mode: ConnectMode,
+    allow_outdated: bool,
+) -> Result<ConnectOutcome, String> {
+    let connection = match connect_port(&path, mode, allow_outdated) {
+        Ok(connection) => connection,
+        Err(ConnectError::OutdatedFirmware(offer)) => {
+            return Ok(ConnectOutcome::OutdatedFirmware(offer));
+        }
+        Err(ConnectError::Failed(message)) => return Err(message),
+    };
+    let interface = connection.interface.clone();
+    state.start_session(connection);
+    println!("[DMX Port]: {} prête sur {}.", interface.name, path);
+    Ok(ConnectOutcome::Connected { interface })
 }
 
-#[tauri::command]
-pub fn open_dmx_port(state: State<'_, DmxManager>, path: String) -> Result<(), String> {
-    let (writer, reader) = open_port(&path)?;
+/// Installe le firmware embarqué, vérifie que la carte répond et se connecte.
+/// `async` : l'opération dure plusieurs secondes.
+#[tauri::command(async)]
+pub fn update_dmx_firmware(
+    app: AppHandle,
+    state: State<'_, DmxManager>,
+    path: String,
+) -> Result<InterfaceInfo, String> {
+    if lock_or_recover(&state.link).target_port.is_some() {
+        return Err("Disconnect the DMX interface before updating its firmware.".to_string());
+    }
 
-    let mut link = lock_or_recover(&state.link);
-    *lock_or_recover(&state.write_port) = Some(writer);
-    *lock_or_recover(&state.read_port) = Some(reader);
-    link.target_port = Some(path);
-    link.status = LinkStatus::Ok;
+    let usb = port_usb_identity(&path);
+    let send_progress = |progress: FlashProgress| {
+        if let Err(e) = app.emit("dmx-firmware-progress", progress) {
+            eprintln!("[DMX] Progression non transmise à l'interface: {}", e);
+        }
+    };
 
-    println!("[DMX Port]: Port ouvert avec succès en mode Full-Duplex.");
-    Ok(())
+    firmware_update::flash_bundled_firmware(&path, &send_progress)?;
+    send_progress(FlashProgress {
+        phase: FlashPhase::Restarting,
+        percent: 100,
+    });
+
+    let connection = connect_widget(&path, usb, POST_UPDATE_PROBE_TIMEOUT, true).map_err(|_| {
+        format!(
+            "The firmware was installed, but the interface on {} did not restart. Unplug it, plug it back in and connect again.",
+            path
+        )
+    })?;
+    let interface = connection.interface.clone();
+    state.start_session(connection);
+    Ok(interface)
+}
+
+#[derive(Serialize)]
+pub struct DmxSnapshot {
+    port: Option<String>,
+    universe: Vec<u8>,
+    status: LinkStatus,
+    interface: Option<InterfaceInfo>,
 }
 
 /// Port de la session en cours, dernier univers et état de la liaison.
 #[tauri::command]
-pub fn get_dmx_state(state: State<'_, DmxManager>) -> (Option<String>, Vec<u8>, LinkStatus) {
-    let (port, status) = {
+pub fn get_dmx_state(state: State<'_, DmxManager>) -> DmxSnapshot {
+    let (port, status, interface) = {
         let link = lock_or_recover(&state.link);
-        (link.target_port.clone(), link.status)
+        (
+            link.target_port.clone(),
+            link.status,
+            link.interface.clone(),
+        )
     };
-    (port, lock_or_recover(&state.universe).clone(), status)
+    DmxSnapshot {
+        port,
+        universe: lock_or_recover(&state.universe).clone(),
+        status,
+        interface,
+    }
 }
 
 #[tauri::command]
@@ -303,6 +976,12 @@ pub fn close_dmx_port(state: State<'_, DmxManager>) -> Result<(), String> {
 #[tauri::command]
 pub fn update_dmx_universe(state: State<'_, DmxManager>, new_universe: Vec<u8>) {
     state.set_universe(new_universe);
+}
+
+/// `channels` : dernier canal DMX à envoyer, le plus haut du patch.
+#[tauri::command]
+pub fn set_dmx_output_channels(state: State<'_, DmxManager>, channels: u16) {
+    lock_or_recover(&state.output_size).set(usize::from(channels), Instant::now());
 }
 
 /// `channels` : numéros de canaux DMX (1 à 512) soumis au master.
@@ -352,17 +1031,6 @@ fn apply_master(frame_universe: &mut [u8], master: &Master) {
     }
 }
 
-fn build_frame(universe: &[u8]) -> Vec<u8> {
-    let mut packet = Vec::with_capacity(universe.len() + 5);
-    packet.push(0x7E); // Start
-    packet.push(6); // Label DMX Output
-    packet.push((universe.len() & 0xFF) as u8);
-    packet.push(((universe.len() >> 8) & 0xFF) as u8);
-    packet.extend_from_slice(universe);
-    packet.push(0xE7); // End
-    packet
-}
-
 /// Décide quand une suite d'échecs d'écriture signifie que le port est perdu.
 #[derive(Default)]
 struct WriteHealth {
@@ -399,19 +1067,20 @@ impl WriteHealth {
 /// L'univers et les transitions continuent côté Rust : à la reconnexion, le
 /// plateau retrouve l'état courant sans intervention.
 fn on_port_lost(manager: &DmxManager, emit: &dyn Fn(DmxEvent)) {
-    let port = {
+    let (port, interface) = {
         let mut link = lock_or_recover(&manager.link);
         // Fermé par l'utilisateur entre-temps : rien à signaler.
         let Some(port) = link.target_port.clone() else {
             return;
         };
         link.status = LinkStatus::Reconnecting;
-        port
+        (port, link.interface.clone())
     };
 
     emit(DmxEvent::Link(LinkEvent {
         status: LinkStatus::Reconnecting,
         port: Some(port.clone()),
+        interface,
     }));
     emit(DmxEvent::Notification(AppNotification::dmx(
         "error",
@@ -422,6 +1091,46 @@ fn on_port_lost(manager: &DmxManager, emit: &dyn Fn(DmxEvent)) {
             port
         )),
     )));
+}
+
+fn write_universe(
+    port: &mut dyn SerialPort,
+    kind: InterfaceKind,
+    universe: &[u8],
+) -> io::Result<()> {
+    match kind {
+        InterfaceKind::StagecraftBox | InterfaceKind::EnttecUsbPro => {
+            port.write_all(&enttec::dmx_message(universe))
+        }
+        InterfaceKind::EnttecOpenDmx => {
+            // L'Open DMX n'a aucune intelligence : le PC produit lui-même le
+            // break. Sa durée n'est pas limitée par le haut par la norme.
+            port.set_break().map_err(io::Error::from)?;
+            thread::sleep(OPEN_DMX_BREAK);
+            port.clear_break().map_err(io::Error::from)?;
+            port.write_all(&enttec::raw_dmx_packet(universe))
+        }
+    }
+}
+
+/// Envoie la requête de vie si elle est due. Une erreur ici est sans conséquence :
+/// l'écriture des trames surveille déjà l'état du port.
+fn send_heartbeat(manager: &DmxManager, port: &mut dyn SerialPort, kind: InterfaceKind) {
+    let Some(request) = kind.heartbeat_request() else {
+        return;
+    };
+    let now = Instant::now();
+    {
+        let mut diagnostics = lock_or_recover(&manager.diagnostics);
+        let due = diagnostics
+            .last_heartbeat
+            .is_none_or(|last| now.duration_since(last) >= HEARTBEAT_PERIOD);
+        if !due {
+            return;
+        }
+        diagnostics.last_heartbeat = Some(now);
+    }
+    let _ = port.write_all(&request);
 }
 
 /// Une itération du moteur d'émission : avance la transition éventuelle,
@@ -447,15 +1156,35 @@ fn output_tick(manager: &DmxManager, health: &mut WriteHealth, emit: &dyn Fn(Dmx
     // --- 2. Récupération des données (verrouillage court) ---
     let mut frame_universe = lock_or_recover(&manager.universe).clone();
     apply_master(&mut frame_universe, &lock_or_recover(&manager.master));
+    let (length, zero_from) = lock_or_recover(&manager.output_size).frame(Instant::now());
+    if let Some(removed) = frame_universe.get_mut(zero_from..length) {
+        removed.fill(0);
+    }
+    frame_universe.truncate(length);
+    let kind = lock_or_recover(&manager.link)
+        .interface
+        .as_ref()
+        .map(|interface| interface.kind);
 
     // --- 3. Tentative d'envoi si le port existe ---
     let mut port_lock = lock_or_recover(&manager.write_port);
-    let Some(port) = port_lock.as_mut() else {
+    let (Some(port), Some(kind)) = (port_lock.as_mut(), kind) else {
         *health = WriteHealth::default();
         return;
     };
 
-    let result = port.write_all(&build_frame(&frame_universe));
+    let result = write_universe(port.as_mut(), kind, &frame_universe);
+    {
+        let mut diagnostics = lock_or_recover(&manager.diagnostics);
+        if result.is_ok() {
+            diagnostics.frames_sent += 1;
+        } else {
+            diagnostics.write_errors += 1;
+        }
+    }
+    if result.is_ok() {
+        send_heartbeat(manager, port.as_mut(), kind);
+    }
     if !health.record(&result, Instant::now()) {
         return;
     }
@@ -471,44 +1200,79 @@ fn output_tick(manager: &DmxManager, health: &mut WriteHealth, emit: &dyn Fn(Dmx
     on_port_lost(manager, emit);
 }
 
+struct ReconnectTarget {
+    path: String,
+    kind: InterfaceKind,
+    usb: Option<UsbIdentity>,
+}
+
+fn reopen(target: &ReconnectTarget) -> Result<Connection, String> {
+    let path = match_port(&list_ports(), &target.path, target.usb.as_ref())
+        .ok_or_else(|| format!("{} is not plugged in", target.path))?;
+    let mode = match target.kind {
+        InterfaceKind::EnttecOpenDmx => ConnectMode::OpenDmx,
+        _ => ConnectMode::Auto,
+    };
+    // Une reconnexion en plein spectacle n'attend jamais de décision.
+    connect_port(&path, mode, true).map_err(ConnectError::into_message)
+}
+
 /// Une tentative de réouverture du port perdu.
 fn reconnect_tick(
     manager: &DmxManager,
-    open: &dyn Fn(&str) -> Result<OpenedPort, String>,
+    open: &dyn Fn(&ReconnectTarget) -> Result<Connection, String>,
     emit: &dyn Fn(DmxEvent),
 ) {
-    let target = {
+    let (target_port, target) = {
         let link = lock_or_recover(&manager.link);
         if link.status != LinkStatus::Reconnecting {
             return;
         }
-        link.target_port.clone()
-    };
-    let Some(path) = target else {
-        return;
+        let (Some(path), Some(interface)) = (link.target_port.clone(), link.interface.as_ref())
+        else {
+            return;
+        };
+        (
+            path.clone(),
+            ReconnectTarget {
+                path,
+                kind: interface.kind,
+                usb: interface.usb.clone(),
+            },
+        )
     };
 
-    // Aucun verrou pendant l'ouverture, qui peut être lente.
-    let Ok((writer, reader)) = open(&path) else {
+    // Aucun verrou pendant l'ouverture et l'identification, qui peuvent être lentes.
+    let Ok(connection) = open(&target) else {
         return;
     };
+    // Un autre périphérique a pris la place : surtout ne pas lui envoyer de DMX.
+    if connection.interface.kind != target.kind {
+        return;
+    }
 
+    let path = connection.path.clone();
+    let interface = connection.interface.clone();
     {
         let mut link = lock_or_recover(&manager.link);
         // L'utilisateur a pu se déconnecter pendant l'ouverture.
         if link.status != LinkStatus::Reconnecting
-            || link.target_port.as_deref() != Some(path.as_str())
+            || link.target_port.as_deref() != Some(target_port.as_str())
         {
             return;
         }
-        *lock_or_recover(&manager.write_port) = Some(writer);
-        *lock_or_recover(&manager.read_port) = Some(reader);
+        *lock_or_recover(&manager.write_port) = Some(connection.writer);
+        *lock_or_recover(&manager.read_port) = connection.reader;
+        link.target_port = Some(connection.path);
+        link.interface = Some(connection.interface);
         link.status = LinkStatus::Ok;
     }
+    manager.reset_diagnostics();
 
     emit(DmxEvent::Link(LinkEvent {
         status: LinkStatus::Ok,
         port: Some(path.clone()),
+        interface: Some(interface),
     }));
     emit(DmxEvent::Notification(AppNotification::dmx(
         "success",
@@ -520,28 +1284,6 @@ fn reconnect_tick(
 
 // --- Messages de l'interface ----------------------------------------------------
 
-#[derive(Debug, PartialEq)]
-enum InterfaceMessage<'a> {
-    Connected,
-    Disconnected,
-    Error(&'a str),
-    Other,
-}
-
-fn parse_interface_line(line: &str) -> InterfaceMessage<'_> {
-    if let Some((_, message)) = line.split_once("[ERROR]") {
-        return InterfaceMessage::Error(message.trim());
-    }
-    if let Some((_, message)) = line.split_once("[STATUS]") {
-        return match message.trim() {
-            "CONNECTED" => InterfaceMessage::Connected,
-            "DISCONNECTED" => InterfaceMessage::Disconnected,
-            _ => InterfaceMessage::Other,
-        };
-    }
-    InterfaceMessage::Other
-}
-
 /// Passe de `from` à `to` et prévient l'interface. `false` si l'état était autre.
 fn change_link_status(
     manager: &DmxManager,
@@ -549,105 +1291,212 @@ fn change_link_status(
     to: LinkStatus,
     emit: &dyn Fn(DmxEvent),
 ) -> bool {
-    let port = {
+    let (port, interface) = {
         let mut link = lock_or_recover(&manager.link);
         if link.status != from || link.target_port.is_none() {
             return false;
         }
         link.status = to;
-        link.target_port.clone()
+        (link.target_port.clone(), link.interface.clone())
     };
-    emit(DmxEvent::Link(LinkEvent { status: to, port }));
+    emit(DmxEvent::Link(LinkEvent {
+        status: to,
+        port,
+        interface,
+    }));
     true
 }
 
-fn handle_interface_line(
+fn on_interface_reply(manager: &DmxManager, now: Instant, emit: &dyn Fn(DmxEvent)) {
+    lock_or_recover(&manager.diagnostics).last_reply = Some(now);
+    if change_link_status(manager, LinkStatus::NoSignal, LinkStatus::Ok, emit) {
+        emit(DmxEvent::Notification(AppNotification::dmx(
+            "success",
+            SIGNAL_KEY,
+            "DMX interface is answering again",
+            None,
+        )));
+    }
+}
+
+fn on_interface_status(
     manager: &DmxManager,
     last_error_report: &mut Option<Instant>,
-    line: &str,
+    counters: InterfaceCounters,
     now: Instant,
     emit: &dyn Fn(DmxEvent),
 ) {
-    match parse_interface_line(line) {
-        InterfaceMessage::Error(message) => {
-            eprintln!("\x1b[93m[Arduino-Hardware-Error]\x1b[0m {}", line);
-            let throttled = last_error_report
-                .is_some_and(|last| now.duration_since(last) < INTERFACE_ERROR_PERIOD);
-            if !throttled {
-                *last_error_report = Some(now);
-                emit(DmxEvent::Notification(AppNotification::dmx(
-                    "warning",
-                    INTERFACE_ERROR_KEY,
-                    "DMX interface reported an error",
-                    Some(message.to_string()),
-                )));
+    let previous = {
+        let mut diagnostics = lock_or_recover(&manager.diagnostics);
+        let previous = diagnostics.counters.replace(counters);
+        if previous.is_some_and(|before| counters.uptime_s < before.uptime_s) {
+            diagnostics.restarts += 1;
+        }
+        previous
+    };
+    let Some(previous) = previous else {
+        return;
+    };
+
+    if counters.uptime_s < previous.uptime_s {
+        emit(DmxEvent::Notification(AppNotification::dmx(
+            "warning",
+            INTERFACE_RESTART_KEY,
+            "DMX interface restarted",
+            Some("It lost power or was reset. The current state was sent again.".to_string()),
+        )));
+    } else if counters.frames_bad > previous.frames_bad {
+        let throttled =
+            last_error_report.is_some_and(|last| now.duration_since(last) < INTERFACE_ERROR_PERIOD);
+        if !throttled {
+            *last_error_report = Some(now);
+            emit(DmxEvent::Notification(AppNotification::dmx(
+                "warning",
+                INTERFACE_ERROR_KEY,
+                "DMX interface rejected corrupted data",
+                Some(format!(
+                    "{} bad frames since it started. Check the USB cable.",
+                    counters.frames_bad
+                )),
+            )));
+        }
+    }
+}
+
+fn handle_interface_frame(
+    manager: &DmxManager,
+    last_error_report: &mut Option<Instant>,
+    frame: &Frame,
+    now: Instant,
+    emit: &dyn Fn(DmxEvent),
+) {
+    match frame.label {
+        enttec::LABEL_GET_PARAMS => on_interface_reply(manager, now, emit),
+        enttec::LABEL_STAGECRAFT_STATUS => {
+            on_interface_reply(manager, now, emit);
+            if let Some(counters) = enttec::parse_status(&frame.data) {
+                on_interface_status(manager, last_error_report, counters, now, emit);
             }
         }
-        InterfaceMessage::Disconnected => {
-            println!("\x1b[92m[DMX Link]\x1b[0m {}", line);
-            if change_link_status(manager, LinkStatus::Ok, LinkStatus::NoSignal, emit) {
-                emit(DmxEvent::Notification(AppNotification::dmx(
-                    "warning",
-                    SIGNAL_KEY,
-                    "DMX interface is not receiving data",
-                    Some("No frame for 2 seconds. Lights hold their last state.".to_string()),
-                )));
-            }
-        }
-        InterfaceMessage::Connected => {
-            println!("\x1b[92m[DMX Link]\x1b[0m {}", line);
-            // Envoyé à chaque démarrage : silencieux, sauf après une coupure.
-            if change_link_status(manager, LinkStatus::NoSignal, LinkStatus::Ok, emit) {
-                emit(DmxEvent::Notification(AppNotification::dmx(
-                    "success",
-                    SIGNAL_KEY,
-                    "DMX interface is receiving data again",
-                    None,
-                )));
-            }
-        }
-        // Log standard (le BOOT_SUCCESS par exemple)
-        InterfaceMessage::Other => println!("[Arduino] {}", line),
+        _ => {}
     }
 }
 
 #[derive(Default)]
 struct ReaderState {
-    line: String,
+    decoder: FrameDecoder,
     last_error_report: Option<Instant>,
 }
 
-/// Une itération du lecteur de logs Arduino.
+/// Une itération du lecteur des réponses de l'interface.
 fn read_tick(manager: &DmxManager, state: &mut ReaderState, emit: &dyn Fn(DmxEvent)) {
-    let line = {
+    let mut buffer = [0u8; 256];
+    let read_result = {
         let mut read_lock = lock_or_recover(&manager.read_port);
-        let Some(reader) = read_lock.as_mut() else {
-            state.line.clear();
+        let Some(port) = read_lock.as_mut() else {
+            state.decoder.reset();
             return;
         };
-
-        // Grâce au timeout de 10ms fixé dans `open_port`, cette ligne ne bloque
-        // pas le thread si l'Arduino ne dit rien. En cas de timeout, le début de
-        // ligne déjà lu reste dans `state.line` et sera complété au tour suivant.
-        if reader.read_line(&mut state.line).is_err() {
-            if state.line.len() > MAX_INTERFACE_LINE {
-                state.line.clear();
-            }
+        // Sous Windows, une lecture en attente bloque les écritures sur le même
+        // port : on ne lit donc que ce qui est déjà arrivé. Une erreur franche
+        // sera détectée par l'écriture, qui gère la perte du port.
+        if !matches!(port.bytes_to_read(), Ok(count) if count > 0) {
             return;
         }
-        std::mem::take(&mut state.line)
+        port.read(&mut buffer)
+    };
+    let Ok(count) = read_result else {
+        return;
     };
 
-    let trimmed = line.trim();
-    if !trimmed.is_empty() {
-        handle_interface_line(
-            manager,
-            &mut state.last_error_report,
-            trimmed,
-            Instant::now(),
-            emit,
-        );
+    let now = Instant::now();
+    for &byte in &buffer[..count] {
+        if let Some(frame) = state.decoder.push(byte) {
+            handle_interface_frame(manager, &mut state.last_error_report, &frame, now, emit);
+        }
     }
+}
+
+// --- Surveillance ---------------------------------------------------------------
+
+#[derive(Default)]
+struct MonitorState {
+    last_sample: Option<(Instant, u64)>,
+}
+
+/// Une fois par seconde : détecte une interface muette et publie les mesures.
+fn monitor_tick(
+    manager: &DmxManager,
+    state: &mut MonitorState,
+    now: Instant,
+    emit: &dyn Fn(DmxEvent),
+) {
+    let (channels, _) = lock_or_recover(&manager.output_size).frame(now);
+    let (status, expects_replies, target_hz, dmx_refresh_hz) = {
+        let link = lock_or_recover(&manager.link);
+        if link.target_port.is_none() {
+            state.last_sample = None;
+            return;
+        }
+        let interface = link.interface.as_ref();
+        (
+            link.status,
+            interface.is_some_and(|i| i.kind.heartbeat_request().is_some()),
+            interface.map_or(0.0, |i| 1.0 / i.kind.output_period(channels).as_secs_f32()),
+            interface.and_then(|i| i.kind.dmx_refresh_hz(channels, i.interface_rate_hz)),
+        )
+    };
+
+    let (frames_sent, write_errors, last_reply, counters, restarts) = {
+        let diagnostics = lock_or_recover(&manager.diagnostics);
+        (
+            diagnostics.frames_sent,
+            diagnostics.write_errors,
+            diagnostics.last_reply,
+            diagnostics.counters,
+            diagnostics.restarts,
+        )
+    };
+
+    let silent_for = last_reply.map(|last| now.saturating_duration_since(last));
+    if expects_replies
+        && status == LinkStatus::Ok
+        && silent_for.is_some_and(|silence| silence >= HEARTBEAT_TIMEOUT)
+        && change_link_status(manager, LinkStatus::Ok, LinkStatus::NoSignal, emit)
+    {
+        emit(DmxEvent::Notification(AppNotification::dmx(
+            "warning",
+            SIGNAL_KEY,
+            "DMX interface is not answering",
+            Some("No reply for 3 seconds. Lights hold their last state.".to_string()),
+        )));
+    }
+
+    let output_hz = state.last_sample.map_or(0.0, |(at, frames)| {
+        let elapsed = now.saturating_duration_since(at).as_secs_f32();
+        if elapsed > 0.0 {
+            frames_sent.saturating_sub(frames) as f32 / elapsed
+        } else {
+            0.0
+        }
+    });
+    state.last_sample = Some((now, frames_sent));
+
+    emit(DmxEvent::Health(HealthEvent {
+        output_hz,
+        target_hz,
+        dmx_refresh_hz,
+        channels: channels as u16,
+        frames_sent,
+        write_errors,
+        last_reply_ms: silent_for
+            .filter(|_| expects_replies)
+            .map(|silence| silence.as_millis() as u64),
+        interface_uptime_s: counters.map(|c| c.uptime_s),
+        interface_frames_ok: counters.map(|c| c.frames_ok),
+        interface_frames_bad: counters.map(|c| c.frames_bad),
+        restarts,
+    }));
 }
 
 // Le moteur de rendu DMX (Threads séparés)
@@ -658,6 +1507,7 @@ pub fn spawn_dmx_thread(manager: &DmxManager, app: AppHandle) {
     thread::spawn(move || {
         let emit = |event| emit_to_ui(&output_app, event);
         let mut health = WriteHealth::default();
+        let mut next_tick = Instant::now();
 
         loop {
             // Une panique dans une itération ne doit jamais tuer le thread :
@@ -669,17 +1519,21 @@ pub fn spawn_dmx_thread(manager: &DmxManager, app: AppHandle) {
                 eprintln!("[DMX] Panique dans le thread d'émission, reprise à la frame suivante.");
             }
 
-            // Fréquence de rafraîchissement (30ms = ~33Hz)
-            // C'est le compromis idéal pour du théâtre (fluide et stable)
-            thread::sleep(Duration::from_millis(30));
+            // Cadence absolue : le temps passé à écrire compte dans la période.
+            next_tick += output_manager.output_period();
+            let now = Instant::now();
+            if next_tick > now {
+                thread::sleep(next_tick - now);
+            } else {
+                next_tick = now;
+            }
         }
     });
 
-    // --- THREAD 2 : LECTURE DES LOGS ARDUINO (Totalement asynchrone) ---
+    // --- THREAD 2 : LECTURE DES RÉPONSES (Totalement asynchrone) ---
     let read_manager = manager.clone();
     let read_app = app.clone();
     thread::spawn(move || {
-        println!("[DMX-Logger] Thread d'écoute démarré.");
         let emit = |event| emit_to_ui(&read_app, event);
         let mut state = ReaderState::default();
 
@@ -688,8 +1542,8 @@ pub fn spawn_dmx_thread(manager: &DmxManager, app: AppHandle) {
                 read_tick(&read_manager, &mut state, &emit)
             }));
             if result.is_err() {
-                eprintln!("[DMX-Logger] Panique dans le thread de lecture, reprise.");
-                state.line.clear();
+                eprintln!("[DMX-Reader] Panique dans le thread de lecture, reprise.");
+                state.decoder.reset();
             }
 
             // Sommeil ultra-léger pour ne pas saturer le CPU si le port n'est pas connecté
@@ -699,18 +1553,37 @@ pub fn spawn_dmx_thread(manager: &DmxManager, app: AppHandle) {
 
     // --- THREAD 3 : RECONNEXION (séparé : ouvrir un port peut être lent) ---
     let reconnect_manager = manager.clone();
+    let reconnect_app = app.clone();
     thread::spawn(move || {
-        let emit = |event| emit_to_ui(&app, event);
+        let emit = |event| emit_to_ui(&reconnect_app, event);
 
         loop {
             let result = panic::catch_unwind(AssertUnwindSafe(|| {
-                reconnect_tick(&reconnect_manager, &open_port, &emit)
+                reconnect_tick(&reconnect_manager, &reopen, &emit)
             }));
             if result.is_err() {
                 eprintln!("[DMX] Panique dans le thread de reconnexion, reprise.");
             }
 
             thread::sleep(RECONNECT_PERIOD);
+        }
+    });
+
+    // --- THREAD 4 : SURVEILLANCE ET MESURES ---
+    let monitor_manager = manager.clone();
+    thread::spawn(move || {
+        let emit = |event| emit_to_ui(&app, event);
+        let mut state = MonitorState::default();
+
+        loop {
+            let result = panic::catch_unwind(AssertUnwindSafe(|| {
+                monitor_tick(&monitor_manager, &mut state, Instant::now(), &emit)
+            }));
+            if result.is_err() {
+                eprintln!("[DMX] Panique dans le thread de surveillance, reprise.");
+            }
+
+            thread::sleep(MONITOR_PERIOD);
         }
     });
 }
@@ -722,8 +1595,11 @@ mod tests {
     use serialport::{ClearBuffer, DataBits, FlowControl, Parity, StopBits};
     use std::cell::RefCell;
     use std::collections::VecDeque;
-    use std::io::Read;
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::mpsc;
+
+    const SHORT_PROBE: Duration = Duration::from_millis(20);
 
     fn new_manager() -> DmxManager {
         DmxManager::new()
@@ -744,10 +1620,13 @@ mod tests {
         written: Written,
         write_error: WriteError,
         incoming: VecDeque<Vec<u8>>,
+        breaks: Arc<AtomicU32>,
+        read_calls: Arc<AtomicU32>,
     }
 
     impl Read for MockPort {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.read_calls.fetch_add(1, Ordering::SeqCst);
             let Some(chunk) = self.incoming.pop_front() else {
                 return Err(io::ErrorKind::TimedOut.into());
             };
@@ -787,10 +1666,10 @@ mod tests {
             Ok(Parity::None)
         }
         fn stop_bits(&self) -> serialport::Result<StopBits> {
-            Ok(StopBits::Two)
+            Ok(StopBits::One)
         }
         fn timeout(&self) -> Duration {
-            Duration::from_millis(10)
+            PORT_TIMEOUT
         }
         fn set_baud_rate(&mut self, _: u32) -> serialport::Result<()> {
             Ok(())
@@ -829,7 +1708,7 @@ mod tests {
             Ok(true)
         }
         fn bytes_to_read(&self) -> serialport::Result<u32> {
-            Ok(0)
+            Ok(self.incoming.front().map_or(0, |chunk| chunk.len() as u32))
         }
         fn bytes_to_write(&self) -> serialport::Result<u32> {
             Ok(0)
@@ -841,6 +1720,7 @@ mod tests {
             unimplemented!()
         }
         fn set_break(&self) -> serialport::Result<()> {
+            self.breaks.fetch_add(1, Ordering::SeqCst);
             Ok(())
         }
         fn clear_break(&self) -> serialport::Result<()> {
@@ -848,24 +1728,49 @@ mod tests {
         }
     }
 
-    fn mock_reader(chunks: &[&str]) -> SerialReader {
-        let port = MockPort {
-            incoming: chunks.iter().map(|c| c.as_bytes().to_vec()).collect(),
+    fn mock_reader(chunks: &[Vec<u8>]) -> BoxedPort {
+        Box::new(MockPort {
+            incoming: chunks.iter().cloned().collect(),
             ..MockPort::default()
-        };
-        BufReader::new(Box::new(port) as Box<dyn SerialPort>)
+        })
+    }
+
+    fn interface_of(kind: InterfaceKind) -> InterfaceInfo {
+        InterfaceInfo {
+            kind,
+            name: kind.name().to_string(),
+            firmware: None,
+            protocol: None,
+            hardware_revision: None,
+            serial_number: None,
+            break_us: None,
+            mab_us: None,
+            interface_rate_hz: None,
+            usb: None,
+        }
+    }
+
+    fn connection_of(path: &str, kind: InterfaceKind, port: MockPort) -> Connection {
+        Connection {
+            path: path.to_string(),
+            writer: Box::new(port),
+            reader: Some(mock_reader(&[])),
+            interface: interface_of(kind),
+        }
     }
 
     /// Une session ouverte sur "COM9". Retourne ce qui part sur le fil et
     /// l'erreur d'écriture à simuler.
-    fn open_session(manager: &DmxManager) -> (Written, WriteError) {
+    fn open_session_of(manager: &DmxManager, kind: InterfaceKind) -> (Written, WriteError) {
         let port = MockPort::default();
         let written = Arc::clone(&port.written);
         let write_error = Arc::clone(&port.write_error);
-        *manager.write_port.lock().unwrap() = Some(Box::new(port));
-        *manager.read_port.lock().unwrap() = Some(mock_reader(&[]));
-        manager.link.lock().unwrap().target_port = Some("COM9".to_string());
+        manager.start_session(connection_of("COM9", kind, port));
         (written, write_error)
+    }
+
+    fn open_session(manager: &DmxManager) -> (Written, WriteError) {
+        open_session_of(manager, InterfaceKind::StagecraftBox)
     }
 
     fn notifications(events: &[DmxEvent]) -> Vec<&AppNotification> {
@@ -873,7 +1778,7 @@ mod tests {
             .iter()
             .filter_map(|event| match event {
                 DmxEvent::Notification(n) => Some(n),
-                DmxEvent::Link(_) => None,
+                _ => None,
             })
             .collect()
     }
@@ -883,9 +1788,34 @@ mod tests {
             .iter()
             .filter_map(|event| match event {
                 DmxEvent::Link(link) => Some(link.status),
-                DmxEvent::Notification(_) => None,
+                _ => None,
             })
             .collect()
+    }
+
+    fn set_reconnecting(manager: &DmxManager) {
+        let mut link = manager.link.lock().unwrap();
+        link.target_port = Some("COM9".to_string());
+        link.status = LinkStatus::Reconnecting;
+        link.interface = Some(interface_of(InterfaceKind::StagecraftBox));
+    }
+
+    fn stagecraft_params_reply(protocol: u8) -> Vec<u8> {
+        enttec::encode(
+            enttec::LABEL_GET_PARAMS,
+            &[0, 1, 9, 1, 10, b'S', b'C', protocol, 1, 0, 0, 1, 0],
+        )
+    }
+
+    fn probe(chunks: &[Vec<u8>]) -> (Result<ProbedWidget, ProbeError>, Vec<u8>) {
+        let mut port = MockPort {
+            incoming: chunks.iter().cloned().collect(),
+            ..MockPort::default()
+        };
+        let written = Arc::clone(&port.written);
+        let result = probe_widget(&mut port, SHORT_PROBE);
+        let wire = written.lock().unwrap().clone();
+        (result, wire)
     }
 
     /// Régression : `set_universe` pendant une transition en cours ne doit pas
@@ -960,19 +1890,6 @@ mod tests {
         assert_eq!(&u[..3], &[1, 2, 3]);
     }
 
-    /// Vecteur de test de PROTOCOL.md, section 11.
-    #[test]
-    fn frame_matches_protocol_vector() {
-        let mut universe = vec![0; 512];
-        universe[0] = 255;
-        universe[511] = 128;
-        let frame = build_frame(&universe);
-
-        assert_eq!(frame.len(), 517);
-        assert_eq!(&frame[..5], &[0x7E, 6, 0x00, 0x02, 0xFF]);
-        assert_eq!(&frame[515..], &[0x80, 0xE7]);
-    }
-
     #[test]
     fn master_scales_only_its_channels_on_the_wire() {
         let manager = new_manager();
@@ -982,9 +1899,9 @@ mod tests {
         tick(&manager);
 
         let wire = written.lock().unwrap();
-        assert_eq!(wire[4], 100, "canal 1 sous master");
-        assert_eq!(wire[5], 200, "canal 2 hors master");
-        assert_eq!(wire[515], 100, "canal 512 sous master");
+        assert_eq!(wire[5], 100, "canal 1 sous master");
+        assert_eq!(wire[6], 200, "canal 2 hors master");
+        assert_eq!(wire[516], 100, "canal 512 sous master");
         assert!(lock_or_recover(&manager.universe).iter().all(|&v| v == 200));
     }
 
@@ -1000,7 +1917,7 @@ mod tests {
 
         manager.set_universe(vec![100; 512]);
         tick(&manager);
-        assert_eq!(written.lock().unwrap()[4], 50);
+        assert_eq!(written.lock().unwrap()[5], 50);
     }
 
     #[test]
@@ -1081,10 +1998,10 @@ mod tests {
         let port = MockPort::default();
         let written = Arc::clone(&port.written);
         let opened = RefCell::new(Some(port));
-        let open = |path: &str| -> Result<OpenedPort, String> {
-            assert_eq!(path, "COM9");
+        let open = |target: &ReconnectTarget| -> Result<Connection, String> {
+            assert_eq!(target.path, "COM9");
             let port = opened.borrow_mut().take().unwrap();
-            Ok((Box::new(port), mock_reader(&[])))
+            Ok(connection_of("COM9", target.kind, port))
         };
         let events = RefCell::new(Vec::new());
         let emit = |event| events.borrow_mut().push(event);
@@ -1100,18 +2017,51 @@ mod tests {
         assert_eq!(notifications(&events)[0].key, CONNECTION_KEY);
 
         tick(&manager);
-        assert_eq!(written.lock().unwrap()[4], 77);
+        assert_eq!(written.lock().unwrap()[5], 77);
+    }
+
+    #[test]
+    fn reconnect_follows_a_new_port_number() {
+        let manager = new_manager();
+        set_reconnecting(&manager);
+        let open = |target: &ReconnectTarget| -> Result<Connection, String> {
+            Ok(connection_of("COM12", target.kind, MockPort::default()))
+        };
+
+        reconnect_tick(&manager, &open, &silent);
+
+        let link = manager.link.lock().unwrap();
+        assert_eq!(link.status, LinkStatus::Ok);
+        assert_eq!(link.target_port.as_deref(), Some("COM12"));
+    }
+
+    #[test]
+    fn reconnect_refuses_a_different_kind_of_interface() {
+        let manager = new_manager();
+        set_reconnecting(&manager);
+        let open = |_: &ReconnectTarget| -> Result<Connection, String> {
+            Ok(connection_of(
+                "COM9",
+                InterfaceKind::EnttecUsbPro,
+                MockPort::default(),
+            ))
+        };
+
+        reconnect_tick(&manager, &open, &silent);
+
+        assert!(manager.write_port.lock().unwrap().is_none());
+        assert_eq!(
+            manager.link.lock().unwrap().status,
+            LinkStatus::Reconnecting
+        );
     }
 
     #[test]
     fn failed_reconnect_keeps_trying_silently() {
         let manager = new_manager();
-        {
-            let mut link = manager.link.lock().unwrap();
-            link.target_port = Some("COM9".to_string());
-            link.status = LinkStatus::Reconnecting;
-        }
-        let open = |_: &str| -> Result<OpenedPort, String> { Err("absent".to_string()) };
+        set_reconnecting(&manager);
+        let open =
+            |_: &ReconnectTarget| -> Result<Connection, String> { Err("absent".to_string()) };
         let events = RefCell::new(Vec::new());
         let emit = |event| events.borrow_mut().push(event);
 
@@ -1128,15 +2078,11 @@ mod tests {
     #[test]
     fn user_disconnect_during_reconnect_wins() {
         let manager = new_manager();
-        {
-            let mut link = manager.link.lock().unwrap();
-            link.target_port = Some("COM9".to_string());
-            link.status = LinkStatus::Reconnecting;
-        }
+        set_reconnecting(&manager);
         let closing = manager.clone();
-        let open = |_: &str| -> Result<OpenedPort, String> {
+        let open = |target: &ReconnectTarget| -> Result<Connection, String> {
             closing.close();
-            Ok((Box::new(MockPort::default()), mock_reader(&[])))
+            Ok(connection_of("COM9", target.kind, MockPort::default()))
         };
         let events = RefCell::new(Vec::new());
         let emit = |event| events.borrow_mut().push(event);
@@ -1148,70 +2094,367 @@ mod tests {
     }
 
     #[test]
-    fn parses_protocol_messages() {
-        use InterfaceMessage::*;
-        assert_eq!(parse_interface_line("[STATUS] CONNECTED"), Connected);
-        assert_eq!(parse_interface_line("[STATUS] DISCONNECTED"), Disconnected);
-        assert_eq!(
-            parse_interface_line("[ERROR] BAD_END_BYTE_0"),
-            Error("BAD_END_BYTE_0")
-        );
-        assert_eq!(parse_interface_line("[SYSTEM] BOOT_SUCCESS"), Other);
+    fn a_silent_port_is_refused() {
+        let (result, wire) = probe(&[]);
+        assert_eq!(result, Err(ProbeError::NoAnswer));
+        assert_eq!(&wire[..7], &enttec::get_params_request(8)[..]);
     }
 
     #[test]
-    fn signal_loss_and_recovery_reach_the_ui_once() {
+    fn random_bytes_are_not_an_interface() {
+        let (result, _) = probe(&[vec![0x12, 0x34, 0x56, 0xE7, 0x00]]);
+        assert_eq!(result, Err(ProbeError::NoAnswer));
+    }
+
+    #[test]
+    fn a_stagecraft_box_is_identified() {
+        let (result, _) = probe(&[stagecraft_params_reply(1)]);
+        let probed = result.unwrap();
+        let info = describe_widget(probed, None, "COM9").unwrap();
+        assert_eq!(info.kind, InterfaceKind::StagecraftBox);
+        assert_eq!(info.firmware.as_deref(), Some("1.0.0"));
+        assert_eq!(info.interface_rate_hz, Some(10));
+    }
+
+    /// Régression : sous Windows, une lecture en attente bloque l'écriture, ce
+    /// qui faisait tomber la sortie à 7 Hz.
+    #[test]
+    fn the_reader_never_waits_on_a_silent_interface() {
+        let manager = new_manager();
+        open_session(&manager);
+        let port = MockPort::default();
+        let read_calls = Arc::clone(&port.read_calls);
+        *manager.read_port.lock().unwrap() = Some(Box::new(port));
+
+        read_tick(&manager, &mut ReaderState::default(), &silent);
+
+        assert_eq!(read_calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn only_the_patched_channels_go_on_the_wire() {
+        let manager = new_manager();
+        let (written, _) = open_session(&manager);
+        manager
+            .output_size
+            .lock()
+            .unwrap()
+            .set(30, Instant::now() - OUTPUT_SHRINK_GRACE);
+        manager.set_universe(vec![9; 512]);
+
+        tick(&manager);
+
+        let wire = written.lock().unwrap();
+        assert_eq!(&wire[..5], &[0x7E, 6, 31, 0, 0]);
+        assert_eq!(wire[5], 9);
+        assert_eq!(wire[35], 0xE7);
+    }
+
+    #[test]
+    fn a_removed_channel_is_switched_off_before_it_stops_being_sent() {
+        let start = Instant::now();
+        let mut size = OutputSize::new();
+
+        size.set(30, start);
+
+        assert_eq!(size.frame(start), (512, 30));
+        assert_eq!(size.frame(start + OUTPUT_SHRINK_GRACE), (30, 30));
+    }
+
+    #[test]
+    fn removed_channels_are_zero_on_the_wire_while_draining() {
+        let manager = new_manager();
+        let (written, _) = open_session(&manager);
+        manager.set_universe(vec![9; 512]);
+        manager.output_size.lock().unwrap().set(30, Instant::now());
+
+        tick(&manager);
+
+        let wire = written.lock().unwrap();
+        assert_eq!(wire[5 + 29], 9, "dernier canal conservé");
+        assert_eq!(wire[5 + 30], 0, "premier canal retiré");
+        assert_eq!(wire[5 + 511], 0, "dernier canal retiré");
+    }
+
+    #[test]
+    fn growing_the_universe_takes_effect_at_once() {
+        let start = Instant::now();
+        let mut size = OutputSize::new();
+        size.set(30, start);
+        size.set(512, start);
+        assert_eq!(size.frame(start), (512, 512));
+    }
+
+    #[test]
+    fn output_size_stays_within_the_enttec_limits() {
+        let start = Instant::now() - OUTPUT_SHRINK_GRACE;
+        let mut size = OutputSize::new();
+        size.set(3, start);
+        assert_eq!(size.channels, MIN_OUTPUT_CHANNELS);
+        size.set(9000, start);
+        assert_eq!(size.channels, FULL_UNIVERSE);
+    }
+
+    #[test]
+    fn the_output_rate_follows_the_universe_size() {
+        let full = stagecraft_output_period(512);
+        assert!(full >= Duration::from_millis(45) && full <= Duration::from_millis(50));
+        assert_eq!(stagecraft_output_period(27), FASTEST_OUTPUT_PERIOD);
+
+        assert_eq!(stagecraft_dmx_refresh_hz(512), 10);
+        assert_eq!(stagecraft_dmx_refresh_hz(100), 49);
+        assert_eq!(stagecraft_dmx_refresh_hz(24), 163);
+    }
+
+    #[test]
+    fn a_genuine_pro_is_identified_with_its_serial_number() {
+        let (result, _) = probe(&[
+            enttec::encode(
+                enttec::LABEL_GET_PARAMS,
+                &[44, 1, 9, 1, 40, 0, 0, 0, 0, 0, 0, 0, 0],
+            ),
+            enttec::encode(enttec::LABEL_GET_SERIAL, &[0x78, 0x56, 0x34, 0x12]),
+        ]);
+        let info = describe_widget(result.unwrap(), None, "COM9").unwrap();
+        assert_eq!(info.kind, InterfaceKind::EnttecUsbPro);
+        assert_eq!(info.firmware.as_deref(), Some("1.44"));
+        assert_eq!(info.serial_number.as_deref(), Some("12345678"));
+    }
+
+    #[test]
+    fn a_v0_firmware_is_reported_as_outdated() {
+        let (result, _) = probe(&[b"[STATUS] CONNECTED\r\n".to_vec()]);
+        assert_eq!(result, Err(ProbeError::LegacyFirmware));
+    }
+
+    #[test]
+    fn an_incompatible_protocol_is_refused() {
+        let (result, _) = probe(&[stagecraft_params_reply(2)]);
+        let error = describe_widget(result.unwrap(), None, "COM9").unwrap_err();
+        assert!(error.into_message().contains("protocol v2"));
+    }
+
+    #[test]
+    fn an_older_protocol_requires_an_update() {
+        let (result, _) = probe(&[stagecraft_params_reply(0)]);
+        let error = describe_widget(result.unwrap(), None, "COM9").unwrap_err();
+        let ConnectError::OutdatedFirmware(offer) = error else {
+            panic!("une mise à jour était attendue");
+        };
+        assert!(!offer.can_connect_anyway);
+        assert_eq!(offer.available, firmware_update::bundled_version());
+    }
+
+    #[test]
+    fn an_older_compatible_firmware_gets_an_optional_offer() {
+        let mut interface = interface_of(InterfaceKind::StagecraftBox);
+        interface.firmware = Some("0.9.0".to_string());
+        let offer = optional_update(&interface).unwrap();
+        assert!(offer.can_connect_anyway);
+        assert_eq!(offer.installed.as_deref(), Some("0.9.0"));
+
+        interface.firmware = Some(firmware_update::bundled_version());
+        assert_eq!(optional_update(&interface), None);
+    }
+
+    #[test]
+    fn a_genuine_pro_is_never_offered_our_firmware() {
+        let mut interface = interface_of(InterfaceKind::EnttecUsbPro);
+        interface.firmware = Some("0.1.0".to_string());
+        assert_eq!(optional_update(&interface), None);
+    }
+
+    #[test]
+    fn open_dmx_needs_an_ft232() {
+        let ftdi = UsbIdentity {
+            vid: FTDI_VID,
+            pid: FT232_PID,
+            serial_number: None,
+            manufacturer: None,
+            product: None,
+        };
+        let ch340 = UsbIdentity {
+            vid: 0x1A86,
+            pid: 0x7523,
+            ..ftdi.clone()
+        };
+        assert!(is_open_dmx_candidate(Some(&ftdi)));
+        assert!(!is_open_dmx_candidate(Some(&ch340)));
+        assert!(!is_open_dmx_candidate(None));
+        assert!(connect_open_dmx("COM9", Some(ch340)).is_err());
+    }
+
+    #[test]
+    fn open_dmx_gets_a_break_and_a_raw_packet() {
+        let manager = new_manager();
+        let port = MockPort::default();
+        let written = Arc::clone(&port.written);
+        let breaks = Arc::clone(&port.breaks);
+        manager.start_session(connection_of("COM9", InterfaceKind::EnttecOpenDmx, port));
+        manager.set_universe(vec![9; 512]);
+
+        tick(&manager);
+
+        assert_eq!(breaks.load(Ordering::SeqCst), 1);
+        let wire = written.lock().unwrap();
+        assert_eq!(wire.len(), 513);
+        assert_eq!(&wire[..2], &[0, 9]);
+    }
+
+    #[test]
+    fn heartbeat_goes_out_at_most_once_per_period() {
+        let manager = new_manager();
+        let (written, _) = open_session(&manager);
+
+        tick(&manager);
+        tick(&manager);
+
+        let wire = written.lock().unwrap();
+        assert_eq!(wire.len(), 518 * 2 + 5);
+        assert_eq!(&wire[518..523], &[0x7E, 128, 0, 0, 0xE7]);
+    }
+
+    #[test]
+    fn a_genuine_pro_is_only_polled_with_get_parameters() {
+        let manager = new_manager();
+        let (written, _) = open_session_of(&manager, InterfaceKind::EnttecUsbPro);
+
+        tick(&manager);
+
+        assert_eq!(
+            &written.lock().unwrap()[518..],
+            &[0x7E, 3, 2, 0, 0, 0, 0xE7]
+        );
+    }
+
+    fn monitor(manager: &DmxManager, state: &mut MonitorState, now: Instant) -> Vec<DmxEvent> {
+        let events = RefCell::new(Vec::new());
+        monitor_tick(manager, state, now, &|event| {
+            events.borrow_mut().push(event)
+        });
+        events.into_inner()
+    }
+
+    #[test]
+    fn a_mute_interface_reaches_the_ui_once_then_recovers() {
+        let manager = new_manager();
+        open_session(&manager);
+        let start = Instant::now();
+        let mut state = MonitorState::default();
+
+        let first = monitor(&manager, &mut state, start + Duration::from_secs(1));
+        assert!(link_statuses(&first).is_empty());
+
+        let lost = monitor(&manager, &mut state, start + Duration::from_secs(4));
+        assert_eq!(link_statuses(&lost), vec![LinkStatus::NoSignal]);
+        assert_eq!(notifications(&lost)[0].severity, "warning");
+        let again = monitor(&manager, &mut state, start + Duration::from_secs(5));
+        assert!(link_statuses(&again).is_empty());
+
+        let events = RefCell::new(Vec::new());
+        let emit = |event| events.borrow_mut().push(event);
+        let reply = Frame {
+            label: enttec::LABEL_GET_PARAMS,
+            data: vec![],
+        };
+        let at = start + Duration::from_secs(6);
+        handle_interface_frame(&manager, &mut None, &reply, at, &emit);
+        handle_interface_frame(&manager, &mut None, &reply, at, &emit);
+
+        assert_eq!(manager.link.lock().unwrap().status, LinkStatus::Ok);
+        let events = events.borrow();
+        assert_eq!(link_statuses(&events), vec![LinkStatus::Ok]);
+        assert_eq!(notifications(&events)[0].key, SIGNAL_KEY);
+    }
+
+    #[test]
+    fn open_dmx_never_times_out_on_silence() {
+        let manager = new_manager();
+        open_session_of(&manager, InterfaceKind::EnttecOpenDmx);
+        let later = Instant::now() + Duration::from_secs(60);
+
+        let events = monitor(&manager, &mut MonitorState::default(), later);
+
+        assert!(link_statuses(&events).is_empty());
+        assert_eq!(manager.link.lock().unwrap().status, LinkStatus::Ok);
+    }
+
+    #[test]
+    fn health_measures_the_real_output_rate() {
+        let manager = new_manager();
+        open_session(&manager);
+        let start = Instant::now();
+        let mut state = MonitorState::default();
+        monitor(&manager, &mut state, start);
+
+        for _ in 0..20 {
+            tick(&manager);
+        }
+        let events = monitor(&manager, &mut state, start + Duration::from_secs(2));
+
+        let health = events
+            .iter()
+            .find_map(|event| match event {
+                DmxEvent::Health(health) => Some(health),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(health.output_hz, 10.0);
+        assert_eq!(health.frames_sent, 20);
+    }
+
+    fn status_frame(uptime: u32, ok: u32, bad: u32) -> Frame {
+        let mut data = uptime.to_le_bytes().to_vec();
+        data.extend(ok.to_le_bytes());
+        data.extend(bad.to_le_bytes());
+        Frame {
+            label: enttec::LABEL_STAGECRAFT_STATUS,
+            data,
+        }
+    }
+
+    #[test]
+    fn a_rebooted_interface_is_counted_and_reported() {
         let manager = new_manager();
         open_session(&manager);
         let events = RefCell::new(Vec::new());
         let emit = |event| events.borrow_mut().push(event);
-        let mut last = None;
         let now = Instant::now();
+        let mut last = None;
 
-        // Au démarrage, CONNECTED ne doit rien afficher.
-        handle_interface_line(&manager, &mut last, "[STATUS] CONNECTED", now, &emit);
+        handle_interface_frame(&manager, &mut last, &status_frame(100, 5, 0), now, &emit);
         assert!(events.borrow().is_empty());
 
-        handle_interface_line(&manager, &mut last, "[STATUS] DISCONNECTED", now, &emit);
-        handle_interface_line(&manager, &mut last, "[STATUS] DISCONNECTED", now, &emit);
-        assert_eq!(manager.link.lock().unwrap().status, LinkStatus::NoSignal);
+        handle_interface_frame(&manager, &mut last, &status_frame(2, 1, 0), now, &emit);
 
-        handle_interface_line(&manager, &mut last, "[STATUS] CONNECTED", now, &emit);
-        assert_eq!(manager.link.lock().unwrap().status, LinkStatus::Ok);
-
+        assert_eq!(manager.diagnostics.lock().unwrap().restarts, 1);
         let events = events.borrow();
-        assert_eq!(
-            link_statuses(&events),
-            vec![LinkStatus::NoSignal, LinkStatus::Ok]
-        );
-        let notes = notifications(&events);
-        assert_eq!(notes.len(), 2);
-        assert_eq!(notes[0].severity, "warning");
-        assert_eq!(notes[1].severity, "success");
-        assert_eq!(notes[0].key, notes[1].key);
+        assert_eq!(notifications(&events)[0].key, INTERFACE_RESTART_KEY);
     }
 
     #[test]
-    fn interface_errors_are_throttled() {
+    fn bad_frames_are_reported_with_a_throttle() {
         let manager = new_manager();
+        open_session(&manager);
         let events = RefCell::new(Vec::new());
         let emit = |event| events.borrow_mut().push(event);
-        let mut last = None;
         let start = Instant::now();
-        let error = "[ERROR] BAD_END_BYTE_0";
+        let mut last = None;
 
-        handle_interface_line(&manager, &mut last, error, start, &emit);
-        handle_interface_line(
+        // Les erreurs d'avant la connexion ne comptent pas.
+        handle_interface_frame(&manager, &mut last, &status_frame(1, 5, 9), start, &emit);
+        handle_interface_frame(&manager, &mut last, &status_frame(2, 5, 10), start, &emit);
+        handle_interface_frame(
             &manager,
             &mut last,
-            error,
+            &status_frame(3, 5, 11),
             start + Duration::from_millis(500),
             &emit,
         );
-        handle_interface_line(
+        handle_interface_frame(
             &manager,
             &mut last,
-            error,
+            &status_frame(4, 5, 12),
             start + Duration::from_secs(2),
             &emit,
         );
@@ -1219,31 +2462,75 @@ mod tests {
         let events = events.borrow();
         let notes = notifications(&events);
         assert_eq!(notes.len(), 2);
-        assert_eq!(notes[0].detail.as_deref(), Some("BAD_END_BYTE_0"));
         assert_eq!(notes[0].key, INTERFACE_ERROR_KEY);
     }
 
-    /// Une ligne coupée par le timeout de lecture ne doit pas être perdue.
+    /// Une réponse coupée par le timeout de lecture ne doit pas être perdue.
     #[test]
-    fn a_line_split_by_a_read_timeout_is_reassembled() {
+    fn a_reply_split_across_reads_is_reassembled() {
         let manager = new_manager();
-        *manager.read_port.lock().unwrap() = Some(mock_reader(&["[ERROR] BAD_E"]));
-        let events = RefCell::new(Vec::new());
-        let emit = |event| events.borrow_mut().push(event);
+        open_session(&manager);
+        let reply = status_frame(1, 2, 3);
+        let bytes = enttec::encode(reply.label, &reply.data);
+        let (head, tail) = bytes.split_at(6);
         let mut state = ReaderState::default();
 
-        read_tick(&manager, &mut state, &emit);
-        assert!(events.borrow().is_empty());
-        assert_eq!(state.line, "[ERROR] BAD_E");
+        *manager.read_port.lock().unwrap() = Some(mock_reader(&[head.to_vec()]));
+        read_tick(&manager, &mut state, &silent);
+        assert!(manager.diagnostics.lock().unwrap().counters.is_none());
 
-        *manager.read_port.lock().unwrap() = Some(mock_reader(&["ND_BYTE_7\r\n"]));
-        read_tick(&manager, &mut state, &emit);
-
-        let events = events.borrow();
+        *manager.read_port.lock().unwrap() = Some(mock_reader(&[tail.to_vec()]));
+        read_tick(&manager, &mut state, &silent);
         assert_eq!(
-            notifications(&events)[0].detail.as_deref(),
-            Some("BAD_END_BYTE_7")
+            manager.diagnostics.lock().unwrap().counters,
+            Some(InterfaceCounters {
+                uptime_s: 1,
+                frames_ok: 2,
+                frames_bad: 3
+            })
         );
-        assert!(state.line.is_empty());
+    }
+
+    fn usb_port(path: &str, serial: Option<&str>) -> PortInfo {
+        PortInfo {
+            path: path.to_string(),
+            usb: Some(UsbIdentity {
+                vid: FTDI_VID,
+                pid: FT232_PID,
+                serial_number: serial.map(str::to_string),
+                manufacturer: None,
+                product: None,
+            }),
+            open_dmx_candidate: true,
+        }
+    }
+
+    #[test]
+    fn a_device_is_found_again_by_its_serial_number() {
+        let wanted = usb_port("COM5", Some("A")).usb;
+        let ports = [usb_port("COM7", Some("B")), usb_port("COM8", Some("A"))];
+        assert_eq!(
+            match_port(&ports, "COM5", wanted.as_ref()).as_deref(),
+            Some("COM8")
+        );
+    }
+
+    #[test]
+    fn an_ambiguous_device_without_serial_number_is_not_guessed() {
+        let wanted = usb_port("COM5", None).usb;
+        let ports = [usb_port("COM7", None), usb_port("COM8", None)];
+        assert_eq!(match_port(&ports, "COM5", wanted.as_ref()), None);
+
+        let ports = [usb_port("COM7", None), usb_port("COM5", None)];
+        assert_eq!(
+            match_port(&ports, "COM5", wanted.as_ref()).as_deref(),
+            Some("COM5")
+        );
+    }
+
+    #[test]
+    fn a_missing_device_is_not_matched() {
+        let wanted = usb_port("COM5", Some("A")).usb;
+        assert_eq!(match_port(&[], "COM5", wanted.as_ref()), None);
     }
 }

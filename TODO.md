@@ -43,14 +43,14 @@ Found in a code review of `src-tauri/src/dmx.rs` and the live view.
 - [ ] `[app]` **Autosave and crash recovery**: save a recovery copy every N seconds and after every change; offer to restore it on the next launch.
 - [ ] `[app]` **Atomic saves**: write to a temporary file, then rename it, so a crash during a save can't corrupt the `.theatre` file. Keep the last 5 versions as backups.
 - [ ] `[app]` **Pre-show check** before going live: DMX interface connected and answering, all media files found, projection screen present, audio output available. Show a clear go / no-go list.
-- [ ] `[app]` **USB hot-plug**: detect when the interface is unplugged or plugged back in (poll `available_ports`) and reconnect on its own to the same port (match by USB VID/PID or serial number).
+- [x] `[app]` **USB hot-plug**: detect when the interface is unplugged or plugged back in (poll `available_ports`) and reconnect on its own to the same port (match by USB VID/PID or serial number).
 - [ ] `[app]` **Blackout and emergency stop in Rust**: the `B` / `Esc` path should call one dedicated backend command that sets every channel to 0 at once, without depending on the React state or the playback store.
 - [ ] `[app]` Prevent the OS from sleeping, dimming the screen or starting the screensaver while live (Windows `SetThreadExecutionState`, macOS `IOPMAssertion`).
 - [ ] `[app]` Ask for confirmation before closing the window or the app while live.
 - [ ] `[app]` Global panic hook: write a crash report (Rust backtrace and frontend error) to the log folder; add a React error boundary so a UI crash never takes the live screen down.
 - [ ] `[app]` Persistent log file with rotation (`tauri-plugin-log` targets), including interface messages with timestamps. Add a "Open logs folder" menu item for support.
 - [ ] `[app]` Preload and decode audio when going live, so the first GO has no delay.
-- [ ] `[app]` Measure and display output health: real DMX frame rate, dropped frames, last message from the interface.
+- [x] `[app]` Measure and display output health: real DMX frame rate, dropped frames, last message from the interface.
 - [ ] `[app]` Test with a long show (100+ scenes, 50+ media, several fixtures) and fix any UI slowdown.
 
 ---
@@ -66,11 +66,13 @@ Found in a code review of `src-tauri/src/dmx.rs` and the live view.
 
 ## 4. Firmware (P0 / P1)
 
-- [ ] `[fw][app]` **P0 – Version handshake**: add a request/response label (on the model of the Enttec "Get Widget Parameters" label 3) that returns the firmware version, hardware revision and serial number. The app refuses to go live with an incompatible firmware and says why. Update `dmx.rs` and `DMX_interface.ino` together.
-- [ ] `[fw]` **P0 – Watchdog** (`avr/wdt.h`): reset the board if the loop hangs.
+- [x] `[fw][app]` **P0 – Version handshake**: add a request/response label (on the model of the Enttec "Get Widget Parameters" label 3) that returns the firmware version, hardware revision and serial number. The app refuses to go live with an incompatible firmware and says why. Update `dmx.rs` and `DMX_interface.ino` together.
+- [x] `[fw]` **P0 – Standard widget**: the firmware behaves as an Enttec DMX USB Pro (start code, labels 3 / 4 / 6 / 10, binary replies only, frames validated before they reach the output).
+- [x] `[fw][app]` **P0 – Raise the DMX refresh**: `DmxSimple` refreshes 512 channels at only 10 Hz. Send only the patched channels (a shorter label 6, already supported by the firmware) to raise it: see `PROTOCOL.md`, section 8.
+- [ ] `[fw]` **P0 – Watchdog** (`avr/wdt.h`): reset the board if the loop hangs. Test on real boards first: the bootloader of older Nano boards can enter an endless reset loop after a watchdog reset.
 - [ ] `[fw]` **P0 – Signal-loss behaviour**: after the 2-second timeout, hold the last frame (theatre default) or fade to black, as set by the app. Document the choice.
 - [ ] `[fw]` Define the firmware version once (`#define FW_VERSION "1.0.0"`), filled in by CI from the git tag.
-- [ ] `[fw][app]` **P1 – Firmware update from the app**: bundle `avrdude` and the compiled `.hex` with the installer, detect an outdated board and offer a one-click update.
+- [x] `[fw][app]` **P1 – Firmware update from the app**: embed the compiled `.hex` in the app, detect an outdated board and offer a one-click update (built-in STK500 flasher, no `avrdude`).
 - [x] `[fw]` Move the prototype sketches (`DMX_send`, `DMX_receive`) to a `tools/` folder. Keep `DMX_receive` as a DMX sniffer for automated hardware tests (see section 7).
 
 ---
@@ -134,7 +136,7 @@ All jobs are in [.github/workflows/ci.yml](.github/workflows/ci.yml). Require on
 - [ ] `[ci]` Release workflow triggered by a `v*` tag: build Windows (and macOS if targeted) installers with `tauri-action`, bundle the firmware `.hex`, attach the hardware fabrication files, publish a GitHub release with the changelog.
 - [ ] `[ci]` **Code signing**: Windows Authenticode certificate (without it, SmartScreen warns every user); Apple Developer ID and notarization for macOS.
 - [ ] `[app][ci]` **Auto-update** with `tauri-plugin-updater` (signed update manifest published with each release). **Never** update during a show: check at startup, install only on demand and never while live. Offer a stable / beta channel.
-- [ ] `[ci]` Firmware update included in the app update (see section 4).
+- [x] `[ci]` Firmware update included in the app update (see section 4).
 
 ---
 
@@ -169,7 +171,7 @@ There are no automated tests yet. Start with the parts where a bug shows on stag
 - [ ] `[doc]` **Check that the name "StageCraft" is available** (trademarks, domain, existing software) before investing in branding.
 - [ ] `[doc]` Choose the licences: app (proprietary, open source, or open core), firmware, and hardware (e.g. CERN-OHL if open hardware). Add `LICENSE` files.
 - [ ] `[app]` **French and English interface** (i18n): the first market is French-speaking theatres, but the UI is in English only.
-- [ ] `[app]` First-launch onboarding and a demo project you can play without any hardware (mock mode).
+- [ ] `[app]` First-launch onboarding and a demo project you can play without any hardware.
 - [ ] `[doc]` User manual (setup, patching, building a show, live), FAQ, short video tutorials.
 - [ ] `[doc]` Product website: features, download, hardware purchase, contact.
 - [ ] `[app]` Opt-in crash reports (e.g. Sentry) to fix problems seen by users. Nothing sent without consent (GDPR).
@@ -204,7 +206,8 @@ This is a change to the data model: plan a migration of existing `.theatre` file
 
 ### Market reach (P2)
 
-- [ ] `[app]` Support other DMX interfaces: real **Enttec DMX USB Pro** (the protocol is already close), Enttec Open DMX, and network protocols **Art-Net** and **sACN**. Users could then start without the StageCraft box.
+- [x] `[app]` Support other USB DMX interfaces: real **Enttec DMX USB Pro** and **Enttec Open DMX**.
+- [ ] `[app]` Support the network protocols **Art-Net** and **sACN**.
 - [ ] `[app]` Several DMX universes.
 - [ ] `[app]` MIDI controller support (physical GO button, faders) and OSC for remote control from a tablet or another app (QLab…).
 - [ ] `[app]` Import fixture definitions from the Open Fixture Library.
