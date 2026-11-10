@@ -1,11 +1,12 @@
 import { generateRenderPoints, getSourceValues } from "@/lib/dmx-utils"
 import { useDMXStore } from "@/lib/stores/dmx-store"
+import { contentFrame, FULL_STAGE } from "@/lib/stage-frame"
 import { useProjectStore } from "@/lib/stores/project-store"
 import type { DMXFixture, FixtureLayout, RenderPoint } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { cva } from "class-variance-authority"
 import { Lightbulb, Move } from "lucide-react"
-import React, { ComponentProps, useRef, useState } from "react"
+import React, { ComponentProps, useMemo, useRef, useState } from "react"
 
 interface StageOverviewProps {
   readOnly?: boolean
@@ -13,6 +14,9 @@ interface StageOverviewProps {
   selectedFixtureId?: string | null
   className?: string
 }
+
+/** The fixtures grow with the zoom, up to this factor. */
+const MAX_FIXTURE_GROWTH = 1.6
 
 export function StageOverview({
   className,
@@ -23,47 +27,56 @@ export function StageOverview({
   const { project } = useProjectStore()
   const stageRef = useRef<HTMLDivElement>(null)
 
+  // Read only, the view closes in on the fixtures. Editing shows the whole
+  // stage, where a fixture can be moved anywhere.
+  const fixtures = project?.fixtures
+  const frame = useMemo(
+    () => (readOnly && fixtures ? contentFrame(fixtures) : FULL_STAGE),
+    [readOnly, fixtures],
+  )
+  const zoom = 100 / frame.size
+  const fixtureScale = Math.min(zoom, MAX_FIXTURE_GROWTH)
+
   return (
     <div
       ref={stageRef}
       className={cn(
-        "@container relative w-full aspect-video bg-linear-to-b from-muted/30 to-muted/10 rounded-lg border-2 overflow-hidden [--fixture-size:clamp(18px,3.2cqi,32px)]",
+        "@container relative w-full aspect-video bg-linear-to-b from-muted/30 to-muted/10 rounded-lg border-2 overflow-hidden",
         !readOnly && "border-dashed",
         className,
       )}
-      style={{
-        backgroundImage: `
+      style={
+        {
+          "--fixture-size": `clamp(18px, ${(3.2 * fixtureScale).toFixed(2)}cqi, ${Math.round(32 * fixtureScale)}px)`,
+        } as React.CSSProperties
+      }
+    >
+      {/* The whole stage, scaled and moved so that the frame fills the view. */}
+      <div
+        className="absolute"
+        style={{
+          left: `${-frame.x * zoom}%`,
+          top: `${-frame.y * zoom}%`,
+          width: `${100 * zoom}%`,
+          height: `${100 * zoom}%`,
+          backgroundImage: `
             linear-gradient(to right, var(--border) 1px, transparent 1px),
             linear-gradient(to bottom, var(--border) 1px, transparent 1px)
           `,
-        backgroundSize: "10% 10%",
-      }}
-    >
-      {/* Stage labels */}
-      <div className="absolute top-2 left-1/2 -translate-x-1/2 text-[10px] uppercase tracking-widest text-muted-foreground">
-        Downstage (Audience)
+          backgroundSize: "10% 10%",
+        }}
+      >
+        {project?.fixtures.map((fixture) => (
+          <FixtureItem
+            key={fixture.id}
+            fixture={fixture}
+            isSelected={selectedFixtureId === fixture.id}
+            readOnly={readOnly}
+            onClick={() => onFixtureSelect?.(fixture)}
+            stageRef={stageRef}
+          />
+        ))}
       </div>
-      <div className="absolute bottom-2 left-1/2 -translate-x-1/2 text-[10px] uppercase tracking-widest text-muted-foreground">
-        Upstage
-      </div>
-      <div className="absolute left-2 top-1/2 -translate-y-1/2 -rotate-90 text-[10px] uppercase tracking-widest text-muted-foreground">
-        Stage Right
-      </div>
-      <div className="absolute right-2 top-1/2 -translate-y-1/2 rotate-90 text-[10px] uppercase tracking-widest text-muted-foreground">
-        Stage Left
-      </div>
-
-      {/* Fixtures */}
-      {project?.fixtures.map((fixture) => (
-        <FixtureItem
-          key={fixture.id}
-          fixture={fixture}
-          isSelected={selectedFixtureId === fixture.id}
-          readOnly={readOnly}
-          onClick={() => onFixtureSelect?.(fixture)}
-          stageRef={stageRef}
-        />
-      ))}
 
       {/* Empty state */}
       {project?.fixtures.length === 0 && (
