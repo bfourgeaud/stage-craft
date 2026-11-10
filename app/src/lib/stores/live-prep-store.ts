@@ -208,23 +208,43 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
 
       // 3. Sounds in memory
       update("audio", { status: "running" })
-      const audioPaths = available
+      const sounds = available
         .filter((asset) => asset.type === "audio")
-        .map((asset) => forPlayback(asset).url)
+        .map((asset) => ({ asset, path: forPlayback(asset).url }))
+      const audioPaths = sounds.map((sound) => sound.path)
       if (audioPaths.length === 0) {
         update("audio", { status: "done", detail: "No sound in this project" })
       } else {
         try {
-          const preload = await invoke<{ loaded: string[]; bytes: number }>(
-            "preload_audio",
-            { paths: audioPaths, budgetBytes: AUDIO_MEMORY_BUDGET_BYTES },
-          )
-          const fromDisk = new Set(audioPaths).size - preload.loaded.length
+          const preload = await invoke<{
+            loaded: string[]
+            bytes: number
+            unplayable: { path: string; reason: string }[]
+          }>("preload_audio", {
+            paths: audioPaths,
+            budgetBytes: AUDIO_MEMORY_BUDGET_BYTES,
+          })
+          // Recognised but silent files (HE-AAC…) would fail without a sound.
+          for (const { path, reason } of preload.unplayable) {
+            const names = sounds
+              .filter((sound) => sound.path === path)
+              .map((sound) => sound.asset.name)
+            warn(`"${names.join('", "')}" will not play: ${reason}`)
+          }
+          const fromDisk =
+            new Set(audioPaths).size -
+            preload.loaded.length -
+            preload.unplayable.length
           update("audio", {
-            status: "done",
-            detail:
-              `${plural(preload.loaded.length, "sound")} ready (${formatBytes(preload.bytes)})` +
-              (fromDisk > 0 ? `, ${fromDisk} read from disk` : ""),
+            status: preload.unplayable.length > 0 ? "warning" : "done",
+            detail: [
+              `${plural(preload.loaded.length, "sound")} ready (${formatBytes(preload.bytes)})`,
+              fromDisk > 0 && `${fromDisk} read from disk`,
+              preload.unplayable.length > 0 &&
+                `${preload.unplayable.length} unplayable`,
+            ]
+              .filter(Boolean)
+              .join(", "),
           })
         } catch (error) {
           warn(`Sounds could not be loaded in memory: ${errorMessage(error)}.`)
