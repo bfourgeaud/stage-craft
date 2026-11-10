@@ -19,6 +19,72 @@ pub struct AudioPlayer {
     /// Identifies this playback of the asset in the `audio-ended` event, so a
     /// late event never ends a newer playback of the same sound.
     pub play_id: u64,
+    /// Length of the file, when the decoder knows it (one turn for a loop).
+    pub duration: Option<Duration>,
+}
+
+/// Where a sound is, for the progress bars of the live view.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioProgress {
+    asset_id: String,
+    play_id: u64,
+    position_ms: u64,
+    duration_ms: Option<u64>,
+    paused: bool,
+}
+
+fn progress(asset_id: &str, p: &AudioPlayer) -> AudioProgress {
+    let position = p.player.get_pos();
+    let duration = p.duration.filter(|d| !d.is_zero());
+    // A loop counts again from zero at each turn.
+    let position = match duration {
+        Some(d) => Duration::from_nanos((position.as_nanos() % d.as_nanos()) as u64),
+        None => position,
+    };
+    AudioProgress {
+        asset_id: asset_id.to_string(),
+        play_id: p.play_id,
+        position_ms: position.as_millis() as u64,
+        duration_ms: duration.map(|d| d.as_millis() as u64),
+        paused: p.player.is_paused(),
+    }
+}
+
+/// Time between two volume steps of a fade-out.
+const FADE_STEP: Duration = Duration::from_millis(50);
+
+/// Sets the volume of one step of a fade-out (`remaining` goes from 1 to 0).
+/// False when this playback is gone: stopped, ended or replaced.
+fn fade_step(
+    players: &HashMap<String, AudioPlayer>,
+    asset_id: &str,
+    play_id: u64,
+    master: f32,
+    remaining: f32,
+) -> bool {
+    match players.get(asset_id) {
+        Some(p) if p.play_id == play_id => {
+            p.player
+                .set_volume(p.base_volume * master * remaining.clamp(0.0, 1.0));
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Removes this playback, if it is still the one playing the asset.
+fn take_playback(
+    players: &mut HashMap<String, AudioPlayer>,
+    asset_id: &str,
+    play_id: u64,
+) -> Option<AudioEnded> {
+    if players.get(asset_id)?.play_id != play_id {
+        return None;
+    }
+    let p = players.remove(asset_id)?;
+    p.player.stop();
+    Some(ended(asset_id.to_string(), &p, AudioEndReason::Stopped))
 }
 
 /// Payload of the `audio-ended` event: a sound left the sounds playing.
@@ -144,10 +210,17 @@ where
     }
 }
 
-fn start_player<R>(mixer: &Mixer, decoder: Decoder<R>, volume: f32, loop_asset: bool) -> Player
+/// Returns the player and the length of the file, if known.
+fn start_player<R>(
+    mixer: &Mixer,
+    decoder: Decoder<R>,
+    volume: f32,
+    loop_asset: bool,
+) -> (Player, Option<Duration>)
 where
     R: Read + Seek + Send + Sync + 'static,
 {
+    let duration = decoder.total_duration();
     let player = Player::connect_new(mixer);
     // Set before appending: playback starts with the first source.
     player.set_volume(volume);
@@ -156,7 +229,7 @@ where
     } else {
         player.append(decoder);
     }
-    player
+    (player, duration)
 }
 
 impl AudioHandler {
@@ -236,7 +309,7 @@ pub fn play_audio(
     let preloaded = lock_or_recover(&state.preloaded).get(&path).cloned();
 
     // Opened and decoded without holding `players`, so stop and pause stay instant.
-    let player = match preloaded {
+    let (player, duration) = match preloaded {
         Some(bytes) => start_player(
             &state.mixer,
             memory_decoder(bytes, &path)?,
@@ -255,6 +328,7 @@ pub fn play_audio(
         player,
         base_volume: volume,
         play_id,
+        duration,
     };
     let replaced = {
         let mut players = lock_or_recover(&state.players);
@@ -276,6 +350,62 @@ pub fn play_audio(
     state.report_ended(replaced.into_iter().collect());
 
     Ok(play_id)
+}
+
+/// Position of every sound playing, for the progress bars of the live view.
+#[tauri::command]
+pub fn get_audio_progress(state: State<'_, AudioHandler>) -> Vec<AudioProgress> {
+    lock_or_recover(&state.players)
+        .iter()
+        .map(|(id, p)| progress(id, p))
+        .collect()
+}
+
+/// Lowers the sound to silence over `duration_ms`, then stops it. A new
+/// playback of the same asset in the meantime is left alone.
+#[tauri::command]
+pub fn fade_out_audio(asset_id: String, duration_ms: u64, app: AppHandle) {
+    let play_id = {
+        let state = app.state::<AudioHandler>();
+        let players = lock_or_recover(&state.players);
+        match players.get(&asset_id) {
+            Some(p) => p.play_id,
+            None => return,
+        }
+    };
+    let steps = (duration_ms / FADE_STEP.as_millis() as u64).max(1);
+    let stop_now = {
+        let (app, asset_id) = (app.clone(), asset_id.clone());
+        move || {
+            let state = app.state::<AudioHandler>();
+            let stopped = take_playback(&mut lock_or_recover(&state.players), &asset_id, play_id);
+            state.report_ended(stopped.into_iter().collect());
+        }
+    };
+    // Its own thread: the sleeps must not hold a Tauri worker.
+    let spawned = std::thread::Builder::new()
+        .name("audio-fade-out".into())
+        .spawn({
+            let stop_now = stop_now.clone();
+            move || {
+                for step in 1..=steps {
+                    std::thread::sleep(FADE_STEP);
+                    let state = app.state::<AudioHandler>();
+                    // Same lock order as everywhere: master volume, then players.
+                    let master = *lock_or_recover(&state.master_volume);
+                    let remaining = 1.0 - step as f32 / steps as f32;
+                    let players = lock_or_recover(&state.players);
+                    if !fade_step(&players, &asset_id, play_id, master, remaining) {
+                        return;
+                    }
+                }
+                stop_now();
+            }
+        });
+    if let Err(e) = spawned {
+        log::error!("[Audio] Fade-out failed, stopping at once: {}", e);
+        stop_now();
+    }
 }
 
 #[tauri::command]
@@ -495,8 +625,43 @@ mod tests {
             player,
             base_volume: 1.0,
             play_id,
+            duration: Some(Duration::from_millis(100)),
         };
         (audio, output)
+    }
+
+    #[test]
+    fn progress_reports_the_position_within_one_turn_of_a_loop() {
+        let (looping, mut output) = player(4, true);
+        // 2.5 turns of the 100 ms test sound (800 samples at 8 kHz).
+        for _ in 0..2000 {
+            output.next();
+        }
+        let p = progress("loop", &looping);
+        assert_eq!(p.duration_ms, Some(100));
+        assert!(p.position_ms < 100, "position {} ms", p.position_ms);
+        assert!(!p.paused);
+    }
+
+    #[test]
+    fn a_fade_out_only_touches_its_own_playback() {
+        let (sound, _out) = player(1, false);
+        let mut players = HashMap::from([("a".to_string(), sound)]);
+
+        assert!(fade_step(&players, "a", 1, 0.5, 0.5));
+        assert!((players["a"].player.volume() - 0.25).abs() < 1e-6);
+        // Replaced by a new playback of the same sound: the fade stops.
+        assert!(!fade_step(&players, "a", 2, 1.0, 0.0));
+        assert!(take_playback(&mut players, "a", 2).is_none());
+        assert_eq!(
+            take_playback(&mut players, "a", 1),
+            Some(AudioEnded {
+                asset_id: "a".into(),
+                play_id: 1,
+                reason: AudioEndReason::Stopped,
+            })
+        );
+        assert!(players.is_empty());
     }
 
     /// Plays well past the 800 samples of the test sound.

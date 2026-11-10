@@ -90,6 +90,8 @@ pub fn run() {
             audio::pause_all_audio,
             audio::resume_all_audio,
             audio::stop_all_audio,
+            audio::fade_out_audio,
+            audio::get_audio_progress,
             audio::set_volume_audio,
             audio::set_master_volume,
             audio::preload_audio,
