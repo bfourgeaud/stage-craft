@@ -153,28 +153,22 @@ export const getFixtureIntensityChannels = (
     (ch) => ch.type === "intensity",
   ) as FixtureChannel | undefined
 
-  let targetChannels: FixtureChannel[] = []
+  if (rootIntensity) return [rootIntensity]
 
-  if (rootIntensity) {
-    targetChannels = [rootIntensity]
-  } else {
-    // Sinon, on cherche récursivement dans les groupes (Intensités ou RGBW)
-    const colorTypes = ["intensity", "red", "green", "blue", "white"]
+  // Sinon, on cherche récursivement dans les groupes (Intensités ou RGBW)
+  const colorTypes = ["intensity", "red", "green", "blue", "white"]
 
-    const collect = (
-      items: (FixtureChannel | FixtureChannelGroup)[],
-    ): FixtureChannel[] =>
-      items.reduce((acc, item) => {
-        if (item.type === "group") {
-          acc.push(...collect(item.channels))
-        } else if (colorTypes.includes(item.type)) {
-          acc.push(item)
-        }
-        return acc
-      }, [] as FixtureChannel[])
+  const collect = (
+    items: (FixtureChannel | FixtureChannelGroup)[],
+  ): FixtureChannel[] =>
+    items.reduce((acc, item) => {
+      if (item.type === "group") {
+        acc.push(...collect(item.channels))
+      } else if (colorTypes.includes(item.type)) {
+        acc.push(item)
+      }
+      return acc
+    }, [] as FixtureChannel[])
 
-    targetChannels = collect(fixture.channels)
-  }
-
-  return targetChannels
+  return collect(fixture.channels)
 }

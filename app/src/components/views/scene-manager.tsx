@@ -39,7 +39,10 @@ export function SceneEditor() {
     }
   }
 
-  const startEditing = (scene: { id: string; name: string }, e?: React.MouseEvent) => {
+  const startEditing = (
+    scene: { id: string; name: string },
+    e?: React.MouseEvent,
+  ) => {
     e?.stopPropagation()
     setEditingSceneId(scene.id)
     setEditingSceneName(scene.name)
@@ -57,11 +60,11 @@ export function SceneEditor() {
   }
 
   return (
-    <div className="h-full flex">
+    <div className="flex h-full">
       {/* Scene List Sidebar */}
-      <div className="w-64 border-r border-border bg-card flex flex-col">
-        <div className="p-4 border-b border-border">
-          <h3 className="font-semibold text-foreground flex items-center gap-2">
+      <div className="flex w-64 flex-col border-r border-border bg-card">
+        <div className="border-b border-border p-4">
+          <h3 className="flex items-center gap-2 font-semibold text-foreground">
             <Layers className="h-4 w-4" />
             Scenes
           </h3>
@@ -73,16 +76,16 @@ export function SceneEditor() {
             <div
               key={scene.id}
               className={cn(
-                "flex items-center justify-between p-2 rounded-md cursor-pointer mb-1 group gap-1",
+                "group mb-1 flex cursor-pointer items-center justify-between gap-1 rounded-md p-2",
                 selectedSceneId === scene.id
                   ? "bg-primary/10 text-primary"
-                  : "hover:bg-muted text-foreground",
+                  : "text-foreground hover:bg-muted",
               )}
               onClick={() => setSelectedSceneId(scene.id)}
             >
               {editingSceneId === scene.id ? (
                 <div
-                  className="flex items-center gap-1 flex-1 min-w-0"
+                  className="flex min-w-0 flex-1 items-center gap-1"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <Input
@@ -94,7 +97,7 @@ export function SceneEditor() {
                       if (e.key === "Escape") handleCancelRename()
                     }}
                     onBlur={() => handleSaveRename(scene.id)}
-                    className="h-7 text-xs px-2 py-0"
+                    className="h-7 px-2 py-0 text-xs"
                   />
                   <Button
                     size="icon"
@@ -108,12 +111,12 @@ export function SceneEditor() {
               ) : (
                 <>
                   <span
-                    className="text-sm truncate flex-1 select-none"
+                    className="flex-1 truncate text-sm select-none"
                     onDoubleClick={(e) => startEditing(scene, e)}
                   >
                     {scene.name}
                   </span>
-                  <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
                     <Button
                       variant="ghost"
                       size="icon"
@@ -142,14 +145,14 @@ export function SceneEditor() {
           ))}
 
           {project?.scenes.length === 0 && (
-            <p className="text-sm text-muted-foreground text-center py-4">
+            <p className="py-4 text-center text-sm text-muted-foreground">
               No scenes yet
             </p>
           )}
         </div>
 
         {/* Add Scene */}
-        <div className="p-4 border-t border-border">
+        <div className="border-t border-border p-4">
           <div className="flex gap-2">
             <Input
               placeholder="New scene name"

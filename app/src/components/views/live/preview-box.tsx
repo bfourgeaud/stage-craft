@@ -24,7 +24,7 @@ export function Fitted16x9({
   return (
     <div
       className={cn(
-        "flex items-center justify-center [container-type:size]",
+        "[container-type:size] flex items-center justify-center",
         className,
       )}
     >

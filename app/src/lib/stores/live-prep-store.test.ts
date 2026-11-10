@@ -210,9 +210,7 @@ describe("pre-show check of the outputs", () => {
     audioOutput = { ...(audioOutput as object), defaultDevice: "HDMI" }
     await useLivePrepStore.getState().start()
     expect(step("audio").status).toBe("warning")
-    expect(step("audio").issues[0]).toMatch(
-      /play on "Speakers", not on "HDMI"/,
-    )
+    expect(step("audio").issues[0]).toMatch(/play on "Speakers", not on "HDMI"/)
   })
 
   it("does not block the show when the check itself fails", async () => {

@@ -20,25 +20,28 @@ export const selectPlaybackScreen = async (): Promise<
   })
 }
 
+/** A slow projection window must not hold back the start of the show. */
+const PROJECTION_READY_TIMEOUT_MS = 3000
+
 export const openProjectionWindow = async (monitor: MonitorDescriptor) => {
-  // On ouvre la fenêtre de projection
-  await invoke("open_projection_window", { monitorName: monitor.name })
+  // Listening before the window opens: its "ready" can never be missed.
+  let markReady = () => {}
+  const ready = new Promise<void>((resolve) => (markReady = resolve))
+  const unlisten = await once(Events.PROJECTION_READY, () => markReady())
 
-  // 3. Attente avec Timeout
-  await new Promise<void>(async (resolve, reject) => {
-    const timeout = setTimeout(() => {
-      // On ne rejette pas forcément, on peut juste warn et resolve
-      // pour ne pas bloquer tout le démarrage
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timedOut = new Promise<void>((resolve) => {
+    timer = setTimeout(() => {
       console.warn("Le projecteur a mis trop de temps à répondre.")
-      unlisten() // Nettoyage de l'écouteur
       resolve()
-    }, 3000)
-
-    // Une fois l'événement reçu, on nettoie le timeout et on resolve
-    const unlisten = await once(Events.PROJECTION_READY, () => {
-      console.log("Projection screen ready")
-      clearTimeout(timeout)
-      resolve()
-    })
+    }, PROJECTION_READY_TIMEOUT_MS)
   })
+
+  try {
+    await invoke("open_projection_window", { monitorName: monitor.name })
+    await Promise.race([ready, timedOut])
+  } finally {
+    clearTimeout(timer)
+    unlisten()
+  }
 }

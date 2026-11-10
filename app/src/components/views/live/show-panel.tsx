@@ -116,8 +116,7 @@ function RunningOrderRow({
   onPlay: () => void
 }) {
   const start = scene.nodes.find((n) => n.type === "start")?.data as
-    | StartData
-    | undefined
+    StartData | undefined
   const badge = STATE_BADGES[state]
 
   return (

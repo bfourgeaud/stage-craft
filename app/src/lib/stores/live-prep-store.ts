@@ -21,11 +21,7 @@ const AUDIO_MEMORY_BUDGET_BYTES = 512 * 1024 * 1024
 
 export type PrepStepId = "check" | "copy" | "audio" | "projection" | "images"
 export type PrepStepStatus =
-  | "pending"
-  | "running"
-  | "done"
-  | "warning"
-  | "failed"
+  "pending" | "running" | "done" | "warning" | "failed"
 
 export interface PrepStep {
   id: PrepStepId
@@ -214,7 +210,9 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
       problems.push(...findBrokenReferences(project))
       for (const scene of project.scenes) {
         if (!scene.nodes.some((node) => node.type === "start")) {
-          problems.push(`Scene "${scene.name}" has no Start node and cannot be played.`)
+          problems.push(
+            `Scene "${scene.name}" has no Start node and cannot be played.`,
+          )
         }
       }
       problems.push(...dmxProblems())
@@ -256,7 +254,8 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
           prepared.some((media) => media.id === asset.id && media.error),
         )
         if (failed.length > 0) {
-          warn("copy", 
+          warn(
+            "copy",
             `${plural(failed.length, "media file")} could not be copied and will be read from their original location: ${listNames(failed)}.`,
           )
         }
@@ -277,7 +276,10 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
       } catch (error) {
         if (!alive()) return
         clearPlaybackPaths()
-        warn("copy", `Media could not be copied locally: ${errorMessage(error)}.`)
+        warn(
+          "copy",
+          `Media could not be copied locally: ${errorMessage(error)}.`,
+        )
         update("copy", {
           status: "warning",
           progress: undefined,
@@ -293,8 +295,7 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
         .filter((asset) => asset.type === "audio")
         .map((asset) => ({ asset, path: forPlayback(asset).url }))
       const audioPaths = sounds.map((sound) => sound.path)
-      const output =
-        audioPaths.length > 0 ? await checkAudioOutput() : null
+      const output = audioPaths.length > 0 ? await checkAudioOutput() : null
       if (!alive()) return
       if (audioPaths.length === 0) {
         update("audio", { status: "done", detail: "No sound in this project" })
@@ -339,7 +340,10 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
               .join(", "),
           })
         } catch (error) {
-          warn("audio", `Sounds could not be loaded in memory: ${errorMessage(error)}.`)
+          warn(
+            "audio",
+            `Sounds could not be loaded in memory: ${errorMessage(error)}.`,
+          )
           update("audio", { status: "warning", detail: "Read from disk" })
         }
       }
@@ -366,7 +370,10 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
       const failedImages = await preloadProjectionImages(imagePaths)
       if (!alive()) return
       if (failedImages === null) {
-        warn("images", "The projection window did not confirm the images: they will load when shown.")
+        warn(
+          "images",
+          "The projection window did not confirm the images: they will load when shown.",
+        )
         update("images", { status: "warning", detail: "Not confirmed" })
       } else if (failedImages.length > 0) {
         warn(

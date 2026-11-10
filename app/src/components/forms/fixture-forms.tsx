@@ -125,32 +125,37 @@ export function FixtureAddNew() {
     defaultValues: defaultValues,
   })
 
+  const { setValue, reset } = form
+
   useEffect(() => {
     if (!selectedPreset || !availablePresets[selectedPreset]) return
     const preset = availablePresets[selectedPreset]
-    form.setValue("name", preset.name)
-    form.setValue("layout", preset.layout)
-    form.setValue("channels", preset.channels)
-  }, [selectedPreset, availablePresets, form.setValue])
+    setValue("name", preset.name)
+    setValue("layout", preset.layout)
+    setValue("channels", preset.channels)
+  }, [selectedPreset, availablePresets, setValue])
 
   useEffect(() => {
     if (isAddDialogOpen) {
       const nextChannel = calculateNextChannel(projectFixtures)
-      form.reset({ ...defaultValues, startChannel: nextChannel })
+      reset({ ...defaultValues, startChannel: nextChannel })
       setSelectedPreset(undefined)
       setSavePreset(false)
     }
-  }, [isAddDialogOpen, form.reset])
+    // Only when the dialog opens: a fixture added meanwhile must not reset
+    // what is being typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAddDialogOpen, reset])
 
   const onSubmit: SubmitHandler<FixtureFormValues> = (data) => {
     const values = transformStackToFixture(data)
     addFixture(values)
 
-    savePreset && addPreset(values)
+    if (savePreset) addPreset(values)
     setIsAddDialogOpen(false)
   }
 
-  const startChannel = form.watch("startChannel")
+  const startChannel = useWatch({ control: form.control, name: "startChannel" })
 
   const nbChannels = useWatch({
     control: form.control,
@@ -238,7 +243,7 @@ export function FixtureAddNew() {
                 />
                 <Label htmlFor="save-preset">Save as preset</Label>
               </div>
-              <div className="flex gap-2 items-center">
+              <div className="flex items-center gap-2">
                 <DialogClose asChild>
                   <Button type="reset" variant="outline">
                     Cancel
@@ -277,7 +282,7 @@ function FixtureLayoutField() {
         <RadioGroup
           value={field.value}
           onValueChange={(v) => field.onChange(v)}
-          className="max-w-sm flex items-center gap-2"
+          className="flex max-w-sm items-center gap-2"
         >
           {LAYOUT_TYPES.map((t) => {
             const Icon = getLayouytIcon(t)
@@ -337,7 +342,7 @@ function GroupEditor({
                   {...field}
                   min={0}
                   placeholder="instances"
-                  className="flex-none w-12 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none text-center"
+                  className="w-12 flex-none [appearance:textfield] text-center [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                 />
               )}
             />
@@ -365,7 +370,7 @@ function GroupEditor({
       </ButtonGroup>
 
       {/* Liste des canaux à l'intérieur de ce bloc */}
-      <div className="ml-2 pl-2 border-l-2 border-muted grid gap-2">
+      <div className="ml-2 grid gap-2 border-l-2 border-muted pl-2">
         {fields.map((_, channelIdx) => (
           <ChannelEditor
             key={`${groupIdx}.${channelIdx}`}
@@ -432,7 +437,7 @@ function FixtureStackEditor() {
           </Button> */}
         </ButtonGroup>
       </div>
-      <div className="overflow-auto custom-scrollbar h-full max-h-75 grid gap-2">
+      <div className="grid custom-scrollbar h-full max-h-75 gap-2 overflow-auto">
         {groups.map((group, groupIdx) =>
           group.type === "group" ? (
             <GroupEditor
@@ -463,7 +468,7 @@ function ChannelEditor({
   const { control, register } = useFormContext<FixtureFormValues>()
   return (
     <div className="flex items-center gap-2">
-      <div className="flex-1 flex items-center gap-2">
+      <div className="flex flex-1 items-center gap-2">
         <Input
           {...register(`${name}.label` as FieldPath<FixtureFormValues>)}
           placeholder="Nom du canal (ex: Red)"
@@ -477,7 +482,7 @@ function ChannelEditor({
               onValueChange={onChange}
               value={value as FixtureChannel["type"]}
             >
-              <SelectTrigger className="w-32 h-8">
+              <SelectTrigger className="h-8 w-32">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -517,7 +522,7 @@ const transformer = (
     }
 
     switch (item.type) {
-      case "group":
+      case "group": {
         const { channels, ...data } = item
         const { channels: groupChannels, channelCount: nextOffset } =
           transformer(channels, currentOffset)
@@ -530,17 +535,19 @@ const transformer = (
             channels: groupChannels,
           } as FixtureChannelGroup,
         ]
-      default:
+      }
+      default: {
         const channel = { ...item, offset: currentOffset }
         currentOffset++
         return [...acc, channel as FixtureChannel]
+      }
     }
   }, [])
 
   return { channels, channelCount: currentOffset }
 }
 
-export const fixtureToFormValues = (fixture: DMXFixture): FixtureFormValues => ({
+const fixtureToFormValues = (fixture: DMXFixture): FixtureFormValues => ({
   name: fixture.name,
   startChannel: fixture.startChannel,
   layout: fixture.layout || { type: "line", spacing: 2 },
@@ -576,7 +583,8 @@ export function FixtureEditDialog({
   onOpenChange?: (open: boolean) => void
 }) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
-  const isOpen = controlledOpen !== undefined ? controlledOpen : uncontrolledOpen
+  const isOpen =
+    controlledOpen !== undefined ? controlledOpen : uncontrolledOpen
   const setIsOpen =
     setControlledOpen !== undefined ? setControlledOpen : setUncontrolledOpen
 
@@ -589,14 +597,16 @@ export function FixtureEditDialog({
     defaultValues: fixtureToFormValues(fixture),
   })
 
+  const { reset } = form
+
   useEffect(() => {
     if (isOpen) {
-      form.reset(fixtureToFormValues(fixture))
+      reset(fixtureToFormValues(fixture))
       setSavePreset(false)
     }
-  }, [isOpen, fixture, form.reset])
+  }, [isOpen, fixture, reset])
 
-  const onSubmit: SubmitHandler<any> = (data) => {
+  const onSubmit: SubmitHandler<FixtureFormValues> = (data) => {
     const values = transformStackToFixture(data)
     updateFixture(fixture.id, values)
 
@@ -606,7 +616,7 @@ export function FixtureEditDialog({
     setIsOpen(false)
   }
 
-  const startChannel = form.watch("startChannel")
+  const startChannel = useWatch({ control: form.control, name: "startChannel" })
 
   const nbChannels = useWatch({
     control: form.control,
@@ -687,7 +697,7 @@ export function FixtureEditDialog({
                   Save as preset
                 </Label>
               </div>
-              <div className="flex gap-2 items-center">
+              <div className="flex items-center gap-2">
                 <DialogClose asChild>
                   <Button type="reset" variant="outline">
                     Cancel
@@ -704,4 +714,3 @@ export function FixtureEditDialog({
     </Dialog>
   )
 }
-
