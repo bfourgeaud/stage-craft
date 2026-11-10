@@ -1,4 +1,6 @@
+import { invoke } from "@tauri-apps/api/core"
 import {
+  FileText,
   FolderOpen,
   Keyboard,
   Layers,
@@ -8,7 +10,7 @@ import {
   Play,
   Radio,
 } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Button } from "./components/ui/button"
 import {
   Popover,
@@ -18,6 +20,7 @@ import {
 import { Toaster } from "./components/ui/sonner"
 
 import { AppDialogHost } from "./components/blocks/app-dialog-host"
+import { ErrorBoundary } from "./components/blocks/error-boundary"
 import { LivePreparationDialog } from "./components/blocks/live-preparation-dialog"
 import { RelinkMediaDialog } from "./components/blocks/relink-media-dialog"
 import { ScreenSelectorDialog } from "./components/blocks/screen-selector"
@@ -29,18 +32,32 @@ import { MediaManager } from "./components/views/media-manager"
 import { ProjectManager } from "./components/views/project-manager"
 import { SceneEditor } from "./components/views/scene-manager"
 import { useAppEvents } from "./hooks/use-app-events"
-import { useDirtyGuard } from "./hooks/use-dirty-guard"
+import { useCloseGuard } from "./hooks/use-close-guard"
 import { useDmxOutputChannels } from "./hooks/use-dmx-output-channels"
+import { useKeepAwake } from "./hooks/use-keep-awake"
 import { useKeyboardShortcuts } from "./hooks/use-keyboard-shortcuts"
+import { offerRecovery, startAutosave } from "./lib/recovery"
 import { useDMXStore } from "./lib/stores/dmx-store"
+import { errorMessage, notify } from "./lib/stores/notification-store"
 import { usePlaybackStore } from "./lib/stores/playback-store"
 import { useProjectHistory, useProjectStore } from "./lib/stores/project-store"
 import { cn } from "./lib/utils"
 
 type View = "projects" | "fixtures" | "scenes" | "media" | "live"
 
+const openLogsFolder = () =>
+  invoke("open_logs_folder").catch((error) =>
+    notify({
+      severity: "error",
+      source: "system",
+      title: "Could not open the logs folder",
+      detail: errorMessage(error),
+    }),
+  )
+
 function App() {
-  useDirtyGuard() // Empêche la fermeture sans sauvegarde
+  useCloseGuard() // Confirmation avant de fermer en live ou sans sauvegarde
+  useKeepAwake()
   useAppEvents()
   useDmxOutputChannels()
   const [currentView, setCurrentView] = useState<View>("projects")
@@ -48,6 +65,18 @@ function App() {
   const { clear } = useProjectHistory()
   const { isConnected, linkStatus } = useDMXStore()
   const { isLive } = usePlaybackStore()
+
+  useEffect(() => startAutosave(), [])
+
+  // After a crash, offers to restore the unsaved changes of the last session.
+  useEffect(() => {
+    void offerRecovery().then((restored) => {
+      if (restored) {
+        setCurrentView("fixtures")
+        clear()
+      }
+    })
+  }, [clear])
 
   // Lock navigation when live mode is active and playing
   const isLiveLocked = currentView === "live" && isLive
@@ -214,6 +243,14 @@ function App() {
               </div>
             </PopoverContent>
           </Popover>
+          <Button
+            variant="ghost"
+            className="w-full justify-start text-muted-foreground"
+            onClick={openLogsFolder}
+          >
+            <FileText className="h-4 w-4 mr-2" />
+            Open Logs Folder
+          </Button>
         </div>
 
         {/* DMX Connection Status */}
@@ -247,21 +284,26 @@ function App() {
 
       {/* Main Content */}
       <main className="overflow-hidden">
-        {currentView === "projects" && (
-          <ProjectManager
-            onProjectLoaded={() => {
-              setCurrentView("fixtures")
-              clear()
-            }}
-          />
-        )}
-        {currentView === "fixtures" && project && <FixtureConfig />}
-        {currentView === "scenes" && project && <SceneEditor />}
-        {currentView === "media" && project && <MediaManager />}
-        {currentView === "live" && project && <LiveMode />}
+        {/* A crash in a view leaves the sidebar, the shortcuts and the engines running. */}
+        <ErrorBoundary resetKey={currentView}>
+          {currentView === "projects" && (
+            <ProjectManager
+              onProjectLoaded={() => {
+                setCurrentView("fixtures")
+                clear()
+              }}
+            />
+          )}
+          {currentView === "fixtures" && project && <FixtureConfig />}
+          {currentView === "scenes" && project && <SceneEditor />}
+          {currentView === "media" && project && <MediaManager />}
+          {currentView === "live" && project && <LiveMode />}
+        </ErrorBoundary>
       </main>
 
-      <StatusBar />
+      <ErrorBoundary fallback={() => null}>
+        <StatusBar />
+      </ErrorBoundary>
 
       <LivePreparationDialog />
       <ScreenSelectorDialog />

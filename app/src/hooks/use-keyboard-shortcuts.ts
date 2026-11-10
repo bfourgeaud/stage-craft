@@ -9,10 +9,9 @@ interface KeyboardShortcutsOptions {
 
 export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
   const { isLiveScreen = false } = options
-  const { blackout } = useDMXStore()
+  const { blackout, emergencyStop } = useDMXStore()
   const {
     isLive,
-    isPlaying,
     isPaused,
     stop,
     pause,
@@ -56,16 +55,28 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
         redo()
       }
 
+      // Emergency keys of the live screen, live or not. The light and sound
+      // part is done by one Rust command each, whatever the state of React or
+      // of the playback engine.
+      if (isLiveScreen && !event.repeat) {
+        switch (event.key.toLowerCase()) {
+          case "escape":
+            event.preventDefault()
+            void emergencyStop()
+            // Then the playback state, which no longer drives anything.
+            if (usePlaybackStore.getState().isPlaying) void stop()
+            return
+
+          case "b":
+            event.preventDefault()
+            void blackout()
+            return
+        }
+      }
+
       // Playback shortcuts - only available when live mode is active and playing
       if (isLiveScreen && isLive) {
         switch (event.key.toLowerCase()) {
-          case "escape":
-            // Emergency blackout and stop
-            event.preventDefault()
-            blackout()
-            stop()
-            return
-
           case " ":
             // Space: Pause/Resume
             event.preventDefault()
@@ -74,12 +85,6 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
             } else {
               pause()
             }
-            return
-
-          case "b":
-            // B: Blackout (but don't stop)
-            event.preventDefault()
-            blackout()
             return
 
           case "arrowright":
@@ -107,28 +112,10 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
           return
         }
       }
-
-      // Live mode shortcuts - available when in live mode (even if not playing)
-      if (isLiveScreen) {
-        switch (event.key.toLowerCase()) {
-          case "escape":
-            // Emergency blackout
-            event.preventDefault()
-            blackout()
-            if (isPlaying) stop()
-            return
-
-          case "b":
-            // B: Blackout
-            event.preventDefault()
-            blackout()
-            return
-        }
-      }
     },
     [
       blackout,
-      isPlaying,
+      emergencyStop,
       isPaused,
       stop,
       pause,

@@ -82,6 +82,9 @@ Pour le Rust seul : `cargo check` dans `src-tauri/`. Les tests Rust (`cargo test
 - [media.rs](app/src-tauri/src/media.rs) : vérification en arrière-plan de la présence des médias, avec délai maximal (partages réseau).
 - [live_media.rs](app/src-tauri/src/live_media.rs) : avant le live, copie des médias situés sur un partage réseau ou un support amovible dans un cache local (réutilisé tant que le fichier source ne change pas). Les sons sont ensuite chargés en mémoire (`preload_audio` dans `audio.rs`) et les images décodées dans la fenêtre de projection ; tout passe par le modal de préparation ([live-prep-store.ts](app/src/lib/stores/live-prep-store.ts)).
 - [project_pack.rs](app/src-tauri/src/project_pack.rs) : export et import des `.theatrepack` (zip non compressé : un `.theatre` à la racine et les médias sous `Media/`).
+- [project_file.rs](app/src-tauri/src/project_file.rs) : sauvegarde atomique des `.theatre` (fichier temporaire puis renommage), 5 versions dans `Backups/` à côté du projet, et copie de récupération (autosave, voir [recovery.ts](app/src/lib/recovery.ts)) proposée au lancement suivant après un crash.
+- [diagnostics.rs](app/src-tauri/src/diagnostics.rs) : hook de panique et rapports de crash (Rust et front, via `report_frontend_error`) dans le dossier de logs, commande `open_logs_folder`. Les messages Rust passent par la crate `log` (fichier de log horodaté), pas par `println!`.
+- [power.rs](app/src-tauri/src/power.rs) : empêche la veille, l'atténuation de l'écran et l'économiseur pendant le live (`set_keep_awake`).
 
 ### Frontend React — [src/](app/src/)
 

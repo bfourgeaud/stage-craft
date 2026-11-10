@@ -98,8 +98,10 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
         openProjectionWindow(monitor),
       )
 
-      // On met le projecteur en blackout
-      await useDMXStore.getState().setUniverse(new Uint8Array(512).fill(0))
+      // A new show starts dark, without a blackout left from an earlier one.
+      const dmx = useDMXStore.getState()
+      await dmx.setUniverse(new Uint8Array(512).fill(0))
+      await dmx.blackout(false)
       return true
     } catch (e) {
       console.error("Erreur lors de l'ouverture du projecteur", e)
@@ -124,6 +126,8 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
       .finally(() => {
         invoke("close_projection_window")
         releaseLiveMedia()
+        // Back to editing: presets must show on stage again.
+        useDMXStore.getState().blackout(false)
         set({ isLive: false })
       }),
 
@@ -218,8 +222,9 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => ({
     // Clear manual triggers
     manualTriggerResolves = []
 
-    // Blackout
-    useDMXStore.getState().blackout(true)
+    // Lights out as a state, not as the blackout override: the next scene
+    // played lights the stage normally.
+    useDMXStore.getState().setUniverse(new Uint8Array(512).fill(0))
 
     set({
       isPlaying: false,

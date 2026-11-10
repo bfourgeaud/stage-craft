@@ -97,6 +97,7 @@ interface DMXSnapshot {
   universe: number[]
   status: DMXLinkStatus
   interface: DMXInterfaceInfo | null
+  blackout: boolean
 }
 
 interface DMXState {
@@ -116,7 +117,17 @@ interface DMXState {
   setChannel: (channel: number, value: number) => void
   setChannels: (channels: { channel: number; value: number }[]) => void
   setUniverse: (universe: Uint8Array, transition?: Transition) => Promise<void>
+  /**
+   * Sets (or toggles, without a value) the blackout of the Rust output stage.
+   * Every frame goes out at zero, whatever the universe; the universe and the
+   * fades go on underneath and come back when it is released.
+   */
   blackout: (value?: boolean) => Promise<void>
+  /**
+   * Emergency stop, done entirely in Rust: blackout, running fade frozen,
+   * every sound and the projection stopped.
+   */
+  emergencyStop: () => Promise<void>
 
   // Connection
   connect: (
@@ -146,6 +157,7 @@ export const useDMXStore = create<DMXState>()((set, get) => {
       // On récupère l'état complet (connexion + dernier univers)
       // en une seule fois pour éviter les sauts d'interface
       const snapshot = await invoke<DMXSnapshot>("get_dmx_state")
+      set({ isBlackout: snapshot.blackout })
 
       if (snapshot.port) {
         set({
@@ -220,17 +232,37 @@ export const useDMXStore = create<DMXState>()((set, get) => {
       await syncWithRust(sanitized, transition)
     },
 
+    // Independent of the connection: a blackout set before connecting holds.
     blackout: async (value) => {
-      const { isBlackout, universe, isConnected } = get()
-      const nextBlackoutState = value === undefined ? !isBlackout : value
+      // Shown at once; corrected below with the real state if needed.
+      if (value !== undefined) set({ isBlackout: value })
+      try {
+        const active = await invoke<boolean>("set_dmx_blackout", {
+          active: value ?? null,
+        })
+        set({ isBlackout: active })
+      } catch (e) {
+        notify({
+          severity: "error",
+          source: "dmx",
+          title: "Blackout failed",
+          detail: errorMessage(e),
+        })
+      }
+    },
 
-      const newUniverse = nextBlackoutState
-        ? new Uint8Array(512).fill(0)
-        : universe
-      set({ isBlackout: nextBlackoutState })
-
-      if (!isConnected) return
-      await syncWithRust(newUniverse)
+    emergencyStop: async () => {
+      set({ isBlackout: true })
+      try {
+        await invoke("emergency_stop")
+      } catch (e) {
+        notify({
+          severity: "error",
+          source: "dmx",
+          title: "Emergency stop failed",
+          detail: errorMessage(e),
+        })
+      }
     },
 
     connect: async (path, { mode = "auto", allowOutdated = false } = {}) => {

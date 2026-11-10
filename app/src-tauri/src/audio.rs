@@ -224,13 +224,20 @@ pub fn resume_all_audio(state: State<'_, AudioHandler>) {
     }
 }
 
+impl AudioHandler {
+    /// Stops every sound, including one still being opened.
+    pub fn stop_all(&self) {
+        let mut players = lock_or_recover(&self.players);
+        // Under the `players` lock: `play_audio` checks it under the same lock.
+        self.stop_generation.fetch_add(1, Ordering::SeqCst);
+        // On vide le hashmap, ce qui drop les players et arrête les sons
+        players.clear();
+    }
+}
+
 #[tauri::command]
 pub fn stop_all_audio(state: State<'_, AudioHandler>) {
-    let mut players = lock_or_recover(&state.players);
-    // Under the `players` lock: `play_audio` checks it under the same lock.
-    state.stop_generation.fetch_add(1, Ordering::SeqCst);
-    // On vide le hashmap, ce qui drop les players et arrête les sons
-    players.clear();
+    state.stop_all();
 }
 
 #[tauri::command]

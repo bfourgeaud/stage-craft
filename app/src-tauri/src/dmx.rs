@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serialport::{SerialPort, SerialPortType};
 use std::io::{self, Read};
 use std::panic::{self, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -295,6 +296,10 @@ pub struct DmxManager {
     pub current_transition: Arc<Mutex<Option<Transition>>>,
     pub link: Arc<Mutex<LinkState>>,
     pub master: Arc<Mutex<Master>>,
+    /// Blackout : toutes les trames partent à zéro, quel que soit l'univers.
+    /// Un atomique plutôt qu'un mutex : rien ne peut le bloquer, et l'univers
+    /// comme les fondus continuent dessous sans être modifiés.
+    pub blackout: Arc<AtomicBool>,
     pub output_size: Arc<Mutex<OutputSize>>,
     pub diagnostics: Arc<Mutex<Diagnostics>>,
 }
@@ -315,6 +320,7 @@ impl DmxManager {
                 percent: 100,
                 channels: Vec::new(),
             })),
+            blackout: Arc::new(AtomicBool::new(false)),
             output_size: Arc::new(Mutex::new(OutputSize::new())),
             diagnostics: Arc::new(Mutex::new(Diagnostics::default())),
         }
@@ -364,6 +370,27 @@ impl DmxManager {
                 .map(|channel| usize::from(channel) - 1)
                 .collect(),
         };
+    }
+
+    /// Active, coupe ou inverse (`None`) le blackout. Retourne le nouvel état.
+    fn set_blackout(&self, active: Option<bool>) -> bool {
+        let active = match active {
+            Some(active) => {
+                self.blackout.store(active, Ordering::SeqCst);
+                active
+            }
+            None => !self.blackout.fetch_xor(true, Ordering::SeqCst),
+        };
+        log::info!("[DMX] Blackout {}", if active { "on" } else { "off" });
+        active
+    }
+
+    /// Arrêt d'urgence de la lumière : blackout, et le fondu en cours s'arrête
+    /// là où il en est (il ne reprendra pas à la levée du blackout).
+    fn emergency_stop(&self) {
+        self.blackout.store(true, Ordering::SeqCst);
+        *lock_or_recover(&self.current_transition) = None;
+        log::warn!("[DMX] Emergency stop: blackout on, transition cancelled");
     }
 
     fn start_session(&self, connection: Connection) {
@@ -463,14 +490,39 @@ pub enum DmxEvent {
     Health(HealthEvent),
 }
 
+/// Garde une trace horodatée des messages de l'interface dans le fichier de log.
+fn log_event(event: &DmxEvent) {
+    match event {
+        DmxEvent::Notification(n) => {
+            let level = match n.severity {
+                "error" => log::Level::Error,
+                "warning" => log::Level::Warn,
+                _ => log::Level::Info,
+            };
+            match &n.detail {
+                Some(detail) => log::log!(level, "[DMX] {}: {}", n.title, detail),
+                None => log::log!(level, "[DMX] {}", n.title),
+            }
+        }
+        DmxEvent::Link(link) => log::info!(
+            "[DMX] Link {:?} on {}",
+            link.status,
+            link.port.as_deref().unwrap_or("-")
+        ),
+        // Une fois par seconde : trop bavard pour le fichier.
+        DmxEvent::Health(_) => {}
+    }
+}
+
 fn emit_to_ui(app: &AppHandle, event: DmxEvent) {
+    log_event(&event);
     let result = match event {
         DmxEvent::Notification(notification) => app.emit("app-notification", notification),
         DmxEvent::Link(link) => app.emit("dmx-link", link),
         DmxEvent::Health(health) => app.emit("dmx-health", health),
     };
     if let Err(e) = result {
-        eprintln!("[DMX] Événement non transmis à l'interface: {}", e);
+        log::error!("[DMX] Événement non transmis à l'interface: {}", e);
     }
 }
 
@@ -900,7 +952,7 @@ pub fn open_dmx_port(
     };
     let interface = connection.interface.clone();
     state.start_session(connection);
-    println!("[DMX Port]: {} prête sur {}.", interface.name, path);
+    log::info!("[DMX Port]: {} prête sur {}.", interface.name, path);
     Ok(ConnectOutcome::Connected { interface })
 }
 
@@ -919,7 +971,7 @@ pub fn update_dmx_firmware(
     let usb = port_usb_identity(&path);
     let send_progress = |progress: FlashProgress| {
         if let Err(e) = app.emit("dmx-firmware-progress", progress) {
-            eprintln!("[DMX] Progression non transmise à l'interface: {}", e);
+            log::warn!("[DMX] Progression non transmise à l'interface: {}", e);
         }
     };
 
@@ -946,6 +998,7 @@ pub struct DmxSnapshot {
     universe: Vec<u8>,
     status: LinkStatus,
     interface: Option<InterfaceInfo>,
+    blackout: bool,
 }
 
 /// Port de la session en cours, dernier univers et état de la liaison.
@@ -964,6 +1017,7 @@ pub fn get_dmx_state(state: State<'_, DmxManager>) -> DmxSnapshot {
         universe: lock_or_recover(&state.universe).clone(),
         status,
         interface,
+        blackout: state.blackout.load(Ordering::SeqCst),
     }
 }
 
@@ -988,6 +1042,30 @@ pub fn set_dmx_output_channels(state: State<'_, DmxManager>, channels: u16) {
 #[tauri::command]
 pub fn set_dmx_master(state: State<'_, DmxManager>, percent: u8, channels: Vec<u16>) {
     state.set_master(percent, channels);
+}
+
+/// `active` : `None` inverse l'état. Retourne l'état du blackout après l'appel.
+/// Ne dépend d'aucun état de l'interface : la trame suivante part à zéro.
+#[tauri::command]
+pub fn set_dmx_blackout(state: State<'_, DmxManager>, active: Option<bool>) -> bool {
+    state.set_blackout(active)
+}
+
+/// Arrêt d'urgence (`Échap` en live) : blackout, fin du fondu en cours, arrêt
+/// de tous les sons et de la projection. Tout se fait côté Rust : il marche
+/// même si l'interface React ou le moteur de lecture sont bloqués.
+#[tauri::command]
+pub fn emergency_stop(
+    app: AppHandle,
+    dmx: State<'_, DmxManager>,
+    audio: State<'_, crate::audio::AudioHandler>,
+) {
+    dmx.emergency_stop();
+    audio.stop_all();
+    // Écouté par la fenêtre de projection, comme l'événement envoyé par le front.
+    if let Err(e) = app.emit("stop-media", ()) {
+        log::error!("[Emergency stop] Projection not reached: {}", e);
+    }
 }
 
 // --- Moteur d'émission ---------------------------------------------------------
@@ -1047,7 +1125,7 @@ impl WriteHealth {
         };
 
         let since = *self.failing_since.get_or_insert_with(|| {
-            eprintln!("[DMX] Erreur d'écriture: {}", error);
+            log::warn!("[DMX] Erreur d'écriture: {}", error);
             now
         });
         // Sous Windows, une écriture qui n'avance pas pendant le timeout
@@ -1147,7 +1225,7 @@ fn output_tick(manager: &DmxManager, health: &mut WriteHealth, emit: &dyn Fn(Dmx
             *lock_or_recover(&manager.universe) = computed_universe;
 
             if is_finished {
-                println!("[DMX]: Transition finished.");
+                log::debug!("[DMX] Transition finished.");
                 *trans_lock = None;
             }
         }
@@ -1156,6 +1234,10 @@ fn output_tick(manager: &DmxManager, health: &mut WriteHealth, emit: &dyn Fn(Dmx
     // --- 2. Récupération des données (verrouillage court) ---
     let mut frame_universe = lock_or_recover(&manager.universe).clone();
     apply_master(&mut frame_universe, &lock_or_recover(&manager.master));
+    // Tout dernier étage : le blackout l'emporte sur tout le reste.
+    if manager.blackout.load(Ordering::SeqCst) {
+        frame_universe.fill(0);
+    }
     let (length, zero_from) = lock_or_recover(&manager.output_size).frame(Instant::now());
     if let Some(removed) = frame_universe.get_mut(zero_from..length) {
         removed.fill(0);
@@ -1516,7 +1598,9 @@ pub fn spawn_dmx_thread(manager: &DmxManager, app: AppHandle) {
                 output_tick(&output_manager, &mut health, &emit)
             }));
             if result.is_err() {
-                eprintln!("[DMX] Panique dans le thread d'émission, reprise à la frame suivante.");
+                log::error!(
+                    "[DMX] Panique dans le thread d'émission, reprise à la frame suivante."
+                );
             }
 
             // Cadence absolue : le temps passé à écrire compte dans la période.
@@ -1542,7 +1626,7 @@ pub fn spawn_dmx_thread(manager: &DmxManager, app: AppHandle) {
                 read_tick(&read_manager, &mut state, &emit)
             }));
             if result.is_err() {
-                eprintln!("[DMX-Reader] Panique dans le thread de lecture, reprise.");
+                log::error!("[DMX-Reader] Panique dans le thread de lecture, reprise.");
                 state.decoder.reset();
             }
 
@@ -1562,7 +1646,7 @@ pub fn spawn_dmx_thread(manager: &DmxManager, app: AppHandle) {
                 reconnect_tick(&reconnect_manager, &reopen, &emit)
             }));
             if result.is_err() {
-                eprintln!("[DMX] Panique dans le thread de reconnexion, reprise.");
+                log::error!("[DMX] Panique dans le thread de reconnexion, reprise.");
             }
 
             thread::sleep(RECONNECT_PERIOD);
@@ -1580,7 +1664,7 @@ pub fn spawn_dmx_thread(manager: &DmxManager, app: AppHandle) {
                 monitor_tick(&monitor_manager, &mut state, Instant::now(), &emit)
             }));
             if result.is_err() {
-                eprintln!("[DMX] Panique dans le thread de surveillance, reprise.");
+                log::error!("[DMX] Panique dans le thread de surveillance, reprise.");
             }
 
             thread::sleep(MONITOR_PERIOD);
@@ -1903,6 +1987,44 @@ mod tests {
         assert_eq!(wire[6], 200, "canal 2 hors master");
         assert_eq!(wire[516], 100, "canal 512 sous master");
         assert!(lock_or_recover(&manager.universe).iter().all(|&v| v == 200));
+    }
+
+    #[test]
+    fn blackout_zeroes_the_wire_and_keeps_the_universe_underneath() {
+        let manager = new_manager();
+        let (written, _) = open_session(&manager);
+        manager.set_universe(vec![200; 512]);
+        assert!(manager.set_blackout(None), "inverse : actif");
+        tick(&manager);
+        {
+            let mut wire = written.lock().unwrap();
+            assert!(wire[5..517].iter().all(|&v| v == 0));
+            wire.clear();
+        }
+        // Un preset envoyé pendant le blackout ne rallume rien.
+        manager.set_universe(vec![150; 512]);
+        tick(&manager);
+        {
+            let mut wire = written.lock().unwrap();
+            assert!(wire[5..517].iter().all(|&v| v == 0));
+            wire.clear();
+        }
+        // À la levée, le plateau retrouve l'état courant.
+        assert!(!manager.set_blackout(Some(false)));
+        tick(&manager);
+        assert_eq!(written.lock().unwrap()[5], 150);
+    }
+
+    #[test]
+    fn emergency_stop_blacks_out_and_freezes_the_fade() {
+        let manager = new_manager();
+        let (written, _) = open_session(&manager);
+        manager.begin_transition(vec![255; 512], 10_000, "linear".into());
+        manager.emergency_stop();
+        assert!(lock_or_recover(&manager.current_transition).is_none());
+        tick(&manager);
+        assert!(written.lock().unwrap()[5..517].iter().all(|&v| v == 0));
+        assert!(manager.blackout.load(Ordering::SeqCst));
     }
 
     /// Régression : bouger le master pendant un fondu ne doit pas l'annuler,
