@@ -219,25 +219,32 @@ function App() {
                       </kbd>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">Play/Pause</span>
+                      <span className="text-muted-foreground">
+                        GO (next cue or next scene)
+                      </span>
                       <kbd className="px-1.5 py-0.5 bg-muted rounded text-[10px]">
-                        Space
+                        Space / &rarr;
                       </kbd>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">
-                        Manual Trigger
+                        Pause / Resume
                       </span>
                       <kbd className="px-1.5 py-0.5 bg-muted rounded text-[10px]">
-                        &rarr;
+                        P
                       </kbd>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">Quick Scene</span>
+                      <span className="text-muted-foreground">
+                        Jump to scene (asks first)
+                      </span>
                       <kbd className="px-1.5 py-0.5 bg-muted rounded text-[10px]">
                         1-9
                       </kbd>
                     </div>
+                    <p className="text-[10px] text-muted-foreground">
+                      Undo and redo are off during the live.
+                    </p>
                   </div>
                 </div>
               </div>
