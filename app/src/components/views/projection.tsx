@@ -21,6 +21,17 @@ export interface MediaEndedEvent {
   playId: number
 }
 
+/** Payload of `stop-media`; Rust and older calls send none. */
+export interface StopMediaEvent {
+  /** Seconds of fade to black; a cut without it. */
+  fadeOut?: number
+}
+
+interface FadeTimes {
+  fadeIn?: number
+  fadeOut?: number
+}
+
 // Images decoded in advance, kept for as long as the window lives (the live).
 const readyImages = new Map<string, HTMLImageElement>()
 const IMAGE_WAIT_LIMIT_MS = 10_000
@@ -38,6 +49,7 @@ export const Projection = () => {
     asset: { type: "color", value: "black" },
   })
 
+  const [exitFade, setExitFade] = useState(0)
   const videoRef = useRef<HTMLVideoElement>(null)
   // A newer cue wins over an image that is still being decoded.
   const showRequest = useRef(0)
@@ -57,6 +69,8 @@ export const Projection = () => {
           ])
           if (request !== showRequest.current) return
         }
+        // A new cue replaces the previous one at once.
+        setExitFade(0)
         setCurrentMedia(payload)
       })
 
@@ -86,10 +100,15 @@ export const Projection = () => {
       })
 
       // 4. STOP
-      const unlistenStop = await listen(Events.STOP_MEDIA, () => {
-        showRequest.current++
-        setCurrentMedia(null)
-      })
+      const unlistenStop = await listen<StopMediaEvent | null>(
+        Events.STOP_MEDIA,
+        ({ payload }) => {
+          showRequest.current++
+          // Fade to black when asked (Fade out button), cut otherwise.
+          setExitFade(Math.max(0, Number(payload?.fadeOut) || 0))
+          setCurrentMedia(null)
+        },
+      )
 
       // 5. SET VOLUME
       const unlistenVolume = await listen(Events.SET_MEDIA_VOLUME, (event: any) => {
@@ -120,19 +139,20 @@ export const Projection = () => {
   }, [])
 
   const variants: Variants = {
-    enter: (fadeIn: number) => ({
+    enter: ({ fadeIn }: FadeTimes) => ({
       opacity: 1,
-      transition: { duration: fadeIn, ease: "linear" },
+      transition: { duration: fadeIn ?? 0, ease: "linear" },
     }),
-    exit: {
+    exit: ({ fadeOut }: FadeTimes) => ({
       opacity: 0,
-      transition: { duration: 0 }, // Stop net
-    },
+      transition: { duration: fadeOut ?? 0, ease: "linear" },
+    }),
   }
 
   return (
     <div className="h-svh w-full relative bg-black overflow-hidden">
-      <AnimatePresence>
+      {/* `custom` reaches the media leaving, which no longer gets props. */}
+      <AnimatePresence custom={{ fadeOut: exitFade } satisfies FadeTimes}>
         {currentMedia && (
           <motion.div
             key={
@@ -142,7 +162,7 @@ export const Projection = () => {
                   ? currentMedia.asset.value
                   : currentMedia.asset.id
             }
-            custom={currentMedia.fadeIn}
+            custom={{ fadeIn: currentMedia.fadeIn } satisfies FadeTimes}
             initial={{ opacity: 0 }}
             animate="enter"
             exit="exit"

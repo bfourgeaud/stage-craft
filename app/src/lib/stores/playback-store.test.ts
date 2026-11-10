@@ -41,7 +41,7 @@ vi.mock("./project-store", () => ({
   useProjectStore: { getState: () => ({ project: project.current }) },
 }))
 
-const { usePlaybackStore } = await import("./playback-store")
+const { usePlaybackStore, goAction } = await import("./playback-store")
 const { useNotificationStore } = await import("./notification-store")
 const { useDMXStore } = await import("./dmx-store")
 
@@ -492,5 +492,137 @@ describe("end of the media", () => {
       expect(emitMock).toHaveBeenCalledWith("stop-media")
       expect(listed()).toEqual([])
     })
+  })
+})
+
+describe("GO and the running order", () => {
+  const show = () =>
+    load(
+      scene(
+        [node("s1", "start"), node("t", "trigger"), node("cue", "audio")],
+        ["s1>t", "t>cue"],
+        "one",
+      ),
+      scene(
+        [node("s2", "start"), node("d", "delay", { duration: 1 })],
+        ["s2>d"],
+        "two",
+      ),
+    )
+  const state = () => usePlaybackStore.getState()
+  const go = () => goAction(state(), project.current)
+
+  beforeEach(async () => {
+    show()
+    // From a fresh live: what quit leaves.
+    state().quit()
+    await settle()
+    usePlaybackStore.setState({ isLive: true })
+    invokeMock.mockClear()
+  })
+
+  it("GO starts the first scene, then releases its trigger", async () => {
+    expect(go()).toEqual({ kind: "scene", sceneId: "one" })
+    state().goNext()
+    await settle()
+    expect(state().currentSceneId).toBe("one")
+    expect(go()).toEqual({ kind: "trigger" })
+    expect(state().waitingTriggerIds).toEqual(["t"])
+
+    state().goNext()
+    await settle()
+    expect(commands("play_audio")).toHaveLength(1)
+  })
+
+  it("after a scene, GO starts the next one; after the last, nothing", async () => {
+    state().goNext()
+    await settle()
+    state().goNext() // trigger: scene one ends
+    await settle()
+    expect(state().sceneEnded).toBe(true)
+    expect(go()).toEqual({ kind: "scene", sceneId: "two" })
+
+    state().goNext()
+    await settle()
+    expect(state().currentSceneId).toBe("two")
+    expect(go()).toEqual({ kind: "none", reason: "running" })
+
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(go()).toEqual({ kind: "none", reason: "end-of-show" })
+  })
+
+  it("GO does nothing while paused", async () => {
+    state().goNext()
+    await settle()
+    state().pause()
+    expect(go()).toEqual({ kind: "none", reason: "paused" })
+    state().goNext()
+    await settle()
+    expect(commands("play_audio")).toHaveLength(0)
+  })
+
+  it("after a Stop in a scene, GO plays that scene again", async () => {
+    state().goNext()
+    await settle()
+    await state().stop()
+    expect(go()).toEqual({ kind: "scene", sceneId: "one" })
+  })
+
+  it("jumping to a scene during another one asks first", async () => {
+    state().goNext()
+    await settle()
+    state().requestScene("two")
+    expect(state().sceneJumpRequest).toBe("two")
+    expect(state().currentSceneId).toBe("one")
+
+    state().cancelSceneJump()
+    expect(state().sceneJumpRequest).toBeNull()
+    expect(state().currentSceneId).toBe("one")
+
+    state().requestScene("two")
+    state().confirmSceneJump()
+    await settle()
+    expect(state().currentSceneId).toBe("two")
+  })
+
+  it("jumping to a scene when none runs plays it at once", async () => {
+    state().requestScene("two")
+    await settle()
+    expect(state().sceneJumpRequest).toBeNull()
+    expect(state().currentSceneId).toBe("two")
+  })
+
+  it("the emergency stop goes through Rust, then clears the playback", async () => {
+    state().goNext()
+    await settle()
+    state().emergencyStop()
+    await settle()
+    expect(commands("emergency_stop")).toHaveLength(1)
+    expect(state().isPlaying).toBe(false)
+  })
+
+  it("Fade out asks Rust for a fade of the sound, or fades the projection", async () => {
+    let nextPlayId = 1
+    invokeMock.mockImplementation(async (command) =>
+      command === "play_audio" ? nextPlayId++ : undefined,
+    )
+    const [sound, clip] = project.current!.mediaAssets
+    await state().playMedia(sound)
+    await state().playMedia(clip)
+
+    await state().fadeOutMedia(sound)
+    expect(commands("fade_out_audio")).toEqual([
+      ["fade_out_audio", { assetId: "sound", durationMs: 3000 }],
+    ])
+    // Listed until Rust reports the end of the fade.
+    expect(
+      state().activeProcesses.find((p) => p.mediaId === "sound"),
+    ).toMatchObject({
+      fadingOut: true,
+    })
+
+    await state().fadeOutMedia(clip, 2)
+    expect(emitMock).toHaveBeenCalledWith("stop-media", { fadeOut: 2 })
+    expect(state().activeProcesses.some((p) => p.type === "video")).toBe(false)
   })
 })
