@@ -10,15 +10,8 @@ interface KeyboardShortcutsOptions {
 export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
   const { isLiveScreen = false } = options
   const { blackout, emergencyStop } = useDMXStore()
-  const {
-    isLive,
-    isPaused,
-    stop,
-    pause,
-    resume,
-    triggerNext,
-    waitingFor,
-  } = usePlaybackStore()
+  const { isLive, isPaused, stop, pause, resume, triggerNext } =
+    usePlaybackStore()
   const { project, save } = useProjectStore()
   const { undo, redo } = useProjectHistory()
 
@@ -88,11 +81,10 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
             return
 
           case "arrowright":
-            // Trigger next (for manual conditions)
+            // Trigger next (for manual conditions). Ignored while paused,
+            // like the Next button.
             event.preventDefault()
-            if (waitingFor.type === "manual") {
-              triggerNext()
-            }
+            triggerNext()
             return
         }
 
@@ -121,7 +113,6 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
       pause,
       resume,
       triggerNext,
-      waitingFor,
       project,
       isLiveScreen,
       save,

@@ -58,13 +58,13 @@ pnpm build          # build du front
 pnpm tauri build    # build de l'exécutable
 ```
 
-Pour le Rust seul : `cargo check` dans `src-tauri/`. Les tests Rust (`cargo test`) sont pour l'instant dans [dmx.rs](app/src-tauri/src/dmx.rs) ; il n'y a pas encore de tests front.
+Pour le Rust seul : `cargo check` dans `src-tauri/`, et `cargo test` pour les tests Rust. Les tests front utilisent **Vitest** (`pnpm test`, fichiers `*.test.ts` à côté du code, Tauri mocké avec `vi.mock`).
 
 ### Intégration continue
 
 [.github/workflows/ci.yml](.github/workflows/ci.yml) tourne à chaque PR et à chaque push sur `main`, et ne lance que les jobs des briques modifiées. Une branche sans PR n'est pas vérifiée (ouvrir une PR en brouillon, ou lancer le workflow à la main). Pour qu'un changement passe la CI :
 
-- **App** : `pnpm check`, `vite build`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` et `cargo test` (Linux et Windows). Lance `cargo fmt` avant de committer du Rust.
+- **App** : `pnpm check`, `pnpm test`, `vite build`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` et `cargo test` (Linux et Windows). Lance `cargo fmt` avant de committer du Rust.
 - `dmx.rs` et `audio.rs` interdisent `unwrap` / `expect` (`#![deny(clippy::unwrap_used, clippy::expect_used)]`) : utiliser `lock_or_recover` pour les mutex et propager les erreurs. Une exception doit être justifiée par un `#[allow]` commenté.
 - **Firmware** : `arduino-cli compile` pour `arduino:avr:nano`, avec un plafond de 90 % de flash et 75 % de RAM pour `DMX_interface`.
 - **Hardware** : ERC et DRC KiCad 9 (les erreurs font échouer le job), plus export des Gerbers, du perçage, de la BOM et du schéma PDF en artefacts.
@@ -94,7 +94,7 @@ Pour le Rust seul : `cargo check` dans `src-tauri/`. Les tests Rust (`cargo test
 - Stores Zustand ([lib/stores/](app/src/lib/stores/)) :
   - `project-store/` : le projet courant, découpé en *slices* (fixture, preset, scene, sceneNode, media, default), avec immer et un undo/redo `zundo` (100 niveaux) ;
   - `dmx-store.ts` : connexion série, univers et informations sur l'interface ;
-  - `playback-store.ts` : moteur de lecture du live (enchaînement des nœuds de scène) ;
+  - `playback-store.ts` : moteur de lecture du live. Il joue les cues (lumière, son, projection) et délègue le parcours du graphe à [scene-run.ts](app/src/lib/playback/scene-run.ts) (`SceneRun`, sans dépendance Tauri) : branches en parallèle, un nœud avec plusieurs entrées attend toutes ses branches et ne joue qu'une fois, la pause gèle les délais, un cue en échec est signalé sans arrêter la scène, et une seule exécution est active à la fois. Toute modification du moteur doit garder `pnpm test` vert ;
   - `fixture-library-store.ts` : bibliothèque de définitions de fixtures.
 - Vues : [components/views/](app/src/components/views/). Nœuds de l'éditeur de scène (React Flow, `@xyflow/react`) : [components/nodes/](app/src/components/nodes/), avec les types start, light-preset, audio, video, delay et trigger.
 - UI : composants **shadcn/ui** (style `radix-nova`) dans [components/ui/](app/src/components/ui/), Tailwind v4, icônes `lucide-react`, formulaires `react-hook-form` + `zod`. Alias d'import : `@/` pointe vers `src/`.
@@ -131,6 +131,6 @@ Pour le Rust seul : `cargo check` dans `src-tauri/`. Les tests Rust (`cargo test
 - **Langue** : l'utilisateur échange en français. Les commentaires de code existants mélangent français et anglais ; les noms dans le code (variables, types, UI) sont en anglais.
 - **Cohérence inter-briques** : un changement de protocole, de pin ou de nombre de canaux touche souvent l'app, le firmware **et** le PCB. Signale toujours l'impact sur les autres briques.
 - **Fiabilité avant tout** : l'outil sert en représentation, devant le public. Il faut privilégier la robustesse (pas de panique Rust avec `unwrap` dans les chemins chauds si on peut l'éviter, pas de blocage du thread DMX ni de l'UI pendant le live) et garder le blackout et l'arrêt d'urgence (`B` et `Échap` en mode live) fonctionnels.
-- Après une modification du front, lancer `pnpm check`. Après une modification du Rust, lancer `cargo check` dans `src-tauri/`.
+- Après une modification du front, lancer `pnpm check` et `pnpm test`. Après une modification du Rust, lancer `cargo check` dans `src-tauri/`.
 - Suivre les conventions existantes : les slices Zustand pour l'état du projet, les composants shadcn plutôt que du HTML brut, les commandes Tauri déclarées dans `lib.rs`.
 - **UI, shadcn d'abord** : avant de créer un composant d'interface, vérifier s'il existe déjà dans [components/ui/](app/src/components/ui/), puis dans le registre shadcn/ui. S'il existe, l'installer avec `pnpm dlx shadcn@latest add <composant>` (depuis `app/`) et l'utiliser. Ne créer un composant sur mesure que si shadcn/ui n'en propose pas.

@@ -49,6 +49,7 @@ export function LiveMode() {
     executionStack,
     activeProcesses,
     waitingFor,
+    awaitingTrigger,
     masterVolume,
     setMasterVolume,
     goLive,
@@ -191,7 +192,7 @@ export function LiveMode() {
                     variant={"outline"}
                     onClick={triggerNext}
                     className="animate-pulse"
-                    disabled={waitingFor.type !== "manual" || isPaused}
+                    disabled={!awaitingTrigger || isPaused}
                   >
                     <SkipForward className="h-5 w-5 mr-2" />
                     Next
@@ -266,7 +267,12 @@ export function LiveMode() {
                         </div>
                         <Progress
                           value={
-                            100 - ((waitingFor.remainingMs || 0) / 10000) * 100
+                            waitingFor.totalMs
+                              ? 100 -
+                                ((waitingFor.remainingMs ?? 0) /
+                                  waitingFor.totalMs) *
+                                  100
+                              : 0
                           }
                           className="h-1"
                         />
