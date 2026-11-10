@@ -528,10 +528,17 @@ describe("GO and the running order", () => {
     expect(state().currentSceneId).toBe("one")
     expect(go()).toEqual({ kind: "trigger" })
     expect(state().waitingTriggerIds).toEqual(["t"])
+    // For the scene graph: where the scene is.
+    expect(state().nodeProgress).toEqual({ s1: "done", t: "running" })
 
     state().goNext()
     await settle()
     expect(commands("play_audio")).toHaveLength(1)
+    expect(state().nodeProgress).toEqual({
+      s1: "done",
+      t: "done",
+      cue: "done",
+    })
   })
 
   it("after a scene, GO starts the next one; after the last, nothing", async () => {

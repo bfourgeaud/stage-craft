@@ -278,6 +278,38 @@ describe("SceneRun", () => {
     })
   })
 
+  it("reports when each node starts and ends", async () => {
+    const events: string[] = []
+    const { hooks } = recorder({
+      onNode: (n) => events.push(`start ${n.id}`),
+      onNodeEnd: (n) => events.push(`end ${n.id}`),
+    })
+    const run = new SceneRun(
+      scene(
+        [
+          node("s", "start"),
+          node("t", "trigger"),
+          node("light", "light-preset"),
+        ],
+        ["s>t", "t>light"],
+      ),
+      hooks,
+    )
+    const done = run.run()
+    await settle()
+    expect(events).toEqual(["start s", "end s", "start t"])
+    run.trigger()
+    await done
+    expect(events).toEqual([
+      "start s",
+      "end s",
+      "start t",
+      "end t",
+      "start light",
+      "end light",
+    ])
+  })
+
   describe("trigger", () => {
     it("reports which triggers wait, then none", async () => {
       const changes: string[][] = []

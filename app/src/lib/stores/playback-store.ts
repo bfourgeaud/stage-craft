@@ -50,6 +50,11 @@ interface PlaybackState {
   awaitingTrigger: boolean
   /** The trigger nodes waiting, to show their line to the operator. */
   waitingTriggerIds: string[]
+  /**
+   * Nodes of the current scene that started ("running") or are over
+   * ("done"), for the scene graph of the live view. Others are still ahead.
+   */
+  nodeProgress: Record<string, NodeProgress>
   /** The current scene went to its end and waits for the operator. */
   sceneEnded: boolean
   /**
@@ -100,6 +105,8 @@ const AUTO_FOLLOW_DELAY_MS = 50
 
 /** Default length of the Fade out button. */
 export const DEFAULT_FADE_OUT_S = 3
+
+export type NodeProgress = "running" | "done"
 
 /** What GO (Next, Space, →) does now. */
 export type GoAction =
@@ -386,6 +393,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
     waitingFor: { type: null },
     awaitingTrigger: false,
     waitingTriggerIds: [],
+    nodeProgress: {},
     sceneEnded: false,
     nextSceneId: null,
     sceneJumpRequest: null,
@@ -467,7 +475,17 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
         perform: (node) => performCue(node, project),
         onNode: (node, next) => {
           if (currentRun !== run) return
-          set({ currentNodeId: node.id, executionStack: next })
+          set((state) => ({
+            currentNodeId: node.id,
+            executionStack: next,
+            nodeProgress: { ...state.nodeProgress, [node.id]: "running" },
+          }))
+        },
+        onNodeEnd: (node) => {
+          if (currentRun !== run) return
+          set((state) => ({
+            nodeProgress: { ...state.nodeProgress, [node.id]: "done" },
+          }))
         },
         onWait: (waitingFor) => {
           if (currentRun !== run) return
@@ -505,6 +523,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
         waitingFor: { type: null },
         awaitingTrigger: false,
         waitingTriggerIds: [],
+        nodeProgress: {},
         sceneEnded: false,
         nextSceneId: sceneAfter(project, sceneId),
         sceneJumpRequest: null,
@@ -593,6 +612,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
         waitingFor: { type: null },
         awaitingTrigger: false,
         waitingTriggerIds: [],
+        nodeProgress: {},
         sceneEnded: false,
         nextSceneId: interrupted ?? nextSceneId,
         sceneJumpRequest: null,

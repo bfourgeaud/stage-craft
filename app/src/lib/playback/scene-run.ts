@@ -16,6 +16,8 @@ export interface SceneRunHooks {
   perform: (node: SceneNode) => Promise<void>
   /** A node starts. `next` lists the nodes it leads to. */
   onNode?: (node: SceneNode, next: string[]) => void
+  /** A node is over (its cue played, its delay or trigger passed, or failed). */
+  onNodeEnd?: (node: SceneNode) => void
   onWait?: (waitingFor: WaitingFor) => void
   /**
    * The trigger nodes waiting changed (empty: none waits). Kept apart from
@@ -161,6 +163,7 @@ export class SceneRun {
       if (!this.cancelled) this.hooks.onError?.(node, error)
     }
     if (this.cancelled) return
+    this.hooks.onNodeEnd?.(node)
 
     await Promise.all(next.map((id) => this.arrive(id)))
   }
