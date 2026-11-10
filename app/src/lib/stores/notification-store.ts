@@ -1,3 +1,8 @@
+import {
+  error as logError,
+  info as logInfo,
+  warn as logWarn,
+} from "@tauri-apps/plugin-log"
 import { toast } from "sonner"
 import { create } from "zustand"
 import { runTask } from "./activity-store"
@@ -107,9 +112,15 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
  * Shows an event as a toast; errors and warnings also stay in the status bar.
  * Callable from anywhere, including stores.
  */
-export const notify = (input: NotificationInput) => {
+export const notify = (
+  input: NotificationInput,
+  /** True for an event sent by Rust, which logged it already. */
+  { logged = false }: { logged?: boolean } = {},
+) => {
   // A failure repeated at every DMX update must not flood the screen.
   if (!useNotificationStore.getState().report(input)) return
+
+  if (!logged) writeToLog(input)
 
   toast[input.severity](input.title, {
     id: keyOf(input),
@@ -117,6 +128,20 @@ export const notify = (input: NotificationInput) => {
     duration: input.severity === "error" ? ERROR_TOAST_DURATION_MS : undefined,
   })
 }
+
+const LOGGERS = {
+  info: logInfo,
+  success: logInfo,
+  warning: logWarn,
+  error: logError,
+} satisfies Record<NotificationSeverity, unknown>
+
+/** Keeps a timestamped trace in the log file, for support after a show. */
+const writeToLog = ({ severity, source, title, detail }: NotificationInput) =>
+  LOGGERS[severity](
+    `[${source}] ${title}${detail ? `: ${detail}` : ""}`,
+    // Never an unhandled rejection: it would be notified, then logged again.
+  ).catch(() => {})
 
 interface NotifyPromiseOptions<T> {
   source: NotificationSource
@@ -152,14 +177,17 @@ export function notifyPromise<T>(
   const { report, resolve } = useNotificationStore.getState()
   result.then(
     () => resolve(key),
-    (reason) =>
-      report({
+    (reason) => {
+      const failure: NotificationInput = {
         severity: "error",
         source,
         key,
         title: error,
         detail: errorMessage(reason),
-      }),
+      }
+      report(failure)
+      writeToLog(failure)
+    },
   )
 
   return result

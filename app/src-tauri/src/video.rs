@@ -33,7 +33,7 @@ pub async fn open_projection_window(
     app: AppHandle,
     monitor_name: Option<String>,
 ) -> Result<(), String> {
-    println!("Opening projection window - {:?}", monitor_name);
+    log::info!("Opening projection window - {:?}", monitor_name);
     // 1. Vérifier si la fenêtre existe déjà
     if app.get_webview_window("projection").is_some() {
         // On sort silencieusement si la fenêtre est déjà là

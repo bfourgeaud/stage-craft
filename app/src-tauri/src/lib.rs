@@ -1,31 +1,55 @@
 mod audio;
+mod diagnostics;
 mod dmx;
 mod enttec;
 mod firmware_update;
 mod live_media;
 mod media;
+mod power;
+mod project_file;
 mod project_pack;
 mod title_bar;
 mod video;
 use dmx::DmxManager;
 use tauri::Manager;
+use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
+
+/// Log files kept in the log folder, besides the current one.
+const KEPT_LOG_FILES: usize = 5;
+const MAX_LOG_FILE_BYTES: u128 = 10_000_000;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(DmxManager::new())
         .manage(audio::AudioHandler::new())
+        .manage(power::KeepAwake::default())
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(tauri_plugin_log::log::LevelFilter::Info)
-                .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepOne) // Garde le log actuel + le précédent
-                .max_file_size(10_000_000) // 10 Mo max par fichier
+                .targets([
+                    Target::new(TargetKind::Stdout),
+                    Target::new(TargetKind::LogDir { file_name: None }),
+                ])
+                // Times of the show, not UTC: easier to match with what happened.
+                .timezone_strategy(TimezoneStrategy::UseLocal)
+                .rotation_strategy(RotationStrategy::KeepSome(KEPT_LOG_FILES))
+                .max_file_size(MAX_LOG_FILE_BYTES)
                 .build(),
         )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            match app.path().app_log_dir() {
+                Ok(log_dir) => diagnostics::install_panic_hook(log_dir),
+                Err(e) => log::error!(
+                    "[Crash report] No log folder, panics are not reported: {}",
+                    e
+                ),
+            }
+            log::info!("StageCraft {} started", env!("CARGO_PKG_VERSION"));
+
             // Les threads DMX ont besoin de l'AppHandle pour prévenir l'interface
             dmx::spawn_dmx_thread(app.state::<DmxManager>().inner(), app.handle().clone());
 
@@ -33,6 +57,14 @@ pub fn run() {
                 title_bar::apply_app_colors(&window);
             }
             Ok(())
+        })
+        // The main window is the app: closing it (after the confirmations of
+        // `use-close-guard.ts`) also closes the projection window.
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                log::info!("StageCraft closed");
+                window.app_handle().exit(0);
+            }
         })
         .invoke_handler(tauri::generate_handler![
             dmx::list_serial_ports,
@@ -43,6 +75,8 @@ pub fn run() {
             dmx::get_dmx_state,
             dmx::start_dmx_transition,
             dmx::set_dmx_master,
+            dmx::set_dmx_blackout,
+            dmx::emergency_stop,
             dmx::set_dmx_output_channels,
             video::get_available_monitors,
             video::open_projection_window,
@@ -61,9 +95,16 @@ pub fn run() {
             live_media::prepare_live_media,
             live_media::cancel_live_media_preparation,
             media::check_media_files,
+            project_file::save_project_file,
+            project_file::write_recovery,
+            project_file::read_recovery,
+            project_file::clear_recovery,
             project_pack::export_project_pack,
             project_pack::read_project_pack,
-            project_pack::import_project_pack
+            project_pack::import_project_pack,
+            power::set_keep_awake,
+            diagnostics::report_frontend_error,
+            diagnostics::open_logs_folder
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

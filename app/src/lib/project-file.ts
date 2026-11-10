@@ -85,6 +85,26 @@ export const serializeProject = (project: Project, projectPath: string) =>
   )
 
 /**
+ * Folder of the backups, next to the project file. Same value as
+ * `BACKUP_FOLDER` in `project_file.rs`, which names and rotates the files.
+ */
+const BACKUP_FOLDER = "Backups"
+
+/**
+ * The content of a backup of the project saved at `projectPath`: its media
+ * paths are relative to the backup folder, so a backup opens as it is.
+ */
+export const serializeBackup = (project: Project, projectPath: string) => {
+  const separator = projectPath.includes("\\") ? "\\" : "/"
+  const folder = projectPath.split(/[\\/]/).slice(0, -1)
+  // Only the folder matters for relative paths: the file name is a placeholder.
+  const backupPath = [...folder, BACKUP_FOLDER, "backup.theatre"].join(
+    separator,
+  )
+  return serializeProject(project, backupPath)
+}
+
+/**
  * Builds a project from the content of the `.theatre` file at `projectPath`,
  * or explains why it cannot.
  */
