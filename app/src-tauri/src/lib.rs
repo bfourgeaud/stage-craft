@@ -96,6 +96,7 @@ pub fn run() {
             audio::set_master_volume,
             audio::preload_audio,
             audio::clear_audio_preload,
+            audio::check_audio_output,
             live_media::prepare_live_media,
             live_media::cancel_live_media_preparation,
             media::check_media_files,
