@@ -103,26 +103,26 @@ function App() {
   return (
     <div className="relative grid h-screen grid-cols-[auto_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] bg-background">
       {/* Sidebar */}
-      <aside className="w-64 border-r border-border bg-sidebar flex flex-col">
+      <aside className="flex w-64 flex-col border-r border-border bg-sidebar">
         {/* Logo */}
-        <div className="p-4 border-b border-sidebar-border">
-          <h1 className="text-xl font-bold text-sidebar-foreground flex items-center gap-2">
+        <div className="border-b border-sidebar-border p-4">
+          <h1 className="flex items-center gap-2 text-xl font-bold text-sidebar-foreground">
             <Radio className="h-6 w-6 text-primary" />
             StageCraft
           </h1>
-          <p className="text-xs text-muted-foreground mt-1">
+          <p className="mt-1 text-xs text-muted-foreground">
             Theatre Control System
           </p>
         </div>
 
         {/* Project Info */}
         {project && (
-          <div className="p-4 border-b border-sidebar-border">
-            <p className="text-sm font-medium text-sidebar-foreground truncate">
+          <div className="border-b border-sidebar-border p-4">
+            <p className="truncate text-sm font-medium text-sidebar-foreground">
               {project.name}
               {isDirty && <span className="text-muted-foreground"> *</span>}
             </p>
-            <p className="text-xs text-muted-foreground mt-1">
+            <p className="mt-1 text-xs text-muted-foreground">
               {project.fixtures.length} fixtures / {project.scenes.length}{" "}
               scenes
             </p>
@@ -142,17 +142,17 @@ function App() {
                 onClick={() => !isDisabled && setCurrentView(item.id)}
                 disabled={isDisabled}
                 className={cn(
-                  "w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-sm font-medium transition-colors mb-1",
+                  "mb-1 flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-colors",
                   currentView === item.id
                     ? "bg-sidebar-accent text-sidebar-accent-foreground"
                     : "text-sidebar-foreground hover:bg-sidebar-accent/50",
-                  isDisabled && "opacity-50 cursor-not-allowed",
+                  isDisabled && "cursor-not-allowed opacity-50",
                 )}
               >
                 {item.icon}
                 {item.label}
                 {isLiveLocked && item.id !== "live" && (
-                  <Lock className="h-3 w-3 ml-auto text-muted-foreground" />
+                  <Lock className="ml-auto h-3 w-3 text-muted-foreground" />
                 )}
               </button>
             )
@@ -160,53 +160,53 @@ function App() {
         </nav>
 
         {/* Keyboard Shortcuts Help */}
-        <div className="px-4 py-2 border-t border-sidebar-border">
+        <div className="border-t border-sidebar-border px-4 py-2">
           <Popover>
             <PopoverTrigger asChild>
               <Button
                 variant="ghost"
                 className="w-full justify-start text-muted-foreground"
               >
-                <Keyboard className="h-4 w-4 mr-2" />
+                <Keyboard className="mr-2 h-4 w-4" />
                 Keyboard Shortcuts
               </Button>
             </PopoverTrigger>
             <PopoverContent side="right" align="end" className="w-72">
               <div className="space-y-3">
                 <div>
-                  <h4 className="font-medium text-sm">Global Shortcuts</h4>
-                  <div className="grid gap-1 text-xs mt-1">
+                  <h4 className="text-sm font-medium">Global Shortcuts</h4>
+                  <div className="mt-1 grid gap-1 text-xs">
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">
                         Save Project
                       </span>
-                      <kbd className="px-1.5 py-0.5 bg-muted rounded text-[10px]">
+                      <kbd className="rounded bg-muted px-1.5 py-0.5 text-[10px]">
                         Ctrl+S
                       </kbd>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Undo</span>
-                      <kbd className="px-1.5 py-0.5 bg-muted rounded text-[10px]">
+                      <kbd className="rounded bg-muted px-1.5 py-0.5 text-[10px]">
                         Ctrl+Z
                       </kbd>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Redo</span>
-                      <kbd className="px-1.5 py-0.5 bg-muted rounded text-[10px]">
+                      <kbd className="rounded bg-muted px-1.5 py-0.5 text-[10px]">
                         Ctrl+Y
                       </kbd>
                     </div>
                   </div>
                 </div>
                 <div>
-                  <h4 className="font-medium text-sm">Live Mode Only</h4>
-                  <p className="text-[10px] text-muted-foreground mb-1">
+                  <h4 className="text-sm font-medium">Live Mode Only</h4>
+                  <p className="mb-1 text-[10px] text-muted-foreground">
                     Active when in Live view
                   </p>
                   <div className="grid gap-1 text-xs">
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Blackout</span>
-                      <kbd className="px-1.5 py-0.5 bg-muted rounded text-[10px]">
+                      <kbd className="rounded bg-muted px-1.5 py-0.5 text-[10px]">
                         B
                       </kbd>
                     </div>
@@ -214,7 +214,7 @@ function App() {
                       <span className="text-muted-foreground">
                         Emergency Stop
                       </span>
-                      <kbd className="px-1.5 py-0.5 bg-muted rounded text-[10px]">
+                      <kbd className="rounded bg-muted px-1.5 py-0.5 text-[10px]">
                         ESC
                       </kbd>
                     </div>
@@ -222,7 +222,7 @@ function App() {
                       <span className="text-muted-foreground">
                         GO (next cue or next scene)
                       </span>
-                      <kbd className="px-1.5 py-0.5 bg-muted rounded text-[10px]">
+                      <kbd className="rounded bg-muted px-1.5 py-0.5 text-[10px]">
                         Space / &rarr;
                       </kbd>
                     </div>
@@ -230,7 +230,7 @@ function App() {
                       <span className="text-muted-foreground">
                         Pause / Resume
                       </span>
-                      <kbd className="px-1.5 py-0.5 bg-muted rounded text-[10px]">
+                      <kbd className="rounded bg-muted px-1.5 py-0.5 text-[10px]">
                         P
                       </kbd>
                     </div>
@@ -238,7 +238,7 @@ function App() {
                       <span className="text-muted-foreground">
                         Jump to scene (asks first)
                       </span>
-                      <kbd className="px-1.5 py-0.5 bg-muted rounded text-[10px]">
+                      <kbd className="rounded bg-muted px-1.5 py-0.5 text-[10px]">
                         1-9
                       </kbd>
                     </div>
@@ -255,20 +255,20 @@ function App() {
             className="w-full justify-start text-muted-foreground"
             onClick={openLogsFolder}
           >
-            <FileText className="h-4 w-4 mr-2" />
+            <FileText className="mr-2 h-4 w-4" />
             Open Logs Folder
           </Button>
         </div>
 
         {/* DMX Connection Status */}
-        <div className="p-4 border-t border-sidebar-border">
-          <div className="flex items-center justify-between mb-2">
+        <div className="border-t border-sidebar-border p-4">
+          <div className="mb-2 flex items-center justify-between">
             <span className="text-xs font-medium text-muted-foreground">
               DMX Output
             </span>
             <span
               className={cn(
-                "text-xs px-2 py-0.5 rounded-full",
+                "rounded-full px-2 py-0.5 text-xs",
                 isConnected
                   ? linkStatus === "ok"
                     ? "bg-accent/20 text-accent"

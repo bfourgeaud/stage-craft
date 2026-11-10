@@ -1,7 +1,4 @@
-import {
-  toAbsoluteMediaPath,
-  toRelativeMediaPath,
-} from "@/lib/project-paths"
+import { toAbsoluteMediaPath, toRelativeMediaPath } from "@/lib/project-paths"
 import { projectSchema } from "@/lib/project-schema"
 import type { Project } from "@/lib/types"
 import type { z } from "zod"
@@ -72,11 +69,7 @@ const mapLocalMedia = (project: Project, map: (url: string) => string) => ({
 
 /** The content of a `.theatre` file, its media paths being already as stored. */
 export const stringifyProject = (project: Project) =>
-  JSON.stringify(
-    { schemaVersion: CURRENT_SCHEMA_VERSION, ...project },
-    null,
-    2,
-  )
+  JSON.stringify({ schemaVersion: CURRENT_SCHEMA_VERSION, ...project }, null, 2)
 
 /** The content to write at `projectPath`, with media paths relative to it. */
 export const serializeProject = (project: Project, projectPath: string) =>

@@ -33,7 +33,7 @@ export function DmxUniverseOverview({
           <div
             key={i}
             className={cn(
-              "aspect-square rounded-sm transition-colors cursor-pointer",
+              "aspect-square cursor-pointer rounded-sm transition-colors",
               fixture && "ring-1 ring-primary/30",
               fixture &&
                 selectedFixture?.id === fixture.id &&

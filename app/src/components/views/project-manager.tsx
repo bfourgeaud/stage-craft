@@ -50,7 +50,6 @@ export function ProjectManager({ onProjectLoaded }: ProjectManagerProps) {
   const [newProjectDescription, setNewProjectDescription] = useState("")
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
 
-
   const handleCreateProject = () => {
     if (!newProjectName.trim()) return
 
@@ -79,12 +78,12 @@ export function ProjectManager({ onProjectLoaded }: ProjectManagerProps) {
 
   return (
     <div className="h-full overflow-auto p-6">
-      <div className="max-w-4xl mx-auto">
+      <div className="mx-auto max-w-4xl">
         <div className="mb-8">
           <h2 className="text-2xl font-bold text-foreground">
             Project Manager
           </h2>
-          <p className="text-muted-foreground mt-1">
+          <p className="mt-1 text-muted-foreground">
             Create, load, or manage your theatre production projects
           </p>
         </div>
@@ -110,11 +109,11 @@ export function ProjectManager({ onProjectLoaded }: ProjectManagerProps) {
                 </div>
                 <div className="flex gap-2">
                   <Button variant="outline" size="sm" onClick={save}>
-                    <Save className="h-4 w-4 mr-2" />
+                    <Save className="mr-2 h-4 w-4" />
                     Save
                   </Button>
                   <Button variant="outline" size="sm" onClick={exportPack}>
-                    <PackagePlus className="h-4 w-4 mr-2" />
+                    <PackagePlus className="mr-2 h-4 w-4" />
                     Export Pack
                   </Button>
                   <Button
@@ -122,7 +121,7 @@ export function ProjectManager({ onProjectLoaded }: ProjectManagerProps) {
                     size="sm"
                     onClick={() => setProject(null)}
                   >
-                    <Trash2 className="h-4 w-4 mr-2" />
+                    <Trash2 className="mr-2 h-4 w-4" />
                     Close
                   </Button>
                 </div>
@@ -130,24 +129,24 @@ export function ProjectManager({ onProjectLoaded }: ProjectManagerProps) {
             </CardHeader>
             <CardContent>
               <div className="grid grid-cols-3 gap-4 text-sm">
-                <div className="bg-muted/50 rounded-lg p-3">
+                <div className="rounded-lg bg-muted/50 p-3">
                   <p className="text-muted-foreground">Fixtures</p>
                   <p className="text-2xl font-bold">
                     {project.fixtures.length}
                   </p>
                 </div>
-                <div className="bg-muted/50 rounded-lg p-3">
+                <div className="rounded-lg bg-muted/50 p-3">
                   <p className="text-muted-foreground">Scenes</p>
                   <p className="text-2xl font-bold">{project.scenes.length}</p>
                 </div>
-                <div className="bg-muted/50 rounded-lg p-3">
+                <div className="rounded-lg bg-muted/50 p-3">
                   <p className="text-muted-foreground">Media Assets</p>
                   <p className="text-2xl font-bold">
                     {project.mediaAssets.length}
                   </p>
                 </div>
               </div>
-              <p className="text-xs text-muted-foreground mt-4">
+              <p className="mt-4 text-xs text-muted-foreground">
                 Last updated: {new Date(project.updatedAt).toLocaleString()}
               </p>
             </CardContent>
@@ -155,22 +154,22 @@ export function ProjectManager({ onProjectLoaded }: ProjectManagerProps) {
         )}
 
         {/* Actions */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           {/* Create New Project */}
           <Dialog
             open={isCreateDialogOpen}
             onOpenChange={setIsCreateDialogOpen}
           >
             <DialogTrigger asChild>
-              <Card className="cursor-pointer hover:border-primary/50 transition-colors group">
-                <CardContent className="p-6 flex flex-col items-center justify-center text-center min-h-45">
-                  <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center mb-4 group-hover:bg-primary/20 transition-colors">
+              <Card className="group cursor-pointer transition-colors hover:border-primary/50">
+                <CardContent className="flex min-h-45 flex-col items-center justify-center p-6 text-center">
+                  <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 transition-colors group-hover:bg-primary/20">
                     <Plus className="h-6 w-6 text-primary" />
                   </div>
                   <h3 className="font-semibold text-foreground">
                     Create New Project
                   </h3>
-                  <p className="text-sm text-muted-foreground mt-1">
+                  <p className="mt-1 text-sm text-muted-foreground">
                     Start a fresh production
                   </p>
                 </CardContent>
@@ -225,15 +224,15 @@ export function ProjectManager({ onProjectLoaded }: ProjectManagerProps) {
 
           {/* Import Project */}
           <Card
-            className="cursor-pointer hover:border-primary/50 transition-colors group"
+            className="group cursor-pointer transition-colors hover:border-primary/50"
             onClick={handleOpenProject}
           >
-            <CardContent className="p-6 flex flex-col items-center justify-center text-center min-h-45">
-              <div className="w-12 h-12 rounded-full bg-accent/10 flex items-center justify-center mb-4 group-hover:bg-accent/20 transition-colors">
+            <CardContent className="flex min-h-45 flex-col items-center justify-center p-6 text-center">
+              <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-accent/10 transition-colors group-hover:bg-accent/20">
                 <Upload className="h-6 w-6 text-accent" />
               </div>
               <h3 className="font-semibold text-foreground">Open Project</h3>
-              <p className="text-sm text-muted-foreground mt-1">
+              <p className="mt-1 text-sm text-muted-foreground">
                 Load a .theatre file
               </p>
             </CardContent>
@@ -241,15 +240,15 @@ export function ProjectManager({ onProjectLoaded }: ProjectManagerProps) {
 
           {/* Import Pack */}
           <Card
-            className="cursor-pointer hover:border-primary/50 transition-colors group"
+            className="group cursor-pointer transition-colors hover:border-primary/50"
             onClick={handleImportPack}
           >
-            <CardContent className="p-6 flex flex-col items-center justify-center text-center min-h-45">
-              <div className="w-12 h-12 rounded-full bg-accent/10 flex items-center justify-center mb-4 group-hover:bg-accent/20 transition-colors">
+            <CardContent className="flex min-h-45 flex-col items-center justify-center p-6 text-center">
+              <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-accent/10 transition-colors group-hover:bg-accent/20">
                 <PackageOpen className="h-6 w-6 text-accent" />
               </div>
               <h3 className="font-semibold text-foreground">Import Pack</h3>
-              <p className="text-sm text-muted-foreground mt-1">
+              <p className="mt-1 text-sm text-muted-foreground">
                 Unpack a .theatrepack into a project folder
               </p>
             </CardContent>

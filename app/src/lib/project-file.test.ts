@@ -53,7 +53,10 @@ type WithFixtures = { fixtures?: { channels?: Channels }[] }
  * Copies into `raw` the ids generated on load for channel groups that had
  * none (files saved before groups had an id). Everything else is untouched.
  */
-const withGroupIdsFrom = <T extends WithFixtures>(saved: WithFixtures, raw: T) => {
+const withGroupIdsFrom = <T extends WithFixtures>(
+  saved: WithFixtures,
+  raw: T,
+) => {
   const copy = (from: Channels = [], to: Channels = []) =>
     to.forEach((channel, index) => {
       if (channel.type !== "group") return
@@ -134,7 +137,10 @@ describe.each(FIXTURES)("real project $name", ({ name, version, counts }) => {
   it("opens a backup with the same media paths", () => {
     const { project } = parseProjectFile(text, OTHER_DRIVE)
     const backup = serializeBackup(project, OTHER_DRIVE)
-    const reloaded = parseProjectFile(backup, "D:\\Shows\\Backups\\show.theatre")
+    const reloaded = parseProjectFile(
+      backup,
+      "D:\\Shows\\Backups\\show.theatre",
+    )
     expect(reloaded.project).toEqual(project)
   })
 })
@@ -175,7 +181,9 @@ describe("media paths of a real project", () => {
       "E:\\Backup\\Benjamin\\Shows\\demo-v1.theatre",
     )
     expect(localUrls(moved.project)).toEqual(
-      original.map((url) => url.replace("C:\\Users\\Benjamin", "E:\\Backup\\Benjamin")),
+      original.map((url) =>
+        url.replace("C:\\Users\\Benjamin", "E:\\Backup\\Benjamin"),
+      ),
     )
   })
 

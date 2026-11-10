@@ -27,7 +27,10 @@ export function relinkCandidates(
   while (
     oldPrefix.length > 0 &&
     newPrefix.length > 0 &&
-    sameSegment(oldPrefix[oldPrefix.length - 1], newPrefix[newPrefix.length - 1])
+    sameSegment(
+      oldPrefix[oldPrefix.length - 1],
+      newPrefix[newPrefix.length - 1],
+    )
   ) {
     oldPrefix.pop()
     newPrefix.pop()

@@ -126,20 +126,10 @@ export interface SceneNode {
 }
 
 export type NodeType =
-  | "light-preset"
-  | "audio"
-  | "video"
-  | "delay"
-  | "trigger"
-  | "start"
+  "light-preset" | "audio" | "video" | "delay" | "trigger" | "start"
 
 export type NodeData =
-  | LightPresetData
-  | AudioData
-  | VideoData
-  | DelayData
-  | TriggerData
-  | StartData
+  LightPresetData | AudioData | VideoData | DelayData | TriggerData | StartData
 
 export type EasingType = "linear" | "ease-in" | "ease-out" | "ease-in-out"
 export interface Transition {

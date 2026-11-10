@@ -128,7 +128,14 @@ const nodeData = z.discriminatedUnion("type", [
 const sceneNode = z
   .looseObject({
     id: z.string(),
-    type: z.enum(["light-preset", "audio", "video", "delay", "trigger", "start"]),
+    type: z.enum([
+      "light-preset",
+      "audio",
+      "video",
+      "delay",
+      "trigger",
+      "start",
+    ]),
     position: z.looseObject({ x: z.number(), y: z.number() }),
     data: nodeData,
   })

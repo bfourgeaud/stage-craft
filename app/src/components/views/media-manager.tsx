@@ -134,19 +134,19 @@ export function MediaManager() {
 
   return (
     <div className="h-full overflow-auto p-6">
-      <div className="max-w-6xl mx-auto">
-        <div className="flex items-center justify-between mb-6">
+      <div className="mx-auto max-w-6xl">
+        <div className="mb-6 flex items-center justify-between">
           <div>
             <h2 className="text-2xl font-bold text-foreground">
               Media Manager
             </h2>
-            <p className="text-muted-foreground mt-1">
+            <p className="mt-1 text-muted-foreground">
               Manage audio, video, and image assets for your production
             </p>
           </div>
 
           <Button onClick={onAddMedia}>
-            <Plus className="h-4 w-4 mr-2" />
+            <Plus className="mr-2 h-4 w-4" />
             Add Media
           </Button>
         </div>
@@ -176,15 +176,15 @@ export function MediaManager() {
         {project?.mediaAssets.length === 0 ? (
           <Card className="border-dashed">
             <CardContent className="py-12 text-center">
-              <FolderOpen className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+              <FolderOpen className="mx-auto mb-4 h-12 w-12 text-muted-foreground" />
               <h3 className="text-lg font-medium text-foreground">
                 No media assets
               </h3>
-              <p className="text-muted-foreground mt-1 mb-4">
+              <p className="mt-1 mb-4 text-muted-foreground">
                 Add audio, video, or image files for your production
               </p>
               <Button onClick={onAddMedia}>
-                <Plus className="h-4 w-4 mr-2" />
+                <Plus className="mr-2 h-4 w-4" />
                 Add Media
               </Button>
             </CardContent>
@@ -201,7 +201,7 @@ export function MediaManager() {
               </CardHeader>
               <CardContent>
                 {audioAssets.length === 0 ? (
-                  <p className="text-sm text-muted-foreground text-center py-4">
+                  <p className="py-4 text-center text-sm text-muted-foreground">
                     No audio assets added
                   </p>
                 ) : (
@@ -285,23 +285,23 @@ export function MediaManager() {
               </CardHeader>
               <CardContent>
                 {videoAssets.length === 0 ? (
-                  <p className="text-sm text-muted-foreground text-center py-4">
+                  <p className="py-4 text-center text-sm text-muted-foreground">
                     No video assets added
                   </p>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
                     {videoAssets.map((asset) => (
                       <div
                         key={asset.id}
-                        className="bg-muted/50 rounded-lg overflow-hidden group"
+                        className="group overflow-hidden rounded-lg bg-muted/50"
                       >
-                        <div className="aspect-video bg-black relative">
+                        <div className="relative aspect-video bg-black">
                           {previewingId === asset.id ? (
                             <video
                               ref={videoRef}
                               src={convertFileSrc(asset.url)}
                               autoPlay
-                              className="w-full h-full object-contain"
+                              className="h-full w-full object-contain"
                               onEnded={() => setPreviewingId(null)}
                             />
                           ) : (
@@ -312,7 +312,7 @@ export function MediaManager() {
                           <Button
                             variant="secondary"
                             size="icon"
-                            className="absolute bottom-2 right-2 h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity"
+                            className="absolute right-2 bottom-2 h-8 w-8 opacity-0 transition-opacity group-hover:opacity-100"
                             onClick={() => handlePreview(asset)}
                           >
                             {previewingId === asset.id ? (
@@ -322,12 +322,12 @@ export function MediaManager() {
                             )}
                           </Button>
                         </div>
-                        <div className="p-3 flex items-center justify-between">
+                        <div className="flex items-center justify-between p-3">
                           <div>
-                            <p className="text-sm font-medium truncate">
+                            <p className="truncate text-sm font-medium">
                               {asset.name}
                             </p>
-                            <Badge variant="outline" className="text-xs mt-1">
+                            <Badge variant="outline" className="mt-1 text-xs">
                               {asset.source === "url" ? "URL" : "Local"}
                             </Badge>
                           </div>
@@ -357,36 +357,36 @@ export function MediaManager() {
               </CardHeader>
               <CardContent>
                 {imageAssets.length === 0 ? (
-                  <p className="text-sm text-muted-foreground text-center py-4">
+                  <p className="py-4 text-center text-sm text-muted-foreground">
                     No image assets added
                   </p>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
                     {imageAssets.map((asset) => (
                       <div
                         key={asset.id}
-                        className="bg-muted/50 rounded-lg overflow-hidden group"
+                        className="group overflow-hidden rounded-lg bg-muted/50"
                       >
-                        <div className="aspect-video bg-black/40 relative flex items-center justify-center overflow-hidden">
+                        <div className="relative flex aspect-video items-center justify-center overflow-hidden bg-black/40">
                           <img
                             src={convertFileSrc(asset.url)}
                             alt={asset.name}
-                            className="w-full h-full object-contain"
+                            className="h-full w-full object-contain"
                           />
                         </div>
-                        <div className="p-3 flex items-center justify-between">
-                          <div className="min-w-0 flex-1 mr-2">
-                            <p className="text-sm font-medium truncate">
+                        <div className="flex items-center justify-between p-3">
+                          <div className="mr-2 min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium">
                               {asset.name}
                             </p>
-                            <Badge variant="outline" className="text-xs mt-1">
+                            <Badge variant="outline" className="mt-1 text-xs">
                               {asset.source === "url" ? "URL" : "Local"}
                             </Badge>
                           </div>
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-8 w-8 text-destructive hover:text-destructive shrink-0"
+                            className="h-8 w-8 shrink-0 text-destructive hover:text-destructive"
                             onClick={() => removeAsset(asset.id)}
                           >
                             <Trash2 className="h-4 w-4" />

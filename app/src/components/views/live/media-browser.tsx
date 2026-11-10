@@ -118,7 +118,7 @@ export function MediaBrowser({ info }: { info: LiveInfo }) {
         {tabs.map(({ value }) => (
           <TabsContent key={value} value={value} className="relative min-h-0">
             <FillScrollArea>
-              <div className="grid gap-1.5 p-3 @container">
+              <div className="@container grid gap-1.5 p-3">
                 {lists[value].map((asset) => (
                   <MediaRow key={asset.id} asset={asset} />
                 ))}

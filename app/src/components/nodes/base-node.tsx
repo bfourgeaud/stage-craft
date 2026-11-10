@@ -24,22 +24,22 @@ import {
 } from "../ui/dialog"
 
 const nodeVariants = cva(
-  "border-2 rounded-lg p-3 min-w-40 transition-colors *:data-[slot=handle]:border-background *:data-[slot=handle]:border-2 *:data-[slot=handle]:size-3",
+  "min-w-40 rounded-lg border-2 p-3 transition-colors *:data-[slot=handle]:size-3 *:data-[slot=handle]:border-2 *:data-[slot=handle]:border-background",
   {
     variants: {
       type: {
         audio:
-          "bg-node-audio/20 border-node-audio/20 data-[selected=true]:border-node-audio *:data-[slot=handle]:bg-node-audio *:data-[slot=node-icon]:text-node-audio *:data-[slot=node-icon]:bg-node-audio/30",
+          "border-node-audio/20 bg-node-audio/20 data-[selected=true]:border-node-audio *:data-[slot=handle]:bg-node-audio *:data-[slot=node-icon]:bg-node-audio/30 *:data-[slot=node-icon]:text-node-audio",
         video:
-          "bg-node-video/20 border-node-video/20 data-[selected=true]:border-node-video *:data-[slot=handle]:bg-node-video *:data-[slot=node-icon]:text-node-video *:data-[slot=node-icon]:bg-node-video/30",
+          "border-node-video/20 bg-node-video/20 data-[selected=true]:border-node-video *:data-[slot=handle]:bg-node-video *:data-[slot=node-icon]:bg-node-video/30 *:data-[slot=node-icon]:text-node-video",
         "light-preset":
-          "bg-node-light/20 border-node-light/20 data-[selected=true]:border-node-light *:data-[slot=handle]:bg-node-light *:data-[slot=node-icon]:text-node-light *:data-[slot=node-icon]:bg-node-light/30",
+          "border-node-light/20 bg-node-light/20 data-[selected=true]:border-node-light *:data-[slot=handle]:bg-node-light *:data-[slot=node-icon]:bg-node-light/30 *:data-[slot=node-icon]:text-node-light",
         delay:
-          "bg-node-delay/20 border-node-delay/20 data-[selected=true]:border-node-delay *:data-[slot=handle]:bg-node-delay *:data-[slot=node-icon]:text-node-delay *:data-[slot=node-icon]:bg-node-delay/30",
+          "border-node-delay/20 bg-node-delay/20 data-[selected=true]:border-node-delay *:data-[slot=handle]:bg-node-delay *:data-[slot=node-icon]:bg-node-delay/30 *:data-[slot=node-icon]:text-node-delay",
         trigger:
-          "bg-node-trigger/20 border-node-trigger/20 data-[selected=true]:border-node-trigger *:data-[slot=handle]:bg-node-trigger *:data-[slot=node-icon]:text-node-trigger *:data-[slot=node-icon]:bg-node-trigger/30",
+          "border-node-trigger/20 bg-node-trigger/20 data-[selected=true]:border-node-trigger *:data-[slot=handle]:bg-node-trigger *:data-[slot=node-icon]:bg-node-trigger/30 *:data-[slot=node-icon]:text-node-trigger",
         start:
-          "bg-node-start/20 border-node-start/20 data-[selected=true]:border-node-start *:data-[slot=handle]:bg-node-start *:data-[slot=node-icon]:text-node-start *:data-[slot=node-icon]:bg-node-start/30",
+          "border-node-start/20 bg-node-start/20 data-[selected=true]:border-node-start *:data-[slot=handle]:bg-node-start *:data-[slot=node-icon]:bg-node-start/30 *:data-[slot=node-icon]:text-node-start",
       },
     },
     defaultVariants: {
@@ -117,16 +117,16 @@ export function BaseNode({
         <div className="flex items-center gap-2">
           <div
             data-slot="node-icon"
-            className="size-8 rounded-full flex items-center justify-center"
+            className="flex size-8 items-center justify-center rounded-full"
           >
             <NodeIcon className="size-4" />
           </div>
           <div>
-            <span className="text-sm font-medium text-foreground block truncate max-w-20">
+            <span className="block max-w-20 truncate text-sm font-medium text-foreground">
               {label ?? data.label}
             </span>
             {subLabel && (
-              <span className="text-xs text-muted-foreground capitalize block">
+              <span className="block text-xs text-muted-foreground capitalize">
                 {subLabel}
               </span>
             )}

@@ -9,13 +9,7 @@ import {
   useNotificationStore,
 } from "@/lib/stores/notification-store"
 import { cn } from "@/lib/utils"
-import {
-  AlertCircle,
-  AlertTriangle,
-  Bell,
-  ChevronRight,
-  X,
-} from "lucide-react"
+import { AlertCircle, AlertTriangle, Bell, ChevronRight, X } from "lucide-react"
 import { useState } from "react"
 
 const ERROR_BUTTON_CLASS =
