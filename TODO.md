@@ -80,7 +80,7 @@ Found in a code review of `src-tauri/src/dmx.rs` and the live view.
 - [x] `[fw][app]` **P0 – Raise the DMX refresh**: `DmxSimple` refreshes 512 channels at only 10 Hz. Send only the patched channels (a shorter label 6, already supported by the firmware) to raise it: see `PROTOCOL.md`, section 8.
 - [ ] `[fw]` **P0 – Watchdog** (`avr/wdt.h`): reset the board if the loop hangs. Test on real boards first: the bootloader of older Nano boards can enter an endless reset loop after a watchdog reset.
 - [ ] `[fw]` **P0 – Signal-loss behaviour**: after the 2-second timeout, hold the last frame (theatre default) or fade to black, as set by the app. Document the choice.
-- [ ] `[fw]` Define the firmware version once (`#define FW_VERSION "1.0.0"`), filled in by CI from the git tag.
+- [ ] `[fw]` Define the firmware version once (`#define FW_VERSION "1.0.0"`), filled in by CI from the git tag. Partly done: the three `FW_VERSION_*` constants are set by `node scripts/version.mjs set <version> --firmware`; filling them from the git tag waits for the tag release workflow (section 6).
 - [x] `[fw][app]` **P1 – Firmware update from the app**: embed the compiled `.hex` in the app, detect an outdated board and offer a one-click update (built-in STK500 flasher, no `avrdude`).
 - [x] `[fw]` Move the prototype sketches (`DMX_send`, `DMX_receive`) to a `tools/` folder. Keep `DMX_receive` as a DMX sniffer for automated hardware tests (see section 7).
 
@@ -120,7 +120,7 @@ stagecraft/
 
 - [x] `[ci]` Create the repository; use Git LFS for binary files (`.FCStd`, `.3mf`, `.step`, Gerber zip).
 - [x] `[ci][doc]` Write `protocol/PROTOCOL.md` (frame formats, labels, messages, version) as the single source of truth, plus a **compatibility matrix**: app version ↔ firmware version ↔ hardware revision.
-- [ ] `[ci]` One version number for the whole product (`1.0.0`), set in `package.json`, `Cargo.toml`, `tauri.conf.json` and the firmware by a single script.
+- [x] `[ci]` One version number for the whole product (`1.0.0`), set in `package.json`, `Cargo.toml`, `tauri.conf.json` and the firmware by a single script. Done: the `VERSION` file at the root, [scripts/version.mjs](scripts/version.mjs) (`show`, `check`, `set <version> [--firmware]`) and a CI check. The firmware only follows with `--firmware` (raising it offers a firmware update to every box), and never goes back.
 - [ ] `[ci]` Conventional commits and an automatic changelog (`release-please` or `changesets`).
 
 ### Continuous integration on every push / pull request (P0)

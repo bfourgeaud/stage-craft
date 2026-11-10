@@ -60,6 +60,8 @@ pnpm tauri build    # build de l'exécutable
 
 Pour le Rust seul : `cargo check` dans `src-tauri/`, et `cargo test` pour les tests Rust. Les tests front utilisent **Vitest** (`pnpm test`, fichiers `*.test.ts` à côté du code, Tauri mocké avec `vi.mock`).
 
+**Version du produit** : le fichier [VERSION](VERSION) à la racine est la source de vérité. Ne jamais modifier la version à la main dans `package.json`, `Cargo.toml`, `Cargo.lock` ou `tauri.conf.json` : lancer `node scripts/version.mjs set <x.y.z>` depuis la racine (`show` pour lister, `check` est lancé par la CI). Le firmware garde sa propre version, sauf avec `--firmware` (le monter propose une mise à jour à tous les boîtiers ; il ne peut pas baisser).
+
 ### Intégration continue
 
 [.github/workflows/ci.yml](.github/workflows/ci.yml) tourne à chaque PR et à chaque push sur `main`, et ne lance que les jobs des briques modifiées. Une branche sans PR n'est pas vérifiée (ouvrir une PR en brouillon, ou lancer le workflow à la main). Pour qu'un changement passe la CI :
@@ -112,7 +114,7 @@ Pour le Rust seul : `cargo check` dans `src-tauri/`, et `cargo test` pour les te
 - [DMX_interface/DMX_interface.ino](firmware/DMX_interface/DMX_interface.ino) : **le firmware en production**. Il se comporte comme un widget Enttec DMX USB Pro et émet en DMX via `DmxSimple` sur la pin 8. LED de signal sur la pin 2 (activité), LED d'alimentation sur la pin 3. Le décodage des trames est dans [EnttecParser.h](firmware/DMX_interface/EnttecParser.h), sans dépendance Arduino.
 - [tools/DMX_send/](firmware/tools/DMX_send/) et [tools/DMX_receive/](firmware/tools/DMX_receive/) : sketches de test et de prototypage (test canal par canal, sniffer DMX). `OldCode.txt` est une archive.
 - Carte cible : Arduino Nano (ATmega328P). Dépendance : bibliothèque `DmxSimple`. Compilation et téléversement avec l'IDE Arduino ou `arduino-cli`, ou depuis l'app.
-- **Après toute modification du firmware**, régénérer la copie embarquée dans l'app avec `node app/scripts/bundle-firmware.mjs` et la committer (la CI échoue sinon). Pour proposer la mise à jour aux utilisateurs, augmenter `FW_VERSION_*`.
+- **Après toute modification du firmware**, régénérer la copie embarquée dans l'app avec `node app/scripts/bundle-firmware.mjs` et la committer (la CI échoue sinon). Pour proposer la mise à jour aux utilisateurs, augmenter `FW_VERSION_*` (avec `node scripts/version.mjs set <x.y.z> --firmware`, qui régénère aussi la copie embarquée).
 - Contraintes : 2 Ko de RAM, et le firmware ne doit **jamais rien écrire sur le port série hors réponse à une requête** (ni log, ni texte de démarrage) pour rester compatible avec les autres logiciels. Il faut éviter les `String` et les `delay()` dans `loop()`, et ne rien ajouter qui casse le timing de réception d'une trame de 518 octets.
 - Les pins utilisées doivent correspondre au schéma KiCad (voir ci-dessous).
 

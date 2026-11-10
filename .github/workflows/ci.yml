@@ -52,6 +52,8 @@ jobs:
             app:
               - "app/**"
               - "protocol/**"
+              - "VERSION"
+              - "scripts/**"
               - ".github/workflows/ci.yml"
             firmware:
               - "firmware/**"
@@ -88,6 +90,11 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # package.json, Cargo.toml, Cargo.lock and tauri.conf.json follow the
+      # VERSION file at the root (set with `node scripts/version.mjs set`).
+      - name: Check the app version matches VERSION
+        run: node ../scripts/version.mjs check
 
       - name: Type check
         run: pnpm check
