@@ -10,7 +10,7 @@ enclosure around it, following the usual skeleton / master-model approach:
   Skeleton (group)
     PCB_Binder      SubShapeBinder of the whole board (yours, kept as is)
     Bind_Board      SubShapeBinder of the bare board (outline, top face)
-    Bind_XLR, Bind_USB, Bind_Headers, Bind_LED1, Bind_LED2
+    Bind_XLR, Bind_USB, Bind_NanoPcb, Bind_Headers, Bind_LED1, Bind_LED2
                     one SubShapeBinder per component the enclosure depends on
     Params          spreadsheet: design parameters (wall thickness,
                     clearances...) and interface values read from the
@@ -23,16 +23,19 @@ enclosure around it, following the usual skeleton / master-model approach:
 Design: two shells joined in the horizontal plane of the XLR nose axis.
   * Base (lower shell): floor and four walls up to the joint plane. Its front
     wall holds the lower half of the round XLR hole and the lower XLR screw.
-    Ribs along the side walls carry the PCB edges. Above the joint plane, a
-    lip on the side walls (with snap ridges) and an inner lip on the rear
-    wall go into the lid.
+    Ribs along the side walls carry the PCB edges. Above the joint plane,
+    lips on the side walls (with snap ridges) go into the lid. Its rear wall,
+    flush with the PCB edge, rises up to the USB-C axis: the USB-C socket goes
+    through the wall thickness, its face flush with the outer face, and the
+    wall holds the lower half of a hole fitted to the socket shell.
   * Lid (Couvercle, upper shell): top and four walls down to the joint
     plane. Its front wall holds the upper half of the XLR hole and the upper
-    XLR screw; its rear wall the USB window. Grooves in the side walls snap
+    XLR screw; its rear wall, above the USB-C axis, the upper half of the
+    USB-C hole. Grooves in the side walls snap
     onto the ridges of the base. Pads clamp the PCB edges from above. The LED
     holes follow the LED domes and open as small chamfered windows.
   Assembly: lower the PCB into the base (the XLR latch stays in front of the
-  wall, the nose drops into the half hole), lower the lid until it snaps,
+  wall, the nose and the USB-C socket drop into their half holes), lower the lid until it snaps,
   then fit the two XLR screws. Each screw goes through one shell into the
   XLR, so the screws also hold the two shells together at the front.
 
@@ -84,6 +87,10 @@ PARAMS = [
     ("usb_x1", "=Bind_USB.Shape.BoundBox.XMax", "USB socket right"),
     ("usb_y0", "=Bind_USB.Shape.BoundBox.YMin", "USB socket rear (overhangs the PCB)"),
     ("usb_z1", "=Bind_USB.Shape.BoundBox.ZMax", "USB socket top"),
+    ("nano_x0", "=Bind_NanoPcb.Shape.BoundBox.XMin", "Nano board left"),
+    ("nano_x1", "=Bind_NanoPcb.Shape.BoundBox.XMax", "Nano board right"),
+    ("nano_y0", "=Bind_NanoPcb.Shape.BoundBox.YMin", "Nano board rear end (overhangs the PCB)"),
+    ("nano_z0", "=Bind_NanoPcb.Shape.BoundBox.ZMin", "Nano board bottom"),
     ("hdr_z1", "=Bind_Headers.Shape.BoundBox.ZMax", "Highest part under the lid (headers)"),
     ("led1_x", "=Bind_LED1.Shape.CenterOfGravity.x", "LED 1 axis x (the flange flat offsets the bounding box)"),
     ("led1_y", "=Bind_LED1.Shape.CenterOfGravity.y", "LED 1 axis y (the flange flat offsets the bounding box)"),
@@ -97,13 +104,14 @@ PARAMS = [
     ("xlr_nose_dz", 16.65, "Nose axis above the latch bottom"),
     ("xlr_face_dy", 6.9, "Housing front face behind the latch front"),
     ("xlr_screw_d", 9.9, "Screw holes: diagonal offset from the nose axis (x and z)"),
-    ("usb_mouth_dz", 1.6, "USB-C mouth axis below the socket top"),
+    ("usb_shell_w", 8.94, "USB-C socket shell width"),
+    ("usb_shell_h", 3.16, "USB-C socket shell height (from the socket top)"),
+    ("usb_shell_r", 1.28, "USB-C socket shell corner radius"),
     ("led_r", 2.45, "LED body and dome radius"),
     ("# Design parameters", None, None),
     ("clr", 0.3, "PCB to wall clearance"),
     ("t_side", 2.6, "Side wall thickness"),
     ("t_front", 2.3, "Front wall (XLR nose sticks out 0.45 mm)"),
-    ("t_rear", 2.0, "Rear wall thickness"),
     ("t_floor", 2.0, "Floor thickness"),
     ("t_top", 2.0, "Top thickness"),
     ("floor_clr", 0.3, "Box bottom below the XLR latch"),
@@ -126,8 +134,8 @@ PARAMS = [
     ("snap_y1", 58.0, "Snap end, from the board rear edge"),
     ("nose_clr", 0.2, "XLR nose to its hole"),
     ("screw_hole_d", 3.2, "Holes for the XLR screws"),
-    ("usb_w", 13.0, "USB window width (USB-C plug overmold)"),
-    ("usb_h", 7.5, "USB window height"),
+    ("usb_clr", 0.15, "USB-C socket shell to its hole"),
+    ("usb_recess", 0.0, "USB-C socket face behind the rear outer face"),
     ("led_clr", 0.15, "LED body and dome to their pocket"),
     ("led_win_d", 2.5, "LED window diameter in the top face"),
     ("led_chamfer", 0.4, "LED window chamfer (45 deg)"),
@@ -139,14 +147,17 @@ PARAMS = [
     ("xlr_cz", "=xlr_z0 + xlr_nose_dz", "XLR nose axis z = joint plane"),
     ("xlr_face", "=xlr_y1 - xlr_face_dy", "XLR housing front face"),
     ("usb_cx", "=(usb_x0 + usb_x1) / 2", "USB axis x"),
-    ("usb_cz", "=usb_z1 - usb_mouth_dz", "USB axis z"),
+    ("usb_cz", "=usb_z1 - usb_shell_h / 2", "USB axis z = rear joint plane"),
+    ("usb_hw", "=usb_shell_w / 2 + usb_clr", "USB-C hole half width"),
+    ("usb_hh", "=usb_shell_h / 2 + usb_clr", "USB-C hole half height"),
+    ("usb_hr", "=usb_shell_r + usb_clr", "USB-C hole corner radius"),
     ("xi0", "=pcb_x0 - clr", "Inner face, left"),
     ("xi1", "=pcb_x1 + clr", "Inner face, right"),
-    ("yi0", "=usb_y0 - clr", "Inner face, rear (behind the USB socket)"),
+    ("yi0", "=pcb_y0 - clr", "Inner face, rear (at the PCB edge)"),
     ("yi1", "=xlr_face + face_gap", "Inner face, front"),
     ("xo0", "=xi0 - t_side", "Outer face, left"),
     ("xo1", "=xi1 + t_side", "Outer face, right"),
-    ("yo0", "=yi0 - t_rear", "Outer face, rear"),
+    ("yo0", "=usb_y0 - usb_recess", "Outer face, rear (USB-C socket face)"),
     ("yo1", "=yi1 + t_front", "Outer face, front"),
     ("z_bot", "=env_zmin - floor_clr", "Box bottom"),
     ("z_floor", "=z_bot + t_floor", "Floor top"),
@@ -310,6 +321,21 @@ def p(expr):
 # --------------------------------------------------------------------------
 # Bodies
 # --------------------------------------------------------------------------
+def usb_hole(b):
+    """Hole fitted to the USB-C socket shell (rounded rectangle) through the
+    rear wall. Each shell gets the half it holds."""
+    y0, y1 = p("yo0 - 1"), p("yi0 + 1")
+    b.box("UsbHoleWide", False, p("usb_cx - usb_hw"), p("usb_cx + usb_hw"), y0, y1,
+          p("usb_cz - usb_hh + usb_hr"), p("usb_cz + usb_hh - usb_hr"))
+    b.box("UsbHoleTall", False, p("usb_cx - usb_hw + usb_hr"), p("usb_cx + usb_hw - usb_hr"),
+          y0, y1, p("usb_cz - usb_hh"), p("usb_cz + usb_hh"))
+    for sx in ("-", "+"):
+        for sz in ("-", "+"):
+            name = "UsbHole%s%s" % ("L" if sx == "-" else "R", "B" if sz == "-" else "T")
+            b.cyl_y(name, False, p("usb_cx %s (usb_hw - usb_hr)" % sx),
+                    p("usb_cz %s (usb_hh - usb_hr)" % sz), p("usb_hr"), y0, y1)
+
+
 def make_base(doc):
     body = doc.addObject("PartDesign::Body", "Base")
     body.Label = "Base"
@@ -317,14 +343,14 @@ def make_base(doc):
     b.box("Shell", True, p("xo0"), p("xo1"), p("yo0"), p("yo1"), p("z_bot"), p("z_joint"))
     b.box("Cavity", False, p("xi0"), p("xi1"), p("yi0"), p("yi1"), p("z_floor"),
           p("z_joint + 1"))
-    # Lips above the joint plane: outer lips on the sides (with the snap
-    # ridges), an inner lip along the rear wall. None at the front, where the
-    # XLR nose is.
+    # Rear wall, up to the USB-C axis.
+    b.box("RearWall", True, p("xo0"), p("xo1"), p("yo0"), p("yi0 + 0.01"),
+          p("z_joint - 0.01"), p("usb_cz"))
+    # Lips above the joint plane on the sides, with the snap ridges. None at
+    # the front, where the XLR nose is.
     b.box("LipLeft", True, p("xr0"), p("xi0 + 0.01"), p("yi0 - 0.01"), p("yi1 - fit"),
           p("z_joint - 0.01"), p("z_lip"))
     b.box("LipRight", True, p("xi1 - 0.01"), p("xr1"), p("yi0 - 0.01"), p("yi1 - fit"),
-          p("z_joint - 0.01"), p("z_lip"))
-    b.box("LipRear", True, p("xi0"), p("xi1"), p("yi0 - 0.01"), p("yi0 + lip_t"),
           p("z_joint - 0.01"), p("z_lip"))
     b.cyl_y("SnapLeft", True, p("xr0"), p("z_snap"), p("snap_r"),
             p("pcb_y0 + snap_y0"), p("pcb_y0 + snap_y1"))
@@ -345,6 +371,11 @@ def make_base(doc):
             p("yi1 - 1"), p("yo1 + 1"))
     b.cyl_y("ScrewHole", False, p("xlr_cx - xlr_screw_d"), p("xlr_cz - xlr_screw_d"),
             p("screw_hole_d / 2"), p("yi1 - 1"), p("yo1 + 1"))
+    # Lower half of the USB-C hole; pocket for the end of the Nano board,
+    # open at the top so that the PCB drops in.
+    usb_hole(b)
+    b.box("NanoPocket", False, p("nano_x0 - clr"), p("nano_x1 + clr"), p("nano_y0 - clr"),
+          p("yi0 + 1"), p("nano_z0 - clr"), p("usb_cz + 1"))
     return body
 
 
@@ -353,6 +384,9 @@ def make_lid(doc):
     body.Label = "Couvercle"
     b = Builder(body)
     b.box("Shell", True, p("xo0"), p("xo1"), p("yo0"), p("yo1"), p("z_joint"), p("z_top"))
+    # Room for the rear wall of the base, below the USB-C axis.
+    b.box("RearWallRoom", False, p("xo0 - 1"), p("xo1 + 1"), p("yo0 - 1"), p("yi0 + fit"),
+          p("z_joint - 1"), p("usb_cz"))
     b.box("Cavity", False, p("xi0"), p("xi1"), p("yi0"), p("yi1"), p("z_joint - 1"),
           p("z_top_in"))
     # Room for the lips of the base.
@@ -375,9 +409,8 @@ def make_lid(doc):
             p("yi1 - 1"), p("yo1 + 1"))
     b.cyl_y("ScrewHole", False, p("xlr_cx + xlr_screw_d"), p("xlr_cz + xlr_screw_d"),
             p("screw_hole_d / 2"), p("yi1 - 1"), p("yo1 + 1"))
-    # USB window.
-    b.box("UsbWindow", False, p("usb_cx - usb_w / 2"), p("usb_cx + usb_w / 2"),
-          p("yo0 - 1"), p("yi0 + 1"), p("usb_cz - usb_h / 2"), p("usb_cz + usb_h / 2"))
+    # Upper half of the USB-C hole.
+    usb_hole(b)
     # LEDs: a pocket that follows the body and the dome, then a small window
     # with a 45 deg chamfer in the top face.
     for i in (1, 2):
@@ -470,6 +503,7 @@ def build(path=FCSTD):
         "Bind_Board": sub_path(board, lambda o: o.Name.startswith("Pcb_")),
         "Bind_XLR": sub_path(board, label_starts("J1_")),
         "Bind_USB": sub_path(board, label_starts("usb")),
+        "Bind_NanoPcb": sub_path(board, label_starts("pcb chinese nano")),
         "Bind_Headers": sub_path(board, label_starts("A1_PinHeader")),
         "Bind_LED1": sub_path(board, label_starts("D3_")),
         "Bind_LED2": sub_path(board, label_starts("D4_")),
