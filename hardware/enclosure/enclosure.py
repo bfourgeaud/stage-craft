@@ -1,306 +1,471 @@
 # -*- coding: utf-8 -*-
 """
-StageCraft DMX interface enclosure - parametric generator (FreeCAD 1.0+).
+StageCraft DMX interface enclosure - builds the parametric model (FreeCAD 1.0+).
 
-Screwless two-part enclosure for the current PCB (no mounting holes):
+The model lives in Modele3D.FCStd, next to this file. That document holds the
+PCB imported from KiCad with the KiCad StepUp workbench (App::Part "circuit",
+board top face at z = 0). This script adds, or rebuilds, the parametric
+enclosure around it, following the usual skeleton / master-model approach:
 
-  * Base  (Base): floor, side walls, front panel and rear wall up to the
-    split plane Z_SPLIT. The PCB rests on two side ledges (z = 0). The XLR
-    nose drops into a U-slot in the front panel; the XLR housing face bears
-    on the inside of the front panel, the PCB rear edge on the rear wall.
-  * Lid (Couvercle): top plate with the two LED holes, walls down to the
-    split plane, a skirt that overlaps a rebate on the base (sides + front),
-    a tab that closes the U-slot above the XLR nose, the USB window, and
-    pads that clamp the PCB edges onto the ledges.
-  * The lid snaps onto the base: ridges on the base rebate (long sides)
-    engage grooves inside the lid skirt. Two small notches at the rear of
-    the skirt take a fingernail or a flat screwdriver to open it.
+  Skeleton (group)
+    PCB_Binder      SubShapeBinder of the whole board (yours, kept as is)
+    Bind_Board      SubShapeBinder of the bare board (outline, top face)
+    Bind_XLR, Bind_USB, Bind_NanoPcb, Bind_Headers, Bind_LED1, Bind_LED2
+                    one SubShapeBinder per component the enclosure depends on
+    Params          spreadsheet: design parameters (wall thickness,
+                    clearances...) and interface values read from the
+                    binders (component bounding boxes)
+  Base, Couvercle   PartDesign Bodies made only of primitives attached to the
+                    body origin. Every size and position is an expression on
+                    Params. No feature references a face or an edge, so the
+                    model is immune to topological naming problems.
 
-Coordinates are those of the KiCad STEP export of hardware/pcb
-(x right, y towards the XLR, z up, PCB bottom face at z = 0), so the
-enclosure can be checked directly against the board 3D model.
+Changing the PCB in KiCad, then updating it with StepUp and recomputing
+(Ctrl+R), moves and resizes the enclosure. If StepUp recreates the board with
+new object names, re-point the binders (or run this script again: it finds
+the components by reference designator). Design changes are made in Params,
+not in the features.
 
-Usage (from the repository root):
+The script is the reproducible recipe of the tree, not the source of truth:
+after it has run, Modele3D.FCStd is the model. Run it again only to rebuild
+the tree from scratch (it replaces Skeleton, Base and Couvercle, and keeps the
+PCB import and PCB_Binder):
     "<FreeCAD>/bin/freecadcmd.exe" -c "exec(open('hardware/enclosure/enclosure.py').read())"
-or open it as a macro in FreeCAD. It writes, next to this file:
-    Modele3D.FCStd  - model: Base, Couvercle and the PCB (reference, if found)
-    Boitier3D.3mf   - both parts, in print orientation, for the slicer
-The PCB reference is read from hardware/pcb/circuit.step (re-export it from
-KiCad after a PCB change: kicad-cli pcb export step --subst-models).
+Export for the slicer with export_print.py.
 """
 
 import os
 
 import FreeCAD as App
-import Mesh
-import Part
 
 V = App.Vector
 
-# --------------------------------------------------------------------------
-# Paths
-# --------------------------------------------------------------------------
 if "__file__" in globals():
     HERE = os.path.dirname(os.path.abspath(__file__))
 else:  # exec() from the repository root
     HERE = os.path.join(os.getcwd(), "hardware", "enclosure")
-PCB_STEP = os.path.normpath(os.path.join(HERE, "..", "pcb", "circuit.step"))
-OUT_FCSTD = os.path.join(HERE, "Modele3D.FCStd")
-OUT_3MF = os.path.join(HERE, "Boitier3D.3mf")
+FCSTD = os.path.join(HERE, "Modele3D.FCStd")
 
 # --------------------------------------------------------------------------
-# PCB and components (mm, STEP coordinates; from hardware/pcb)
+# Spreadsheet content: (alias, value or =expression, description)
+# Interface values come first: they are the only cells that read the PCB.
 # --------------------------------------------------------------------------
-PCB_X0, PCB_X1 = 206.5, 244.5  # board edges (38 mm)
-PCB_Y_REAR, PCB_Y_FRONT = -126.0, -57.5  # USB end, XLR end (68.5 mm)
-PCB_T = 1.6
-
-XLR_CX, XLR_CZ = 225.75, -12.59  # NC3FAH nose axis
-XLR_NOSE_R = 11.0  # nose radius
-XLR_FACE_Y = -57.25  # housing front face; the nose ends at -54.5, the latch
-# hangs in front of it (y -54.5 to -50.3, down to z = -29.2)
-XLR_BODY = (212.9, 238.2, -76.8, -57.5, -25.4)  # x0, x1, y0, y1, z bottom
-
-USB_CX, USB_CZ = 225.55, 7.3  # Nano mini-USB, faces the rear
-# The Nano board overhangs the PCB rear edge down to y = -126.9
-NANO_X0, NANO_X1, NANO_Y, NANO_Z1 = 216.67, 234.52, -126.9, 5.74
-LEDS = [(212.5, -120.3), (239.5, -120.3)]  # 5 mm LEDs, top at z = 12.7
-TOP_COMPONENTS_Z = 10.1  # highest part under the lid (Nano headers)
-
-# --------------------------------------------------------------------------
-# Enclosure parameters
-# --------------------------------------------------------------------------
-CLR = 0.3  # PCB to wall clearance
-T_SIDE = 2.6  # side wall thickness
-T_FRONT = 2.3  # front panel: the XLR nose sticks out 0.35 mm, latch clears it
-T_REAR = 2.0  # rear wall: the USB socket ends 0.2 mm behind its face
-T_FLOOR = 2.0
-T_TOP = 2.0
-
-Z_BOTTOM = -30.0  # outer bottom (below the XLR latch, z = -29.2)
-Z_SPLIT = 3.5  # base / lid split plane (below the USB socket, z = 5.7)
-Z_TOP_IN = 11.2  # lid inner face (headers at 10.1, LED domes go through)
-
-REBATE_T = 1.2  # inner part of the base wall kept in the rebate
-REBATE_Z0 = -0.5  # bottom of the rebate / of the lid skirt
-FIT = 0.15  # clearance between skirt and rebate
-
-LEDGE_W = 1.3  # PCB support ledge width (from the wall)
-CLAMP_W = 1.5  # lid pads on the PCB edges
-CLAMP_GAP = 0.1  # pad to PCB top surface
-CLAMP_Y = [(-70.0, -62.0), (-96.0, -88.0), (-120.0, -112.0)]
-
-SNAP_R = 0.5  # ridge radius on the base
-SNAP_GROOVE_R = 0.6  # groove radius in the skirt
-SNAP_Z = 1.5
-SNAP_Y = (-113.0, -72.0)
-
-SLOT_CLR = 0.2  # XLR nose to front panel
-TAB_CLR = 0.15  # lid tab to slot sides
-TAB_NOSE_CLR = 0.35  # lid tab to XLR nose
-TAB_Z_MIN = -6.5  # tab ends here (no paper-thin horns)
-
-USB_W, USB_Z1 = 12.0, 11.0  # USB window width, top (bottom = Z_SPLIT)
-LED_HOLE_D = 5.4
-
-PRY_W, PRY_H, PRY_Y = 6.0, 1.0, -121.0  # opening notches in the skirt
-
-# Derived
-XI0, XI1 = PCB_X0 - CLR, PCB_X1 + CLR  # inner faces
-YI_REAR = PCB_Y_REAR - CLR
-YI_FRONT = XLR_FACE_Y + 0.1  # XLR housing face bears on the panel
-XO0, XO1 = XI0 - T_SIDE, XI1 + T_SIDE
-YO_REAR, YO_FRONT = YI_REAR - T_REAR, YI_FRONT + T_FRONT
-Z_FLOOR_IN = Z_BOTTOM + T_FLOOR
-Z_TOP = Z_TOP_IN + T_TOP
-
-assert Z_TOP_IN - TOP_COMPONENTS_Z >= 0.8, "lid too close to the Nano headers"
-assert XLR_BODY[4] - Z_FLOOR_IN >= 2.0, "floor too close to the XLR body"
-
-
-def box(x0, x1, y0, y1, z0, z1):
-    return Part.makeBox(x1 - x0, y1 - y0, z1 - z0, V(x0, y0, z0))
-
-
-def cyl_y(x, z, r, y0, y1):
-    return Part.makeCylinder(r, y1 - y0, V(x, y0, z), V(0, 1, 0))
-
-
-def cyl_z(x, y, r, z0, z1):
-    return Part.makeCylinder(r, z1 - z0, V(x, y, z0), V(0, 0, 1))
-
-
-def prism_xz(points, y0, y1):
-    """Polygon in the XZ plane (list of (x, z)), extruded from y0 to y1."""
-    pts = [V(x, y0, z) for x, z in points]
-    face = Part.Face(Part.makePolygon(pts + [pts[0]]))
-    return face.extrude(V(0, y1 - y0, 0))
-
-
-def fuse(shapes):
-    out = shapes[0]
-    for s in shapes[1:]:
-        out = out.fuse(s)
-    return out.removeSplitter()
-
-
-def xlr_slot(y0, y1, clr, z_top):
-    """U-slot for the XLR nose: circle + straight sides up to z_top."""
-    r = XLR_NOSE_R + clr
-    return cyl_y(XLR_CX, XLR_CZ, r, y0, y1).fuse(
-        box(XLR_CX - r, XLR_CX + r, y0, y1, XLR_CZ, z_top)
-    )
-
-
-# --------------------------------------------------------------------------
-# Base
-# --------------------------------------------------------------------------
-def make_base():
-    shell = box(XO0, XO1, YO_REAR, YO_FRONT, Z_BOTTOM, Z_SPLIT)
-    shell = shell.cut(box(XI0, XI1, YI_REAR, YI_FRONT, Z_FLOOR_IN, Z_SPLIT + 1))
-
-    # Rebate: outer part of the side walls and front panel removed.
-    rebate = box(XO0 - 1, XO1 + 1, YO_REAR - 1, YO_FRONT + 1, REBATE_Z0, Z_SPLIT + 1)
-    rebate = rebate.cut(
-        box(XI0 - REBATE_T, XI1 + REBATE_T, YO_REAR - 2, YI_FRONT + REBATE_T,
-            REBATE_Z0 - 1, Z_SPLIT + 2)
-    )
-    shell = shell.cut(rebate)
-
-    # XLR nose slot through the front panel, open towards the lid.
-    shell = shell.cut(xlr_slot(YI_FRONT - 1, YO_FRONT + 1, SLOT_CLR, Z_SPLIT + 1))
-
-    parts = [shell]
-    # PCB ledges with a 45 degree chamfer underneath (printable, no support).
-    for x_wall, d in ((XI0, 1), (XI1, -1)):
-        pts = [
-            (x_wall, -1.0 - LEDGE_W),
-            (x_wall + d * LEDGE_W, -1.0),
-            (x_wall + d * LEDGE_W, 0.0),
-            (x_wall, 0.0),
-        ]
-        parts.append(prism_xz(pts, YI_REAR, YI_FRONT))
-
-    # Pedestal under the XLR housing (takes cable loads off the PCB).
-    x0, x1, y0, y1, zb = XLR_BODY
-    parts.append(box(x0 + 3, x1 - 3, y0 + 3, y1 - 3, Z_FLOOR_IN - 0.1, zb - 0.2))
-
-    # Snap ridges on the rebate (long sides).
-    for x in (XI0 - REBATE_T, XI1 + REBATE_T):
-        parts.append(cyl_y(x, SNAP_Z, SNAP_R, *SNAP_Y))
-
-    return fuse(parts)
+PARAMS = [
+    ("# PCB interface (read from the binders, do not edit)", None, None),
+    ("pcb_x0", "=Bind_Board.Shape.BoundBox.XMin", "Board left edge"),
+    ("pcb_x1", "=Bind_Board.Shape.BoundBox.XMax", "Board right edge"),
+    ("pcb_y0", "=Bind_Board.Shape.BoundBox.YMin", "Board rear edge (USB side)"),
+    ("pcb_y1", "=Bind_Board.Shape.BoundBox.YMax", "Board front edge (XLR side)"),
+    ("pcb_top", "=Bind_Board.Shape.BoundBox.ZMax", "Board top face"),
+    ("pcb_bot", "=Bind_Board.Shape.BoundBox.ZMin", "Board bottom face (ledges)"),
+    ("env_zmin", "=PCB_Binder.Shape.BoundBox.ZMin", "Lowest point of the assembly (XLR latch)"),
+    ("xlr_x0", "=Bind_XLR.Shape.BoundBox.XMin", "XLR housing left side"),
+    ("xlr_x1", "=Bind_XLR.Shape.BoundBox.XMax", "XLR housing right side"),
+    ("xlr_y0", "=Bind_XLR.Shape.BoundBox.YMin", "XLR rear"),
+    ("xlr_y1", "=Bind_XLR.Shape.BoundBox.YMax", "XLR latch front"),
+    ("xlr_z0", "=Bind_XLR.Shape.BoundBox.ZMin", "XLR latch bottom"),
+    ("usb_x0", "=Bind_USB.Shape.BoundBox.XMin", "USB socket left"),
+    ("usb_x1", "=Bind_USB.Shape.BoundBox.XMax", "USB socket right"),
+    ("usb_z1", "=Bind_USB.Shape.BoundBox.ZMax", "USB socket top"),
+    ("nano_x0", "=Bind_NanoPcb.Shape.BoundBox.XMin", "Nano board left"),
+    ("nano_x1", "=Bind_NanoPcb.Shape.BoundBox.XMax", "Nano board right"),
+    ("nano_y0", "=Bind_NanoPcb.Shape.BoundBox.YMin", "Nano board rear (overhangs the PCB)"),
+    ("nano_z1", "=Bind_NanoPcb.Shape.BoundBox.ZMax", "Nano board top"),
+    ("hdr_z1", "=Bind_Headers.Shape.BoundBox.ZMax", "Highest part under the lid (headers)"),
+    ("led1_x", "=Bind_LED1.Shape.BoundBox.Center.x", "LED 1 axis x"),
+    ("led1_y", "=Bind_LED1.Shape.BoundBox.Center.y", "LED 1 axis y"),
+    ("led2_x", "=Bind_LED2.Shape.BoundBox.Center.x", "LED 2 axis x"),
+    ("led2_y", "=Bind_LED2.Shape.BoundBox.Center.y", "LED 2 axis y"),
+    ("# Component model constants (Neutrik NC3FAH, USB-C socket)", None, None),
+    ("xlr_nose_r", 11.0, "XLR nose radius"),
+    ("xlr_nose_dx", 12.85, "Nose axis from the housing left side"),
+    ("xlr_nose_dz", 16.65, "Nose axis above the latch bottom"),
+    ("xlr_face_dy", 6.9, "Housing front face behind the latch front"),
+    ("xlr_body_dz", 12.85, "Housing bottom below the nose axis"),
+    ("usb_mouth_dz", 1.6, "USB-C mouth axis below the socket top"),
+    ("# Design parameters", None, None),
+    ("clr", 0.3, "PCB to wall clearance"),
+    ("t_side", 2.6, "Side wall thickness"),
+    ("t_front", 2.3, "Front panel (XLR nose sticks out 0.35 mm)"),
+    ("t_rear", 2.0, "Rear wall (USB socket 0.2 mm behind its face)"),
+    ("t_floor", 2.0, "Floor thickness"),
+    ("t_top", 2.0, "Top thickness"),
+    ("floor_gap", 0.75, "Box bottom below the XLR latch"),
+    ("split_h", 1.9, "Base/lid split plane above the board top"),
+    ("lid_gap", 1.06, "Lid inner face above the headers"),
+    ("rebate_t", 1.2, "Base wall kept in the rebate"),
+    ("rebate_d", 2.1, "Rebate / skirt bottom below the board top"),
+    ("fit", 0.15, "Skirt to rebate clearance"),
+    ("face_gap", 0.1, "XLR housing face to front panel"),
+    ("ledge_w", 1.3, "PCB ledge width"),
+    ("ledge_h", 1.0, "PCB ledge height (plus 45 deg chamfer)"),
+    ("clamp_w", 1.5, "Lid pads on the PCB edges: width"),
+    ("clamp_l", 8.0, "Lid pads: length"),
+    ("clamp_gap", 0.1, "Lid pads to board top"),
+    ("clamp1_y", 6.0, "Pad 1 start, from the board rear edge"),
+    ("clamp2_y", 30.0, "Pad 2 start, from the board rear edge"),
+    ("clamp3_y", 56.0, "Pad 3 start, from the board rear edge"),
+    ("snap_r", 0.5, "Snap ridge radius (base)"),
+    ("groove_r", 0.6, "Snap groove radius (lid)"),
+    ("snap_dz", -0.1, "Snap axis above the board top"),
+    ("snap_y0", 13.0, "Snap start, from the board rear edge"),
+    ("snap_y1", 54.0, "Snap end, from the board rear edge"),
+    ("slot_clr", 0.2, "XLR nose to front panel slot"),
+    ("tab_clr", 0.15, "Lid tab to slot sides"),
+    ("tab_nose_clr", 0.35, "Lid tab to XLR nose"),
+    ("tab_dz", 6.1, "Lid tab bottom above the nose axis"),
+    ("usb_w", 13.0, "USB window width (USB-C plug overmold)"),
+    ("usb_top_h", 9.4, "USB window top above the board top"),
+    ("pocket_clr", 0.3, "Clearance around the Nano board overhang"),
+    ("led_hole_d", 5.4, "LED hole diameter"),
+    ("pedestal_m", 3.0, "Pedestal inset under the XLR housing"),
+    ("pedestal_gap", 0.2, "Pedestal to XLR housing"),
+    ("pry_w", 6.0, "Opening notch width"),
+    ("pry_h", 1.0, "Opening notch height"),
+    ("pry_y", 5.0, "Opening notch centre, from the board rear edge"),
+    ("# Derived values (do not edit)", None, None),
+    ("xlr_cx", "=xlr_x0 + xlr_nose_dx", "XLR nose axis x"),
+    ("xlr_cz", "=xlr_z0 + xlr_nose_dz", "XLR nose axis z"),
+    ("xlr_face", "=xlr_y1 - xlr_face_dy", "XLR housing front face"),
+    ("xlr_zb", "=xlr_cz - xlr_body_dz", "XLR housing bottom"),
+    ("usb_cx", "=(usb_x0 + usb_x1) / 2", "USB axis x"),
+    ("xi0", "=pcb_x0 - clr", "Inner face, left"),
+    ("xi1", "=pcb_x1 + clr", "Inner face, right"),
+    ("yi0", "=pcb_y0 - clr", "Inner face, rear"),
+    ("yi1", "=xlr_face + face_gap", "Inner face, front"),
+    ("xo0", "=xi0 - t_side", "Outer face, left"),
+    ("xo1", "=xi1 + t_side", "Outer face, right"),
+    ("yo0", "=yi0 - t_rear", "Outer face, rear"),
+    ("yo1", "=yi1 + t_front", "Outer face, front"),
+    ("z_bot", "=env_zmin - floor_gap", "Box bottom"),
+    ("z_floor", "=z_bot + t_floor", "Floor top"),
+    ("z_split", "=pcb_top + split_h", "Split plane"),
+    ("z_top_in", "=hdr_z1 + lid_gap", "Lid inner face"),
+    ("z_top", "=z_top_in + t_top", "Box top"),
+    ("z_reb", "=pcb_top - rebate_d", "Rebate / skirt bottom"),
+    ("z_snap", "=pcb_top + snap_dz", "Snap axis"),
+    ("xr0", "=xi0 - rebate_t", "Rebate outer face, left"),
+    ("xr1", "=xi1 + rebate_t", "Rebate outer face, right"),
+    ("yr1", "=yi1 + rebate_t", "Rebate outer face, front"),
+    ("slot_r", "=xlr_nose_r + slot_clr", "Slot radius"),
+    ("tab_r", "=slot_r - tab_clr", "Lid tab half width"),
+]
 
 
 # --------------------------------------------------------------------------
-# Lid
+# Locating the KiCad StepUp import
 # --------------------------------------------------------------------------
-def make_lid():
-    lid = box(XO0, XO1, YO_REAR, YO_FRONT, REBATE_Z0, Z_TOP)
-    lid = lid.cut(box(XI0, XI1, YI_REAR, YI_FRONT, REBATE_Z0 - 1, Z_TOP_IN))
+def find_board(doc):
+    for o in doc.Objects:
+        if o.TypeId == "App::Part" and o.Name.startswith("Board_") and \
+                not o.Name.startswith("Board_Geoms"):
+            return o
+    raise RuntimeError("No KiCad StepUp board (App::Part 'Board_...') found")
 
+
+def sub_path(root, pred):
+    """Subname (from root) of the first descendant matching pred()."""
+    def walk(obj, prefix):
+        for child in getattr(obj, "Group", []) or []:
+            path = prefix + child.Name + "."
+            if pred(child):
+                return path
+            found = walk(child, path)
+            if found:
+                return found
+        return None
+
+    path = walk(root, "")
+    if not path:
+        raise RuntimeError("Component not found under " + root.Label)
+    return path
+
+
+def label_starts(*prefixes):
+    return lambda o: any(o.Label.startswith(p) for p in prefixes)
+
+
+# --------------------------------------------------------------------------
+# Building blocks
+# --------------------------------------------------------------------------
+def make_binder(doc, group, name, board, subname):
+    b = doc.addObject("PartDesign::SubShapeBinder", name)
+    b.Support = [(board, (subname,))]
+    b.BindMode = "Synchronized"
+    group.addObject(b)
+    return b
+
+
+def make_params(doc, group):
+    sheet = doc.addObject("Spreadsheet::Sheet", "Params")
+    group.addObject(sheet)
+    sheet.set("A1", "Alias")
+    sheet.set("B1", "Value (mm)")
+    sheet.set("C1", "Description")
+    sheet.setStyle("A1:C1", "bold")
+    row = 2
+    for alias, value, desc in PARAMS:
+        if value is None:  # section title
+            sheet.set("A%d" % row, alias.lstrip("# "))
+            sheet.setStyle("A%d" % row, "bold")
+        else:
+            sheet.set("A%d" % row, alias)
+            sheet.set("B%d" % row, value if isinstance(value, str) else repr(value))
+            sheet.set("C%d" % row, desc)
+            sheet.setAlias("B%d" % row, alias)
+        row += 1
+    sheet.setColumnWidth("A", 120)
+    sheet.setColumnWidth("C", 320)
+    return sheet
+
+
+class Builder:
+    """Adds origin-attached PartDesign primitives driven by Params."""
+
+    def __init__(self, body):
+        self.body = body
+        self.xy = [f for f in body.Origin.OriginFeatures if f.Role == "XY_Plane"][0]
+
+    def _attach(self, feat, x, y, z, rot=None):
+        feat.AttachmentSupport = [(self.xy, "")]
+        feat.MapMode = "ObjectXY"
+        if rot is not None:
+            feat.AttachmentOffset = App.Placement(V(0, 0, 0), rot)
+        feat.setExpression(".AttachmentOffset.Base.x", x)
+        feat.setExpression(".AttachmentOffset.Base.y", y)
+        feat.setExpression(".AttachmentOffset.Base.z", z)
+
+    def box(self, name, additive, x0, x1, y0, y1, z0, z1):
+        kind = "PartDesign::AdditiveBox" if additive else "PartDesign::SubtractiveBox"
+        f = self.body.newObject(kind, name)
+        self._attach(f, x0, y0, z0)
+        f.setExpression("Length", "(%s) - (%s)" % (x1, x0))
+        f.setExpression("Width", "(%s) - (%s)" % (y1, y0))
+        f.setExpression("Height", "(%s) - (%s)" % (z1, z0))
+        return f
+
+    def cyl_y(self, name, additive, x, z, r, y0, y1):
+        """Cylinder of axis Y, from y0 to y1."""
+        kind = "PartDesign::AdditiveCylinder" if additive else \
+            "PartDesign::SubtractiveCylinder"
+        f = self.body.newObject(kind, name)
+        self._attach(f, x, y0, z, App.Rotation(V(1, 0, 0), -90))
+        f.setExpression("Radius", r)
+        f.setExpression("Height", "(%s) - (%s)" % (y1, y0))
+        return f
+
+    def cyl_z(self, name, additive, x, y, r, z0, z1):
+        kind = "PartDesign::AdditiveCylinder" if additive else \
+            "PartDesign::SubtractiveCylinder"
+        f = self.body.newObject(kind, name)
+        self._attach(f, x, y, z0)
+        f.setExpression("Radius", r)
+        f.setExpression("Height", "(%s) - (%s)" % (z1, z0))
+        return f
+
+    def chamfer_y(self, name, x, z, d, y0, y1):
+        """45 deg support under a ledge: a square prism of axis Y turned
+        45 deg about Y, centred on (x, z), half diagonal d. The half inside
+        the wall merges with it; the other half is the chamfer."""
+        f = self.body.newObject("PartDesign::AdditiveBox", name)
+        self._attach(f, x, y0, z, App.Rotation(V(0, 1, 0), -45))
+        side = "(%s) * sqrt(2)" % d
+        f.setExpression("Length", side)
+        f.setExpression("Width", "(%s) - (%s)" % (y1, y0))
+        f.setExpression("Height", side)
+        # The box corner is the bottom vertex of the square.
+        f.setExpression(".AttachmentOffset.Base.z", "(%s) - (%s)" % (z, d))
+        return f
+
+
+P = "Params."
+
+
+def p(expr):
+    """Prefix every alias of a simple expression with 'Params.'."""
+    out, token = [], ""
+    for ch in expr + " ":
+        if ch.isalnum() or ch == "_":
+            token += ch
+            continue
+        if token:
+            out.append(P + token if not token[0].isdigit() else token)
+            token = ""
+        out.append(ch)
+    return "".join(out).strip()
+
+
+# --------------------------------------------------------------------------
+# Bodies
+# --------------------------------------------------------------------------
+def make_base(doc):
+    body = doc.addObject("PartDesign::Body", "Base")
+    body.Label = "Base"
+    b = Builder(body)
+    b.box("Shell", True, p("xo0"), p("xo1"), p("yo0"), p("yo1"), p("z_bot"), p("z_split"))
+    b.box("Cavity", False, p("xi0"), p("xi1"), p("yi0"), p("yi1"), p("z_floor"),
+          p("z_split + 1"))
+    # Rebate: outer part of the side walls and front panel.
+    b.box("RebateLeft", False, p("xo0 - 1"), p("xr0"), p("yo0 - 1"), p("yo1 + 1"),
+          p("z_reb"), p("z_split + 1"))
+    b.box("RebateRight", False, p("xr1"), p("xo1 + 1"), p("yo0 - 1"), p("yo1 + 1"),
+          p("z_reb"), p("z_split + 1"))
+    b.box("RebateFront", False, p("xo0 - 1"), p("xo1 + 1"), p("yr1"), p("yo1 + 1"),
+          p("z_reb"), p("z_split + 1"))
+    # XLR nose slot, open towards the lid.
+    b.cyl_y("SlotRound", False, p("xlr_cx"), p("xlr_cz"), p("slot_r"),
+            p("yi1 - 1"), p("yo1 + 1"))
+    b.box("SlotUpper", False, p("xlr_cx - slot_r"), p("xlr_cx + slot_r"),
+          p("yi1 - 1"), p("yo1 + 1"), p("xlr_cz"), p("z_split + 1"))
+    # PCB ledges with a 45 deg chamfer underneath.
+    b.box("LedgeLeft", True, p("xi0 - 0.01"), p("xi0 + ledge_w"), p("yi0"), p("yi1"),
+          p("pcb_bot - ledge_h"), p("pcb_bot"))
+    b.chamfer_y("LedgeLeftChamfer", p("xi0"), p("pcb_bot - ledge_h"), p("ledge_h"),
+                p("yi0"), p("yi1"))
+    b.box("LedgeRight", True, p("xi1 - ledge_w"), p("xi1 + 0.01"), p("yi0"), p("yi1"),
+          p("pcb_bot - ledge_h"), p("pcb_bot"))
+    b.chamfer_y("LedgeRightChamfer", p("xi1"), p("pcb_bot - ledge_h"), p("ledge_h"),
+                p("yi0"), p("yi1"))
+    # Pedestal under the XLR housing.
+    b.box("Pedestal", True, p("xlr_x0 + pedestal_m"), p("xlr_x1 - pedestal_m"),
+          p("xlr_y0 + pedestal_m"), p("xlr_face - pedestal_m"), p("z_floor - 0.1"),
+          p("xlr_zb - pedestal_gap"))
+    # Snap ridges.
+    b.cyl_y("SnapLeft", True, p("xr0"), p("z_snap"), p("snap_r"),
+            p("pcb_y0 + snap_y0"), p("pcb_y0 + snap_y1"))
+    b.cyl_y("SnapRight", True, p("xr1"), p("z_snap"), p("snap_r"),
+            p("pcb_y0 + snap_y0"), p("pcb_y0 + snap_y1"))
+    return body
+
+
+def make_lid(doc):
+    body = doc.addObject("PartDesign::Body", "Couvercle")
+    body.Label = "Couvercle"
+    b = Builder(body)
+    b.box("Shell", True, p("xo0"), p("xo1"), p("yo0"), p("yo1"), p("z_reb"), p("z_top"))
+    b.box("Cavity", False, p("xi0"), p("xi1"), p("yi0"), p("yi1"), p("z_reb - 1"),
+          p("z_top_in"))
     # Below the split plane only the outer skirt remains (sides + front).
-    lid = lid.cut(
-        box(XI0 - REBATE_T - FIT, XI1 + REBATE_T + FIT, YO_REAR - 1,
-            YI_FRONT + REBATE_T + FIT, REBATE_Z0 - 1, Z_SPLIT)
-    )
-
-    # Tab that closes the XLR slot above the nose.
-    r = XLR_NOSE_R + SLOT_CLR - TAB_CLR
-    tab = box(XLR_CX - r, XLR_CX + r, YI_FRONT, YO_FRONT, TAB_Z_MIN, Z_SPLIT + 0.5)
-    tab = tab.cut(cyl_y(XLR_CX, XLR_CZ, XLR_NOSE_R + TAB_NOSE_CLR,
-                        YI_FRONT - 1, YO_FRONT + 1))
-    # The skirt around the tab must not close the slot below Z_SPLIT except
-    # through the tab itself: cut the slot from the skirt, then add the tab.
-    lid = lid.cut(xlr_slot(YI_FRONT - 1, YO_FRONT + 1, SLOT_CLR, Z_SPLIT))
-    lid = lid.fuse(tab)
-
+    b.box("SkirtInside", False, p("xr0 - fit"), p("xr1 + fit"), p("yo0 - 1"),
+          p("yr1 + fit"), p("z_reb - 1"), p("z_split"))
+    # The skirt must not close the XLR slot: cut it, then add the tab.
+    b.cyl_y("SlotRound", False, p("xlr_cx"), p("xlr_cz"), p("slot_r"),
+            p("yi1 - 1"), p("yo1 + 1"))
+    b.box("SlotUpper", False, p("xlr_cx - slot_r"), p("xlr_cx + slot_r"),
+          p("yi1 - 1"), p("yo1 + 1"), p("xlr_cz"), p("z_split"))
+    b.box("Tab", True, p("xlr_cx - tab_r"), p("xlr_cx + tab_r"), p("yi1"), p("yo1"),
+          p("xlr_cz + tab_dz"), p("z_split + 0.5"))
+    b.cyl_y("TabNose", False, p("xlr_cx"), p("xlr_cz"), p("xlr_nose_r + tab_nose_clr"),
+            p("yi1 - 1"), p("yo1 + 1"))
     # PCB clamp pads.
-    pads = []
-    for y0, y1 in CLAMP_Y:
-        z0 = PCB_T + CLAMP_GAP
-        pads.append(box(XI0, XI0 + CLAMP_W, y0, y1, z0, Z_TOP_IN + 0.1))
-        pads.append(box(XI1 - CLAMP_W, XI1, y0, y1, z0, Z_TOP_IN + 0.1))
-    lid = fuse([lid] + pads)
-
-    # USB window, open at the split plane.
-    lid = lid.cut(box(USB_CX - USB_W / 2, USB_CX + USB_W / 2, YO_REAR - 1,
-                      YI_REAR + 1, Z_SPLIT - 1, USB_Z1))
-    # Pocket for the Nano board overhang, open at the split plane.
-    lid = lid.cut(box(NANO_X0 - CLR, NANO_X1 + CLR, NANO_Y - CLR, YI_REAR + 1,
-                      Z_SPLIT - 1, NANO_Z1 + 0.5))
+    for i in (1, 2, 3):
+        y0 = p("pcb_y0 + clamp%d_y" % i)
+        y1 = p("pcb_y0 + clamp%d_y + clamp_l" % i)
+        z0 = p("pcb_top + clamp_gap")
+        z1 = p("z_top_in + 0.1")
+        b.box("PadLeft%d" % i, True, p("xi0"), p("xi0 + clamp_w"), y0, y1, z0, z1)
+        b.box("PadRight%d" % i, True, p("xi1 - clamp_w"), p("xi1"), y0, y1, z0, z1)
+    # USB window and pocket for the Nano board overhang, open at the split.
+    b.box("UsbWindow", False, p("usb_cx - usb_w / 2"), p("usb_cx + usb_w / 2"),
+          p("yo0 - 1"), p("yi0 + 1"), p("z_split - 1"), p("pcb_top + usb_top_h"))
+    b.box("NanoPocket", False, p("nano_x0 - pocket_clr"), p("nano_x1 + pocket_clr"),
+          p("nano_y0 - pocket_clr"), p("yi0 + 1"), p("z_split - 1"),
+          p("nano_z1 + 0.5"))
     # LED holes.
-    for x, y in LEDS:
-        lid = lid.cut(cyl_z(x, y, LED_HOLE_D / 2, Z_TOP_IN - 1, Z_TOP + 1))
-    # Snap grooves in the skirt.
-    for x in (XI0 - REBATE_T, XI1 + REBATE_T):
-        lid = lid.cut(cyl_y(x, SNAP_Z, SNAP_GROOVE_R, SNAP_Y[0] - 1, SNAP_Y[1] + 1))
+    for i in (1, 2):
+        b.cyl_z("LedHole%d" % i, False, p("led%d_x" % i), p("led%d_y" % i),
+                p("led_hole_d / 2"), p("z_top_in - 1"), p("z_top + 1"))
+    # Snap grooves.
+    b.cyl_y("GrooveLeft", False, p("xr0"), p("z_snap"), p("groove_r"),
+            p("pcb_y0 + snap_y0 - 1"), p("pcb_y0 + snap_y1 + 1"))
+    b.cyl_y("GrooveRight", False, p("xr1"), p("z_snap"), p("groove_r"),
+            p("pcb_y0 + snap_y0 - 1"), p("pcb_y0 + snap_y1 + 1"))
     # Opening notches at the bottom of the skirt.
-    for xa, xb in ((XO0 - 1, XI0 - REBATE_T - FIT + 0.01),
-                   (XI1 + REBATE_T + FIT - 0.01, XO1 + 1)):
-        lid = lid.cut(box(xa, xb, PRY_Y - PRY_W / 2, PRY_Y + PRY_W / 2,
-                          REBATE_Z0 - 1, REBATE_Z0 + PRY_H))
-    return lid.removeSplitter()
+    y0, y1 = p("pcb_y0 + pry_y - pry_w / 2"), p("pcb_y0 + pry_y + pry_w / 2")
+    b.box("PryLeft", False, p("xo0 - 1"), p("xr0 - fit + 0.01"), y0, y1,
+          p("z_reb - 1"), p("z_reb + pry_h"))
+    b.box("PryRight", False, p("xr1 + fit - 0.01"), p("xo1 + 1"), y0, y1,
+          p("z_reb - 1"), p("z_reb + pry_h"))
+    return body
 
 
 # --------------------------------------------------------------------------
-# Document
+# Main
 # --------------------------------------------------------------------------
-def build():
-    doc = App.newDocument("Boitier")
-    base = make_base()
-    lid = make_lid()
-    for name, shape in (("Base", base), ("Couvercle", lid)):
-        if not shape.isValid():
-            raise RuntimeError(name + " is not a valid solid")
+def remove_tree(doc, name):
+    obj = doc.getObject(name)
+    if obj is None:
+        return
+    if obj.TypeId == "PartDesign::Body":
+        obj.removeObjectsFromDocument()
+    elif obj.TypeId == "App::DocumentObjectGroup" and name == "Skeleton":
+        for child in list(obj.Group):
+            if child.Name != "Binder":  # keep the user's PCB_Binder
+                obj.removeObject(child)
+                doc.removeObject(child.Name)
+    doc.removeObject(name)
 
-    o_base = doc.addObject("Part::Feature", "Base")
-    o_base.Shape = base
-    o_lid = doc.addObject("Part::Feature", "Couvercle")
-    o_lid.Shape = lid
 
-    if os.path.exists(PCB_STEP):
-        import Import
+def build(path=FCSTD):
+    doc = App.openDocument(path)
+    board = find_board(doc)
 
-        before = set(o.Name for o in doc.Objects)
-        Import.insert(PCB_STEP, doc.Name)
-        new = [o for o in doc.Objects if o.Name not in before]
-        grp = doc.addObject("App::DocumentObjectGroup", "PCB_reference")
-        for o in new:
-            if not o.InList:
-                grp.addObject(o)
+    for name in ("Base", "Couvercle", "Skeleton"):
+        remove_tree(doc, name)
 
-    # Colours, when the GUI is up (ignored by freecadcmd).
-    if App.GuiUp:
-        o_base.ViewObject.ShapeColor = (0.15, 0.15, 0.17)
-        o_lid.ViewObject.ShapeColor = (0.55, 0.57, 0.6)
-        o_lid.ViewObject.Transparency = 40
+    skeleton = doc.addObject("App::DocumentObjectGroup", "Skeleton")
+    pcb_binder = doc.getObject("Binder")
+    if pcb_binder is None:
+        pcb_binder = make_binder(doc, skeleton, "Binder", board, "")
+        pcb_binder.Label = "PCB_Binder"
+    else:
+        skeleton.addObject(pcb_binder)
+    if pcb_binder.Label != "PCB_Binder":
+        raise RuntimeError("Object 'Binder' is expected to be PCB_Binder")
 
+    models = "Step_Models_" + board.Name[len("Board_"):]
+    comps = {
+        "Bind_Board": sub_path(board, lambda o: o.Name.startswith("Pcb_")),
+        "Bind_XLR": sub_path(board, label_starts("J1_")),
+        "Bind_USB": sub_path(board, label_starts("usb")),
+        "Bind_NanoPcb": sub_path(board, label_starts("pcb chinese nano", "pcb ")),
+        "Bind_Headers": sub_path(board, label_starts("A1_PinHeader")),
+        "Bind_LED1": sub_path(board, label_starts("D3_")),
+        "Bind_LED2": sub_path(board, label_starts("D4_")),
+    }
+    for name, subname in comps.items():
+        if name != "Bind_Board" and not subname.startswith(models):
+            raise RuntimeError("%s: unexpected path %s" % (name, subname))
+        make_binder(doc, skeleton, name, board, subname)
+
+    make_params(doc, skeleton)
     doc.recompute()
-    doc.saveAs(OUT_FCSTD)
+    make_base(doc)
+    make_lid(doc)
+    doc.recompute()
 
-    # Print orientation: base on its floor, lid on its top face.
-    b = base.copy()
-    b.translate(V(-XO0, -YO_REAR, -Z_BOTTOM))
-    l = lid.copy()
-    l.rotate(V(0, 0, 0), V(1, 0, 0), 180)
-    bb = l.BoundBox
-    l.translate(V(-bb.XMin + (XO1 - XO0) + 10, -bb.YMin, -bb.ZMin))
-    pb = doc.addObject("Part::Feature", "Base_print")
-    pb.Shape = b
-    pl = doc.addObject("Part::Feature", "Couvercle_print")
-    pl.Shape = l
-    Mesh.export([pb, pl], OUT_3MF, tolerance=0.02)
-    doc.removeObject(pb.Name)
-    doc.removeObject(pl.Name)
+    for name in ("Base", "Couvercle"):
+        body = doc.getObject(name)
+        bad = [f.Name for f in body.Group if "Invalid" in f.State or "Error" in f.State]
+        if bad or not body.Shape.isValid() or len(body.Shape.Solids) != 1:
+            raise RuntimeError("%s failed to build: %s" % (name, bad))
 
-    print("Base      : %.1f x %.1f x %.1f mm, %.1f cm3"
-          % (XO1 - XO0, YO_FRONT - YO_REAR, Z_SPLIT - Z_BOTTOM, base.Volume / 1000))
-    print("Couvercle : %.1f cm3" % (lid.Volume / 1000))
-    print("Enclosure : %.1f x %.1f x %.1f mm"
-          % (XO1 - XO0, YO_FRONT - YO_REAR, Z_TOP - Z_BOTTOM))
-    print("Written   : %s, %s" % (OUT_FCSTD, OUT_3MF))
+    if App.GuiUp:
+        doc.getObject("Base").ViewObject.ShapeColor = (0.15, 0.15, 0.17)
+        lid = doc.getObject("Couvercle").ViewObject
+        lid.ShapeColor = (0.55, 0.57, 0.6)
+        lid.Transparency = 40
+        for o in skeleton.Group:
+            if o.Name.startswith("Bind_"):
+                o.ViewObject.Visibility = False
+
+    doc.save()
+    sheet = doc.getObject("Params")
+    print("Enclosure : %.1f x %.1f x %.1f mm" % (
+        sheet.xo1 - sheet.xo0, sheet.yo1 - sheet.yo0, sheet.z_top - sheet.z_bot))
+    print("Saved     : " + path)
     return doc
 
 
-build()
+if __name__ == "__main__" or "__file__" not in globals():
+    build()
