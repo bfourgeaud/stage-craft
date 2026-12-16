@@ -123,10 +123,10 @@ Pour le Rust seul : `cargo check` dans `src-tauri/`, et `cargo test` pour les te
 ## 3. Hardware — `hardware/`
 
 - **PCB** (KiCad) : [circuit.kicad_pro](hardware/pcb/circuit.kicad_pro), avec le schéma [circuit.kicad_sch](hardware/pcb/circuit.kicad_sch) et le routage [circuit.kicad_pcb](hardware/pcb/circuit.kicad_pcb).
-  - Composants : Arduino Nano v3, module MAX485 (TTL vers RS-485), connecteurs XLR 3 broches, LEDs avec résistances et trous de fixation.
+  - Composants : Arduino Nano v3, module MAX485 (TTL vers RS-485), connecteurs XLR 3 broches, LEDs avec résistances. Pas de trous de fixation : le PCB est tenu par le boîtier.
   - Bibliothèques locales : [Modules.kicad_sym](hardware/pcb/Modules.kicad_sym) pour les symboles et [Library.pretty/](hardware/pcb/Library.pretty/) pour les empreintes.
   - Fabrication : [Gerber/](hardware/pcb/Gerber/) (et `Gerber.zip`). Export 3D : `circuit.step`.
-- **Boîtier** : [Modele3D.FCStd](hardware/enclosure/Modele3D.FCStd) (source FreeCAD) et [Boitier3D.3mf](hardware/enclosure/Boitier3D.3mf) (pour l'impression). Les fichiers `*.FCBak` sont des sauvegardes automatiques, ignorées par git.
+- **Boîtier** : boîtier sans vis en deux pièces (base + couvercle clipsé), généré par le script paramétrique [enclosure.py](hardware/enclosure/enclosure.py), **source de vérité**. Le script produit [Modele3D.FCStd](hardware/enclosure/Modele3D.FCStd) (base, couvercle et PCB en référence) et [Boitier3D.3mf](hardware/enclosure/Boitier3D.3mf) (les deux pièces orientées pour l'impression). Pour modifier le boîtier, changer les paramètres du script puis le relancer depuis la racine : `"<FreeCAD>/bin/freecadcmd.exe" -c "exec(open('hardware/enclosure/enclosure.py').read())"`. Il travaille dans les coordonnées de l'export STEP du PCB : après un changement du PCB, réexporter `circuit.step` (`kicad-cli pcb export step --subst-models`) et mettre à jour les cotes du script. Les fichiers `*.FCBak` sont des sauvegardes automatiques, ignorées par git.
 - **Modèles 3D de composants** : [hardware/models/](hardware/models/) (Nano, MAX485, XLR Neutrik NC3FD-V…), utilisés par le PCB et pour ajuster le boîtier au PCB.
 - Ce sont des fichiers binaires ou générés : ne pas les éditer à la main. Pour une évolution hardware, décrire le changement (schéma, cotes) et le laisser faire dans KiCad ou FreeCAD. Les fichiers texte KiCad (`.kicad_sch`, `.kicad_pcb`) peuvent être **lus** pour répondre à des questions (brochage, net, composant).
 
