@@ -406,6 +406,28 @@ def remove_tree(doc, name):
     doc.removeObject(name)
 
 
+def set_visibility(doc, board, skeleton):
+    """Default display: the PCB with all its components, and the two bodies
+    (their Tip only); binders, origins and intermediate features hidden.
+    Visibility is a document property, so this also works without the GUI
+    (saving from freecadcmd would otherwise leave every object hidden)."""
+    stack = [board]
+    while stack:
+        obj = stack.pop()
+        obj.Visibility = obj.TypeId != "App::Origin"
+        stack.extend(getattr(obj, "Group", []) or [])
+    for grp in (doc.getObject("PCB_reference"), skeleton):
+        if grp is not None:
+            grp.Visibility = True
+    for obj in skeleton.Group:  # PCB_Binder and Bind_*: copies of the board
+        obj.Visibility = False
+    for name in ("Base", "Couvercle"):
+        body = doc.getObject(name)
+        for feat in body.Group:
+            feat.Visibility = feat == body.Tip
+        body.Visibility = True
+
+
 def build(path=FCSTD):
     doc = App.openDocument(path)
     board = find_board(doc)
@@ -450,14 +472,12 @@ def build(path=FCSTD):
         if bad or not body.Shape.isValid() or len(body.Shape.Solids) != 1:
             raise RuntimeError("%s failed to build: %s" % (name, bad))
 
+    set_visibility(doc, board, skeleton)
     if App.GuiUp:
         doc.getObject("Base").ViewObject.ShapeColor = (0.15, 0.15, 0.17)
         lid = doc.getObject("Couvercle").ViewObject
         lid.ShapeColor = (0.55, 0.57, 0.6)
         lid.Transparency = 40
-        for o in skeleton.Group:
-            if o.Name.startswith("Bind_"):
-                o.ViewObject.Visibility = False
 
     doc.save()
     sheet = doc.getObject("Params")
