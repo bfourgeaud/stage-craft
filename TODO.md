@@ -198,7 +198,7 @@ Start with the parts where a bug shows on stage.
 - [ ] `[app]` Handle the end of a video or music track: a cue that starts when the previous media finishes.
 - [ ] `[app]` Don't open the projection screen if the sequence has no video to play.
 - [ ] `[app]` Only ask the user to pick a projection screen when the project actually contains video.
-- [ ] `[app]` Apply the `transition` field of sounds, and of the end of a projection (fade-in / fade-out). It exists in the data model but playback ignores it for now.
+- [x] `[app]` Apply every fade of the sounds and of the projection (fade-in, fade-out, curve), and a "resume" action for what a cue paused.
 - [ ] `[app]` Allow editing fixture presets (fixture library definitions).
 - [ ] `[app]` Clean up console logs and `println!` calls.
 - [ ] `[app]` Collapse the app sidebar to an icon rail on smaller windows, to give every view more room (the project info and DMX status blocks need a compact version).

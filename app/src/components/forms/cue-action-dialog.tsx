@@ -78,7 +78,7 @@ export function CueActionDialog({
           </DialogClose>
           <Button
             onClick={() => {
-              onSave(draft)
+              onSave(withoutUnusedSettings(draft))
               onClose()
             }}
           >
@@ -88,6 +88,23 @@ export function CueActionDialog({
       </DialogContent>
     </Dialog>
   )
+}
+
+/** True when a fade has something to change in what this action does. */
+const canFade = (action: CueAction) =>
+  action.type !== "video" ||
+  action.action === "play" ||
+  action.action === "stop"
+
+/** A setting that is not shown, because it does nothing here, is not saved. */
+const withoutUnusedSettings = (action: CueAction): CueAction => {
+  const used = { ...action }
+  if (!canFade(used)) delete used.transition
+  if (used.type === "video") {
+    if (used.action !== "play" || used.mode === "color") delete used.assetId
+    if (used.action !== "play" || used.mode !== "color") delete used.color
+  }
+  return used
 }
 
 interface FieldsProps<T> {
@@ -102,7 +119,9 @@ function LightFields({ value, onChange }: FieldsProps<LightAction>) {
       <SelectField
         label="Preset"
         value={value.presetId}
-        onChange={(presetId) => onChange({ ...value, presetId })}
+        onChange={(presetId) =>
+          onChange({ ...value, presetId, label: undefined })
+        }
         options={presets.map((p) => ({ value: p.id, label: p.label }))}
         placeholder="Select a preset…"
         empty="No preset yet: create one in Fixtures."
@@ -134,6 +153,7 @@ function AudioFields({ value, onChange }: FieldsProps<AudioAction>) {
         options={[
           { value: "play", label: "Play" },
           { value: "pause", label: "Pause" },
+          { value: "resume", label: "Resume" },
           { value: "stop", label: "Stop" },
         ]}
       />
@@ -141,7 +161,11 @@ function AudioFields({ value, onChange }: FieldsProps<AudioAction>) {
         label="Sound"
         value={value.assetId || (isPlay ? undefined : EVERY_SOUND)}
         onChange={(id) =>
-          onChange({ ...value, assetId: id === EVERY_SOUND ? undefined : id })
+          onChange({
+            ...value,
+            assetId: id === EVERY_SOUND ? undefined : id,
+            label: undefined,
+          })
         }
         options={
           isPlay
@@ -164,6 +188,11 @@ function AudioFields({ value, onChange }: FieldsProps<AudioAction>) {
           />
         </>
       )}
+      <FadeField
+        label={isPlay || value.action === "resume" ? "Fade in" : "Fade out"}
+        value={value.transition}
+        onChange={(transition) => onChange({ ...value, transition })}
+      />
     </>
   )
 }
@@ -178,7 +207,7 @@ const PROJECTION_MODES: {
     value: "video",
     label: "Video",
     icon: Video,
-    actions: { play: "Play", pause: "Pause", stop: "Stop" },
+    actions: { play: "Play", pause: "Pause", resume: "Resume", stop: "Stop" },
   },
   {
     value: "image",
@@ -219,9 +248,10 @@ function ProjectionFields({ value, onChange }: FieldsProps<ProjectionAction>) {
       mode: next,
       // A video cannot be shown as an image, nor the reverse.
       assetId: undefined,
+      label: undefined,
       color: next === "color" ? (value.color ?? "#000000") : value.color,
       // Only a video can be paused.
-      action: value.action === "pause" ? "play" : value.action,
+      action: value.action === "stop" ? "stop" : "play",
     })
 
   return (
@@ -253,7 +283,9 @@ function ProjectionFields({ value, onChange }: FieldsProps<ProjectionAction>) {
         <SelectField
           label={mode === "video" ? "Video" : "Image"}
           value={value.assetId}
-          onChange={(assetId) => onChange({ ...value, assetId })}
+          onChange={(assetId) =>
+            onChange({ ...value, assetId, label: undefined })
+          }
           options={assets.map((a) => ({ value: a.id, label: a.name }))}
           placeholder={`Select ${mode === "video" ? "a video" : "an image"}…`}
           empty="None yet: add one in Media."
@@ -281,8 +313,9 @@ function ProjectionFields({ value, onChange }: FieldsProps<ProjectionAction>) {
         />
       )}
 
-      {isPlay && (
+      {canFade(value) && (
         <FadeField
+          label={isPlay ? "Fade in" : "Fade out"}
           value={value.transition}
           onChange={(transition) => onChange({ ...value, transition })}
         />
@@ -403,11 +436,15 @@ function VolumeField({ value, onChange }: FieldsProps<number>) {
   )
 }
 
-function FadeField({ value, onChange }: FieldsProps<Transition | undefined>) {
+function FadeField({
+  label = "Fade in",
+  value,
+  onChange,
+}: FieldsProps<Transition | undefined> & { label?: string }) {
   return (
     <div className="space-y-2">
       <SwitchField
-        label="Fade in"
+        label={label}
         checked={!!value}
         onChange={(on) => onChange(on ? DEFAULT_TRANSITION : undefined)}
       />

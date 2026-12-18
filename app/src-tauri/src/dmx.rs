@@ -919,7 +919,7 @@ pub fn start_dmx_transition(
 }
 
 // Fonction d'easing mathématique
-fn apply_easing(t: f32, easing: &str) -> f32 {
+pub(crate) fn apply_easing(t: f32, easing: &str) -> f32 {
     match easing {
         "ease-in" => t * t,
         "ease-out" => t * (2.0 - t),

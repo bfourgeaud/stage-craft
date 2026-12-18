@@ -140,6 +140,29 @@ describe("conversion of a scene graph to cues", () => {
     expect(notes[0]).toMatch(/one after the other/)
   })
 
+  it("says which sounds now fade, and drops the fades that do nothing", () => {
+    const fade = { transition: { duration: 2, easing: "linear" as const } }
+    const storm = sound("a", "Storm")
+    const pause = node("v", {
+      type: "video",
+      label: "Pause",
+      volume: 1,
+      loop: false,
+      action: "pause",
+      ...fade,
+    })
+    const { scene, notes } = convert(
+      [start(), { ...storm, data: { ...storm.data, ...fade } }, pause],
+      "s>a",
+      "a>v",
+    )
+    expect(scene.cues[0].actions[0]).toMatchObject(fade)
+    expect(scene.cues[0].actions[1]).not.toHaveProperty("transition")
+    expect(notes).toEqual([
+      "the fades set on its sounds (Storm) were ignored until now, and are now applied.",
+    ])
+  })
+
   it("leaves out what never played, and says so", () => {
     const { scene, notes } = convert(
       [start(), light("l"), sound("alone"), sound("x"), sound("y")],

@@ -22,7 +22,12 @@ export function actionIcon(action: CueAction) {
   }
 }
 
-const VERBS = { play: "", pause: "Pause ", stop: "Stop " } as const
+const VERBS = {
+  play: "",
+  pause: "Pause ",
+  resume: "Resume ",
+  stop: "Stop ",
+} as const
 
 /** What an action does, in words: what will happen on stage. */
 export function describeAction(action: CueAction, project: Project | null) {

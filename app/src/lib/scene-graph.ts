@@ -119,6 +119,7 @@ export function convertSceneGraph(graph: SceneGraph): {
   const ends = new Map<string, Moment>()
   const actions: { moment: Moment; action: CueAction }[] = []
   const triggers: { moment: Moment; node: GraphNode }[] = []
+  const newFades: string[] = []
   for (const { node, previous } of order) {
     const moment = previous
       .map((id) => ends.get(id)!)
@@ -138,6 +139,13 @@ export function convertSceneGraph(graph: SceneGraph): {
       default: {
         const { label, ...settings } = data
         const action: CueAction = { ...settings, id: node.id }
+        if (action.type === "audio" && action.transition?.duration) {
+          newFades.push(customLabel(label) ?? action.action)
+        }
+        // Pausing a video has never faded anything.
+        if (action.type === "video" && action.action === "pause") {
+          delete action.transition
+        }
         const name = customLabel(label)
         if (name) action.label = name
         actions.push({ moment, action })
@@ -159,6 +167,12 @@ export function convertSceneGraph(graph: SceneGraph): {
   if (triggers.some(({ moment }) => moment.at < lengthOf(moment.stage))) {
     notes.push(
       "it waited for GO while a delay was still running. Its steps now play one after the other: check their order.",
+    )
+  }
+
+  if (newFades.length > 0) {
+    notes.push(
+      `the fades set on its sounds (${newFades.join(", ")}) were ignored until now, and are now applied.`,
     )
   }
 

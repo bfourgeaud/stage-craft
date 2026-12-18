@@ -120,7 +120,10 @@ describe.each(FIXTURES)("real project $name", ({ name, version, counts }) => {
 
   it("converts every node that does something to an action", () => {
     const { project, conversion } = parseProjectFile(text, OTHER_DRIVE)
-    expect(conversion?.notes).toEqual([])
+    // Nothing to check but the fades of the sounds, which had no effect.
+    for (const note of conversion!.notes) {
+      expect(note).toMatch(/the fades set on its sounds .* are now applied/)
+    }
     const graphs = raw.scenes as SceneGraph[]
     project.scenes.forEach((scene, i) => {
       const { id, name, nodes } = graphs[i]

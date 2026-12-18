@@ -142,6 +142,7 @@ export function CueEditor({ scene }: { scene: Scene | null }) {
 
 function SceneHeader({ scene }: { scene: Scene }) {
   const updateScene = useProjectStore((s) => s.updateScene)
+  const isFirst = useProjectStore((s) => s.project?.scenes[0]?.id === scene.id)
   const followId = useId()
   const stopId = useId()
   const instructionsId = useId()
@@ -158,16 +159,19 @@ function SceneHeader({ scene }: { scene: Scene }) {
         <Pencil className="size-3 text-muted-foreground" />
       </div>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-        <div className="flex items-center gap-2">
-          <Switch
-            id={followId}
-            checked={scene.autoFollow}
-            onCheckedChange={(autoFollow) =>
-              updateScene(scene.id, { autoFollow })
-            }
-          />
-          <Label htmlFor={followId}>Starts after the scene before it</Label>
-        </div>
+        {/* Nothing comes before the first scene. */}
+        {!isFirst && (
+          <div className="flex items-center gap-2">
+            <Switch
+              id={followId}
+              checked={scene.autoFollow}
+              onCheckedChange={(autoFollow) =>
+                updateScene(scene.id, { autoFollow })
+              }
+            />
+            <Label htmlFor={followId}>Starts after the scene before it</Label>
+          </div>
+        )}
         <div className="flex items-center gap-2">
           <Switch
             id={stopId}
@@ -230,6 +234,15 @@ function CueRow({
             trigger={cue.trigger}
             isFirst={index === 0}
             onChange={(trigger) => updateCue(scene.id, cue.id, { trigger })}
+          />
+          <CommitInput
+            className="w-36"
+            aria-label="Name of the cue"
+            placeholder="Name"
+            value={cue.label ?? ""}
+            onCommit={(label) =>
+              updateCue(scene.id, cue.id, { label: label.trim() || undefined })
+            }
           />
           <div className="ml-auto flex items-center">
             <Button
@@ -329,14 +342,9 @@ function CueRow({
 /** Fade, volume and loop, when they say something. */
 function ActionDetails({ action }: { action: CueAction }) {
   const details: string[] = []
-  if (action.type === "light-preset") {
-    if (action.transition) details.push(`${action.transition.duration} s fade`)
-  } else if (action.action === "play") {
-    const isVideo = action.type === "video"
-    if (isVideo && action.transition) {
-      details.push(`${action.transition.duration} s fade`)
-    }
-    if (!isVideo || (action.mode ?? "video") === "video") {
+  if (action.transition) details.push(`${action.transition.duration} s fade`)
+  if (action.type !== "light-preset" && action.action === "play") {
+    if (action.type === "audio" || (action.mode ?? "video") === "video") {
       details.push(`${Math.round(action.volume * 100)}%`)
       if (action.loop) details.push("loop")
     }

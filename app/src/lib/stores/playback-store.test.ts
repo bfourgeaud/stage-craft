@@ -220,12 +220,31 @@ describe("what the cues do on stage", () => {
     started("audio", "sound", 1)
     started("audio", "other", 2)
     const paused = () => state().activeProcesses.map((p) => p.isPaused)
-    state().applyAction({ kind: "paused", type: "audio", mediaId: "other" })
+    state().applyAction({
+      kind: "paused",
+      type: "audio",
+      mediaId: "other",
+      byCue: true,
+    })
     expect(paused()).toEqual([false, true])
-    state().applyAction({ kind: "paused", type: "audio", mediaId: null })
+    state().applyAction({
+      kind: "paused",
+      type: "audio",
+      mediaId: null,
+      byCue: false,
+    })
     expect(paused()).toEqual([true, true])
-    state().applyAction({ kind: "resumed", type: "audio" })
+    // The show goes on: what a cue paused waits for another cue.
+    const resumed = { kind: "resumed", type: "audio", mediaId: null } as const
+    state().applyAction({ ...resumed, byCue: false })
+    expect(paused()).toEqual([false, true])
+    state().applyAction({ ...resumed, byCue: true })
     expect(paused()).toEqual([false, false])
+    state().applyAction({ kind: "fading-out", type: "audio", mediaId: "other" })
+    expect(state().activeProcesses.map((p) => !!p.fadingOut)).toEqual([
+      false,
+      true,
+    ])
     state().applyAction({ kind: "stopped", type: "audio", mediaId: "sound" })
     expect(listed()).toEqual(["other"])
     state().applyAction({ kind: "stopped", type: "audio", mediaId: null })
@@ -326,7 +345,9 @@ describe("end of the media", () => {
     // Listed until Rust reports the end of the fade.
     expect(state().activeProcesses[0]).toMatchObject({ fadingOut: true })
     await state().fadeOutMedia(clip(), 2)
-    expect(emitMock).toHaveBeenCalledWith("stop-media", { fadeOut: 2 })
+    expect(emitMock).toHaveBeenCalledWith("stop-media", {
+      fadeOut: { duration: 2, easing: "linear" },
+    })
     expect(listed()).toEqual(["sound"])
   })
 })

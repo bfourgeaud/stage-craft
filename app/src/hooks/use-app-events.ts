@@ -131,11 +131,16 @@ const playbackActionSchema: z.ZodType<PlaybackActionEvent> =
       paused: z.boolean(),
     }),
     z.object({
-      kind: z.enum(["paused", "stopped"]),
+      kind: z.enum(["paused", "resumed"]),
+      type: processType,
+      mediaId: z.string().nullable(),
+      byCue: z.boolean(),
+    }),
+    z.object({
+      kind: z.enum(["stopped", "fading-out"]),
       type: processType,
       mediaId: z.string().nullable(),
     }),
-    z.object({ kind: z.literal("resumed"), type: processType }),
     z.object({ kind: z.literal("cleared") }),
     z.object({
       kind: z.literal("failed"),
