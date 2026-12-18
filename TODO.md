@@ -154,7 +154,7 @@ All jobs are in [.github/workflows/ci.yml](.github/workflows/ci.yml). Require on
 Start with the parts where a bug shows on stage.
 
 - [x] `[app]` **P0 – Rust unit tests**: easing and interpolation, frame building (start byte, label, length, 512 bytes, end byte), lock behaviour under concurrent calls (regression test for the deadlock). Easing and interpolation are tested in `dmx.rs` (bounds, monotony, rounding, end on target, zero duration, short universes).
-- [x] `[app]` **P0 – Playback engine tests** (Vitest): scene graph traversal, auto-follow, delays, manual triggers, stop, blackout, with Tauri `invoke` mocked. Done in `scene-run.test.ts` and `playback-store.test.ts` (with a real scene of `demo-v2.theatre`); the blackout itself is tested in Rust.
+- [x] `[app]` **P0 – Playback engine tests** (Vitest): scene graph traversal, auto-follow, delays, manual triggers, stop, blackout, with Tauri `invoke` mocked. Done in `scene-run.test.ts` and `playback-store.test.ts` (with a real scene of `demo-v2.theatre`), then moved to Rust with the engine (`cues.rs`, `playback.rs`); the blackout itself is tested in Rust.
 - [x] `[app]` **P0 – Project file tests**: load, migrate and save the real `.theatre` files; save → load must give back the same project. Done in `project-file.test.ts`, with relative media paths, backups and damaged files.
 - [ ] `[app]` P1 – End-to-end tests of the main user flows with WebdriverIO and `tauri-driver`.
 - [ ] `[fw][ci]` P1 – **Hardware-in-the-loop bench**: a self-hosted runner with an interface board connected to a second Nano running `DMX_receive`; CI sends known universes and checks what comes out on the DMX line.
@@ -195,23 +195,21 @@ Start with the parts where a bug shows on stage.
 
 - [ ] `[app]` Rename scenes and reorder them with drag and drop.
 - [ ] `[app]` Auto-follow across scenes: add a _sequence_ object that groups auto-follow scenes, then `play(scene | sequence)`.
-- [ ] `[app]` Handle the end of a video or music track: a wait node that waits for the previous media to finish.
+- [ ] `[app]` Handle the end of a video or music track: a cue that starts when the previous media finishes.
 - [ ] `[app]` Don't open the projection screen if the sequence has no video to play.
 - [ ] `[app]` Only ask the user to pick a projection screen when the project actually contains video.
-- [ ] `[app]` Apply the `transition` field of audio and video nodes (fade-in / fade-out). It exists in the data model but playback ignores it for now.
+- [ ] `[app]` Apply the `transition` field of sounds, and of the end of a projection (fade-in / fade-out). It exists in the data model but playback ignores it for now.
 - [ ] `[app]` Allow editing fixture presets (fixture library definitions).
 - [ ] `[app]` Clean up console logs and `println!` calls.
 - [ ] `[app]` Collapse the app sidebar to an icon rail on smaller windows, to give every view more room (the project info and DMX status blocks need a compact version).
 
-### Exploration: a cue-based system
+### Cue lists and the Rust migration
 
-Consider replacing the node-wiring system with a **cue list**, closer to what lighting and sound operators already use:
-
-- Create light scenes.
-- Add media (images, sounds).
-- Create cues: each line is either **auto-follow** or **wait for GO** (with a hint for the operator). Every scene or media added to a cue can have its own fade-in.
-
-This is a change to the data model: plan a migration of existing `.theatre` files (section 3).
+- [x] `[app]` **Cue lists** replace the node graphs: a scene is a list of cues, each played on GO (with the operator's line) or on its own after a delay. Older projects are converted when opened, with a report of what to check; the original file is kept.
+- [x] `[app]` **Playback engine in Rust** (`cues.rs`, `playback.rs`): the show no longer depends on the timers of the interface.
+- [ ] `[app]` Prototype of the projection without a webview (GPUI or libmpv), one week at most, to decide on the next step.
+- [ ] `[app]` Interface in Rust (GPUI Kit), if the prototype is conclusive.
+- [ ] `[app]` Reorder cues with drag and drop, and duplicate a cue.
 
 ### Market reach (P2)
 

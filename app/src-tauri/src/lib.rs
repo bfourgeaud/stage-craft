@@ -1,10 +1,12 @@
 mod audio;
+mod cues;
 mod diagnostics;
 mod dmx;
 mod enttec;
 mod firmware_update;
 mod live_media;
 mod media;
+mod playback;
 mod power;
 mod project_file;
 mod project_pack;
@@ -54,6 +56,7 @@ pub fn run() {
             dmx::spawn_dmx_thread(app.state::<DmxManager>().inner(), app.handle().clone());
             // Reports the sounds played to the end (`audio-ended`).
             audio::spawn_end_watcher(app.handle().clone());
+            app.manage(playback::PlaybackEngine::start(app.handle().clone())?);
 
             if let Some(window) = app.get_webview_window("main") {
                 title_bar::apply_app_colors(&window);
@@ -83,13 +86,18 @@ pub fn run() {
             video::get_available_monitors,
             video::open_projection_window,
             video::close_projection_window,
+            playback::playback_go_live,
+            playback::playback_play,
+            playback::playback_go,
+            playback::playback_pause,
+            playback::playback_resume,
+            playback::playback_stop,
+            playback::playback_end_live,
+            playback::get_playback_state,
             audio::play_audio,
             audio::pause_audio,
             audio::resume_audio,
             audio::stop_audio,
-            audio::pause_all_audio,
-            audio::resume_all_audio,
-            audio::stop_all_audio,
             audio::fade_out_audio,
             audio::get_audio_progress,
             audio::set_volume_audio,

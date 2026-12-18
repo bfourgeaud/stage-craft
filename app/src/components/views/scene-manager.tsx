@@ -6,8 +6,7 @@ import { useMemo, useState } from "react"
 import { cn } from "@/lib/utils"
 import { Check, Layers, Pencil, Plus, Trash2 } from "lucide-react"
 
-// Custom node components
-import { FlowEditor } from "./scene-editor"
+import { CueEditor } from "./cue-editor"
 
 export function SceneEditor() {
   const { project, addScene, removeScene, updateScene } = useProjectStore()
@@ -171,8 +170,8 @@ export function SceneEditor() {
         </div>
       </div>
 
-      <div className="flex-1">
-        <FlowEditor key={selectedScene?.id} scene={selectedScene} />
+      <div className="min-w-0 flex-1">
+        <CueEditor key={selectedScene?.id} scene={selectedScene} />
       </div>
     </div>
   )

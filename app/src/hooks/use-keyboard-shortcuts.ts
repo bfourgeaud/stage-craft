@@ -104,14 +104,15 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
           if (key === "arrowright" && usesArrows(event.target)) return
           // GO. preventDefault also keeps Space from clicking a focused button.
           event.preventDefault()
-          if (!event.repeat && !playback.sceneJumpRequest) playback.goNext()
+          if (!event.repeat && !playback.sceneJumpRequest)
+            void playback.goNext()
           return
 
         case "p":
           event.preventDefault()
           if (event.repeat) return
-          if (playback.isPaused) playback.resume()
-          else playback.pause()
+          if (playback.isPaused) void playback.resume()
+          else void playback.pause()
           return
       }
 

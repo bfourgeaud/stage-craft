@@ -1,18 +1,52 @@
 import { toAbsoluteMediaPath, toRelativeMediaPath } from "@/lib/project-paths"
 import { projectSchema } from "@/lib/project-schema"
-import type { Project } from "@/lib/types"
+import { convertSceneGraph, sceneGraphsSchema } from "@/lib/scene-graph"
+import type { CueAction, Project, Scene } from "@/lib/types"
 import type { z } from "zod"
 
 const MAX_LISTED_PROBLEMS = 20
 
 /** Files without a version are version 1. */
-const CURRENT_SCHEMA_VERSION = 2
+export const CURRENT_SCHEMA_VERSION = 3
 
 /** Each entry brings a file from its version (the key) to the next one. */
-const MIGRATIONS: Record<number, (project: Json) => Json> = {
+const MIGRATIONS: Record<
+  number,
+  (project: Json, report: ConversionReport) => Json
+> = {
   // Version 2 lets media paths be relative to the project file. The absolute
   // paths of version 1 are still valid: they become relative at the next save.
   1: (project) => project,
+
+  // Version 3 replaces the graph of nodes of a scene with a list of cues.
+  2: (project, report) => {
+    const result = sceneGraphsSchema.safeParse({
+      scenes: project.scenes ?? [],
+    })
+    if (!result.success) throw invalidValues(result.error.issues, project)
+
+    const scenes: Scene[] = []
+    for (const graph of result.data.scenes) {
+      const { scene, notes } = convertSceneGraph(graph)
+      scenes.push(scene)
+      report.scenes.push({
+        name: scene.name,
+        cues: scene.cues.length,
+        gos: scene.cues.filter((cue) => cue.trigger.type === "go").length,
+      })
+      report.notes.push(
+        ...notes.map((note) => `Scene "${scene.name}": ${note}`),
+      )
+    }
+    return { ...project, scenes }
+  },
+}
+
+/** What the conversion of an older file did, to show to the user. */
+export interface ConversionReport {
+  scenes: { name: string; cues: number; gos: number }[]
+  /** What does not play exactly as before, or was left out. */
+  notes: string[]
 }
 
 /** A project file that cannot be opened, with a message written for the user. */
@@ -30,6 +64,8 @@ export interface LoadedProject {
   project: Project
   /** Problems that do not prevent opening the project, e.g. a deleted preset. */
   warnings: string[]
+  /** Set when the scenes of an older file were converted to cues. */
+  conversion?: ConversionReport
 }
 
 type Json = Record<string, unknown>
@@ -38,7 +74,7 @@ const isObject = (value: unknown): value is Json =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
 /** The version lives in the file only: the project in memory is always current. */
-const migrateProject = ({ schemaVersion = 1, ...project }: Json): Json => {
+const migrateProject = ({ schemaVersion = 1, ...project }: Json) => {
   const version = schemaVersion as number
   if (!Number.isInteger(version) || version < 1) {
     throw new ProjectFileError(
@@ -53,12 +89,19 @@ const migrateProject = ({ schemaVersion = 1, ...project }: Json): Json => {
     )
   }
 
-  let migrated = project
+  const report: ConversionReport = { scenes: [], notes: [] }
+  let migrated: Json = project
   for (let from = version; from < CURRENT_SCHEMA_VERSION; from++) {
-    migrated = MIGRATIONS[from](migrated)
+    migrated = MIGRATIONS[from](migrated, report)
   }
-  return migrated
+  return { migrated, report }
 }
+
+const invalidValues = (issues: z.core.$ZodIssue[], raw: unknown) =>
+  new ProjectFileError(
+    `This project has ${issues.length} invalid ${issues.length > 1 ? "values" : "value"} and was not opened. The file has not been changed.`,
+    formatIssues(issues, raw),
+  )
 
 const mapLocalMedia = (project: Project, map: (url: string) => string) => ({
   ...project,
@@ -126,14 +169,10 @@ export function parseProjectFile(
     throw new ProjectFileError("This file is not a StageCraft project.")
   }
 
-  const migrated = migrateProject(raw)
+  const { migrated, report } = migrateProject(raw)
   const result = projectSchema.safeParse(migrated)
   if (!result.success) {
-    const count = result.error.issues.length
-    throw new ProjectFileError(
-      `This project has ${count} invalid ${count > 1 ? "values" : "value"} and was not opened. The file has not been changed.`,
-      formatIssues(result.error.issues, migrated),
-    )
+    throw invalidValues(result.error.issues, migrated)
   }
 
   return {
@@ -141,6 +180,7 @@ export function parseProjectFile(
       toAbsoluteMediaPath(projectPath, url),
     ),
     warnings: findBrokenReferences(result.data),
+    conversion: report.scenes.length > 0 ? report : undefined,
   }
 }
 
@@ -161,7 +201,7 @@ const LOCATIONS: Record<string, { label: string; nameKey: string }> = {
   mediaAssets: { label: "Media", nameKey: "name" },
 }
 
-/** "Scene "Act 1", node "Music": volume must be at most 1" */
+/** "Scene "Act 1", cue 2, action 1: volume must be at most 1" */
 const describeIssue = (issue: z.core.$ZodIssue, raw: unknown) => {
   const places: string[] = []
   const fields: string[] = []
@@ -175,7 +215,7 @@ const describeIssue = (issue: z.core.$ZodIssue, raw: unknown) => {
     // "scenes" followed by an index is said by the entity name: Scene "Act 1".
     const isCollection =
       typeof issue.path[index + 1] === "number" &&
-      (key === "nodes" || String(key) in LOCATIONS)
+      (NESTED.has(String(key)) || String(key) in LOCATIONS)
 
     if (entity) places.push(entity)
     else if (typeof key === "number") fields.push(`#${key + 1}`)
@@ -192,6 +232,9 @@ const describeIssue = (issue: z.core.$ZodIssue, raw: unknown) => {
   return location ? `${location} ${problem}` : `The project ${problem}`
 }
 
+/** Lists inside a scene; "nodes" is only found in files older than the cues. */
+const NESTED = new Set(["nodes", "cues", "actions"])
+
 const nameEntity = (
   collection: PropertyKey | undefined,
   index: number,
@@ -205,6 +248,8 @@ const nameEntity = (
   if (collection === "nodes") {
     return named("node", isObject(entity) ? nodeLabel(entity) : undefined)
   }
+  if (collection === "cues") return `cue ${index + 1}`
+  if (collection === "actions") return `action ${index + 1}`
   const location = LOCATIONS[String(collection)]
   if (!location) return null
   return named(
@@ -240,21 +285,24 @@ const describeProblem = (issue: z.core.$ZodIssue, value: unknown) => {
 export const findBrokenReferences = (project: Project) => {
   const assetIds = new Set(project.mediaAssets.map((asset) => asset.id))
   const presetIds = new Set(project.presets.map((preset) => preset.id))
-  const warnings: string[] = []
 
-  for (const scene of project.scenes) {
-    for (const { data } of scene.nodes) {
-      const where = `Scene "${scene.name}", node "${data.label}"`
-      if (data.type === "light-preset") {
-        if (data.presetId && !presetIds.has(data.presetId)) {
-          warnings.push(`${where} uses a preset that no longer exists.`)
-        }
-      } else if (data.type === "audio" || data.type === "video") {
-        if (data.assetId && !assetIds.has(data.assetId)) {
-          warnings.push(`${where} uses a media that no longer exists.`)
-        }
-      }
+  const problemOf = (action: CueAction) => {
+    if (action.type === "light-preset") {
+      return action.presetId && !presetIds.has(action.presetId)
+        ? "uses a preset that no longer exists."
+        : null
     }
+    return action.assetId && !assetIds.has(action.assetId)
+      ? "uses a media that no longer exists."
+      : null
   }
-  return warnings
+
+  return project.scenes.flatMap((scene) =>
+    scene.cues.flatMap((cue, index) =>
+      cue.actions
+        .map(problemOf)
+        .filter((problem) => problem !== null)
+        .map((problem) => `Scene "${scene.name}", cue ${index + 1} ${problem}`),
+    ),
+  )
 }

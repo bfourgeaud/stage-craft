@@ -14,6 +14,7 @@ import {
   serializeProject,
   stringifyProject,
 } from "@/lib/project-file"
+import { showConversion } from "@/lib/project-conversion"
 import { planProjectPack } from "@/lib/project-pack"
 import { runTask } from "@/lib/stores/activity-store"
 import { alertDialog, confirmDialog } from "@/lib/stores/dialog-store"
@@ -124,6 +125,8 @@ const reportProjectWarnings = (warnings: string[]) => {
 }
 
 interface SaveOutcome {
+  /** Copy of the file as it was before its conversion to a newer format. */
+  originalKept: string | null
   backupError: string | null
 }
 
@@ -135,7 +138,7 @@ const BACKUP_WARNING_KEY = "project-backup"
  */
 const writeProjectFile = async (path: string, project: Project) => {
   try {
-    const { backupError } = await notifyPromise(
+    const { originalKept, backupError } = await notifyPromise(
       () =>
         invoke<SaveOutcome>("save_project_file", {
           path,
@@ -150,6 +153,15 @@ const writeProjectFile = async (path: string, project: Project) => {
         error: `Could not save "${project.name}"`,
       },
     )
+    if (originalKept) {
+      notify({
+        severity: "info",
+        source: "project",
+        key: "project-original",
+        title: "Project converted to cues",
+        detail: `The original is kept as ${originalKept.split(/[\\/]/).pop()}`,
+      })
+    }
     if (backupError) {
       notify({
         severity: "warning",
@@ -168,10 +180,18 @@ const writeProjectFile = async (path: string, project: Project) => {
   }
 }
 
-const openFromPath = async (
-  path: string,
-  setProject: DefaultSlice["setProject"],
+/** Not awaited by the opening: the dialog stays until the user answers. */
+const reportConversion = async (
+  { project, conversion }: LoadedProject,
+  get: () => ProjectState,
 ) => {
+  if (!conversion) return
+  const wantsSave = await showConversion(project.name, conversion)
+  // Another project may have been opened behind the dialog.
+  if (wantsSave && get().project?.id === project.id) await get().save()
+}
+
+const openFromPath = async (path: string, get: () => ProjectState) => {
   let loaded: LoadedProject
   try {
     loaded = await runTask("Opening project…", () => readProjectFile(path))
@@ -181,7 +201,7 @@ const openFromPath = async (
     return false
   }
 
-  setProject(loaded.project, path)
+  get().setProject(loaded.project, path)
   notify({
     severity: "success",
     source: "project",
@@ -191,6 +211,7 @@ const openFromPath = async (
   reportProjectWarnings(loaded.warnings)
   // Not awaited: a slow network share must not delay the opening.
   void useMediaStatusStore.getState().check(loaded.project.mediaAssets)
+  void reportConversion(loaded, get)
   return true
 }
 
@@ -262,15 +283,16 @@ export const createDefaultProjectSlice: ProjectStateCreator<DefaultSlice> = (
     })
 
     if (!path || typeof path !== "string") return false
-    return openFromPath(path, get().setProject)
+    return openFromPath(path, get)
   },
 
   autoLoadLast: async () => {
     const lastPath = localStorage.getItem("last_project_path")
     if (lastPath) {
       try {
-        const { project } = await readProjectFile(lastPath)
-        get().setProject(project, lastPath)
+        const loaded = await readProjectFile(lastPath)
+        get().setProject(loaded.project, lastPath)
+        void reportConversion(loaded, get)
       } catch (e) {
         console.warn("Impossible de charger le dernier projet", e)
       }
@@ -372,6 +394,6 @@ export const createDefaultProjectSlice: ProjectStateCreator<DefaultSlice> = (
       return false
     }
 
-    return openFromPath(projectPath, get().setProject)
+    return openFromPath(projectPath, get)
   },
 })

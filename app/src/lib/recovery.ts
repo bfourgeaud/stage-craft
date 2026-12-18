@@ -5,6 +5,7 @@
 // project is saved or its changes are discarded. If StageCraft did not close
 // normally, the copy is still there at the next launch and is offered back.
 
+import { showConversion } from "@/lib/project-conversion"
 import { parseProjectFile, stringifyProject } from "@/lib/project-file"
 import { alertDialog, showDialog } from "@/lib/stores/dialog-store"
 import { errorMessage, notify } from "@/lib/stores/notification-store"
@@ -145,8 +146,17 @@ export async function offerRecovery(): Promise<boolean> {
   }
 
   try {
-    const { project } = parseProjectFile(recovery.content, projectPath ?? "")
+    const { project, conversion } = parseProjectFile(
+      recovery.content,
+      projectPath ?? "",
+    )
     useProjectStore.getState().restore(project, projectPath)
+    if (conversion) {
+      void showConversion(project.name, conversion).then((save) => {
+        const store = useProjectStore.getState()
+        if (save && store.project?.id === project.id) return store.save()
+      })
+    }
   } catch (error) {
     await alertDialog({
       title: "The recovered copy could not be opened",

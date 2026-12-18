@@ -15,20 +15,9 @@ export const createSceneSlice: ProjectStateCreator<SceneSlice> = (set) => ({
     const newScene: Draft<Scene> = {
       id: uuid(),
       name,
-      nodes: [
-        {
-          id: uuid(),
-          type: "start",
-          position: { x: 100, y: 200 },
-          data: {
-            type: "start",
-            label: "Start",
-            autoFollow: true,
-            stopMedia: true,
-          },
-        },
-      ],
-      edges: [],
+      autoFollow: true,
+      stopMedia: true,
+      cues: [],
     }
     applyProjectChange(set, (p) => p.scenes.push(newScene))
     return newScene.id

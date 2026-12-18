@@ -115,6 +115,8 @@ interface DMXState {
   setChannel: (channel: number, value: number) => void
   setChannels: (channels: { channel: number; value: number }[]) => void
   setUniverse: (universe: Uint8Array, transition?: Transition) => Promise<void>
+  /** Shows a universe set by the playback engine, without sending it. */
+  showUniverse: (universe: Uint8Array) => void
   /**
    * Sets (or toggles, without a value) the blackout of the Rust output stage.
    * Every frame goes out at zero, whatever the universe; the universe and the
@@ -229,6 +231,8 @@ export const useDMXStore = create<DMXState>()((set, get) => {
       if (!isConnected) return
       await syncWithRust(sanitized, transition)
     },
+
+    showUniverse: (universe) => set({ universe: universe.slice(0, 512) }),
 
     // Independent of the connection: a blackout set before connecting holds.
     blackout: async (value) => {
