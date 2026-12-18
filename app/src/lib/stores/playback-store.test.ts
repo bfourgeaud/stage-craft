@@ -137,7 +137,7 @@ describe("commands to the engine", () => {
     await state().enterLive()
     const [[, args]] = commands("playback_go_live")
     const { scenes, presets, mediaAssets } = project.current!
-    expect(args).toEqual({ show: { scenes, presets, mediaAssets } })
+    expect(args).toMatchObject({ show: { scenes, presets, mediaAssets } })
   })
 
   it("sends the project as it is now only outside a live", async () => {
@@ -180,20 +180,85 @@ describe("commands to the engine", () => {
   it("jumping to a scene during another one asks first", () => {
     snapshot({ isPlaying: true, currentSceneId: "one" })
     state().requestScene("two")
-    expect(state().sceneJumpRequest).toBe("two")
-    state().cancelSceneJump()
+    expect(state().jumpRequest).toEqual({ sceneId: "two" })
+    state().cancelJump()
     expect(commands("playback_play")).toHaveLength(0)
 
     state().requestScene("two")
-    state().confirmSceneJump()
+    state().confirmJump()
     expect(commands("playback_play")).toHaveLength(1)
-    expect(state().sceneJumpRequest).toBeNull()
+    expect(state().jumpRequest).toBeNull()
+  })
+
+  it("goes back to the last GO of the scene, once confirmed", () => {
+    project.current!.scenes[0].cues = [
+      { id: "a", trigger: { type: "go" }, actions: [] },
+      { id: "b", trigger: { type: "follow", delay: 5 }, actions: [] },
+    ]
+    snapshot({ isPlaying: true, currentSceneId: "one", cueIndex: 1 })
+    state().requestBack()
+    expect(commands("playback_go_to")).toHaveLength(0)
+    state().confirmJump()
+    expect(commands("playback_go_to")).toEqual([
+      ["playback_go_to", { sceneId: "one", cueIndex: 0 }],
+    ])
+    expect(commands("playback_play")).toHaveLength(0)
+
+    // Nothing before the first cue.
+    snapshot({ isPlaying: true, currentSceneId: "one", cueIndex: 0 })
+    state().requestBack()
+    expect(state().jumpRequest).toBeNull()
+  })
+
+  it("skips a wait only while one runs", async () => {
+    const at = { isPlaying: true, currentSceneId: "one", cueIndex: 1 }
+    snapshot({ ...at, waiting: { type: "go" } })
+    await state().skipWait()
+    expect(commands("playback_skip_wait")).toHaveLength(0)
+    snapshot({
+      ...at,
+      waiting: { type: "time", remainingMs: 900, totalMs: 1000 },
+    })
+    await state().skipWait()
+    expect(commands("playback_skip_wait")[0][1]).toEqual({
+      sceneId: "one",
+      cueIndex: 1,
+    })
+  })
+
+  it("starts the live at the cue reached before a crash, once", async () => {
+    usePlaybackStore.setState({ resumePoint: { sceneId: "two", cueIndex: 3 } })
+    await state().enterLive()
+    await state().enterLive()
+    expect(commands("playback_go_to")).toEqual([
+      ["playback_go_to", { sceneId: "two", cueIndex: 3 }],
+    ])
   })
 
   it("jumping to a scene when none runs plays it at once", () => {
     snapshot({ isPlaying: true, sceneEnded: true, currentSceneId: "one" })
     state().requestScene("two")
     expect(commands("playback_play")).toHaveLength(1)
+  })
+})
+
+describe("a projection that cannot be shown", () => {
+  const failure = { playId: 2, name: "Clip", reason: "unsupported" }
+
+  it("is reported and no longer listed", () => {
+    started("video", "clip", 2)
+    state().mediaFailed({ ...failure, stillPlaying: false })
+    expect(listed()).toEqual([])
+    expect(useNotificationStore.getState().notifications[0]).toMatchObject({
+      severity: "error",
+      title: expect.stringContaining("cannot be shown"),
+    })
+  })
+
+  it("stays listed while its sound plays", () => {
+    started("video", "clip", 2)
+    state().mediaFailed({ ...failure, stillPlaying: true })
+    expect(listed()).toEqual(["clip"])
   })
 })
 

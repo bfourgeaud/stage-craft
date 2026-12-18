@@ -4,13 +4,16 @@ import {
   isEmptyCue,
 } from "@/components/blocks/cue-info"
 import { DelayCountdown } from "@/components/blocks/delay-countdown"
+import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { LIVE_KEYS } from "@/hooks/use-keyboard-shortcuts"
+import { usePlaybackStore } from "@/lib/stores/playback-store"
 import { useProjectStore } from "@/lib/stores/project-store"
 import { cn } from "@/lib/utils"
 import {
   CheckCircle2,
   Clock,
+  FastForward,
   Flag,
   Hand,
   Info,
@@ -40,6 +43,8 @@ export function NowNextBanner({ info }: { info: LiveInfo }) {
     return index >= 0 ? scenes[index + 1] : undefined
   })
   const project = useProjectStore((s) => s.project)
+  const isCounting = usePlaybackStore((s) => s.waiting?.type === "time")
+  const skipWait = usePlaybackStore((s) => s.skipWait)
 
   let tone: keyof typeof TONES
   let icon: ReactNode
@@ -67,7 +72,23 @@ export function NowNextBanner({ info }: { info: LiveInfo }) {
       tone = "auto"
       icon = <Clock className="text-sky-500" />
       title = "Running on its own: nothing to do"
-      detail = <DelayCountdown />
+      detail = isCounting && (
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="max-w-md min-w-56 flex-1">
+            <DelayCountdown />
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void skipWait()}
+            title="Play the next cue without waiting"
+          >
+            <FastForward />
+            Skip the wait
+            <Kbd>{LIVE_KEYS.skipWait}</Kbd>
+          </Button>
+        </div>
+      )
       break
     case "paused":
       tone = "paused"

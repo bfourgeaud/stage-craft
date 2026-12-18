@@ -52,6 +52,8 @@ export interface DefaultSlice {
   saveAs: () => Promise<void>
   /** Resolves with true only if a project was actually opened. */
   open: () => Promise<boolean>
+  /** Same, for a file already known. */
+  openPath: (path: string) => Promise<boolean>
   autoLoadLast: () => Promise<void>
   exportPack: () => Promise<void>
   /** Resolves with true only if a project was actually imported and opened. */
@@ -285,6 +287,8 @@ export const createDefaultProjectSlice: ProjectStateCreator<DefaultSlice> = (
     if (!path || typeof path !== "string") return false
     return openFromPath(path, get)
   },
+
+  openPath: (path) => openFromPath(path, get),
 
   autoLoadLast: async () => {
     const lastPath = localStorage.getItem("last_project_path")

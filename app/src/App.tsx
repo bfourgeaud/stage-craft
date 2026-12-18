@@ -36,6 +36,7 @@ import { useCloseGuard } from "./hooks/use-close-guard"
 import { useDmxOutputChannels } from "./hooks/use-dmx-output-channels"
 import { useKeepAwake } from "./hooks/use-keep-awake"
 import { useKeyboardShortcuts } from "./hooks/use-keyboard-shortcuts"
+import { offerLiveResume } from "./lib/live-resume"
 import { offerRecovery, startAutosave } from "./lib/recovery"
 import { useDMXStore } from "./lib/stores/dmx-store"
 import { errorMessage, notify } from "./lib/stores/notification-store"
@@ -68,14 +69,21 @@ function App() {
 
   useEffect(() => startAutosave(), [])
 
-  // After a crash, offers to restore the unsaved changes of the last session.
+  // After a crash, offers to restore the unsaved changes of the last session,
+  // then to resume the show if it was live.
   useEffect(() => {
-    void offerRecovery().then((restored) => {
-      if (restored) {
-        setCurrentView("fixtures")
-        clear()
-      }
-    })
+    void offerRecovery()
+      .then((restored) => {
+        if (restored) {
+          setCurrentView("fixtures")
+          clear()
+        }
+        return offerLiveResume(() => {
+          setCurrentView("live")
+          clear()
+        })
+      })
+      .catch((error) => console.error("[Recovery] failed:", error))
   }, [clear])
 
   // Lock navigation when live mode is active and playing
@@ -224,6 +232,22 @@ function App() {
                       </span>
                       <kbd className="rounded bg-muted px-1.5 py-0.5 text-[10px]">
                         Space / &rarr;
+                      </kbd>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">
+                        Back to the last GO (asks first)
+                      </span>
+                      <kbd className="rounded bg-muted px-1.5 py-0.5 text-[10px]">
+                        &larr;
+                      </kbd>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">
+                        Skip the wait before a cue
+                      </span>
+                      <kbd className="rounded bg-muted px-1.5 py-0.5 text-[10px]">
+                        S
                       </kbd>
                     </div>
                     <div className="flex justify-between">

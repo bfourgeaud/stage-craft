@@ -59,6 +59,9 @@ Found in a code review of `src-tauri/src/dmx.rs` and the live view.
 - [x] `[app]` Global panic hook: write a crash report (Rust backtrace and frontend error) to the log folder; add a React error boundary so a UI crash never takes the live screen down. Done in `diagnostics.rs` and `error-boundary.tsx` (the fallback keeps blackout and emergency stop; the projection falls back to black and retries).
 - [x] `[app]` Persistent log file with rotation (`tauri-plugin-log` targets), including interface messages with timestamps. Add a "Open logs folder" menu item for support. Local time, 5 files of 10 MB kept; button in the sidebar.
 - [x] `[app]` Preload and decode audio when going live, so the first GO has no delay. Done in the live preparation dialog: network media copied to a local cache, sounds loaded in memory, images decoded in the projection window.
+- [x] `[app]` **Leaving the course of the show safely**: Back (←) and "Go to" on every cue, always confirmed, put the lights, the looping sounds and the projection as they are just before the cue, which then waits for GO. A delay can be skipped (S). A GO within 500 ms of another is ignored.
+- [x] `[app]` **Resume the show after a crash**: the position of the live is written to the disk at every cue, and offered at the next launch (`live_resume.rs`, `live-resume.ts`). Not kept: the light and sound masters, and the sounds played by hand.
+- [x] `[app]` **Unreadable projection media**: the videos are tried before the live, and a media that fails during the show is reported to the operator (`media-failed`).
 - [x] `[app]` Measure and display output health: real DMX frame rate, dropped frames, last message from the interface.
 - [ ] `[app]` Test with a long show (100+ scenes, 50+ media, several fixtures) and fix any UI slowdown.
 

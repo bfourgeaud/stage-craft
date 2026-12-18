@@ -1,4 +1,5 @@
 import type {
+  MediaFailedEvent,
   ShowMediaEvent,
   StopMediaEvent,
 } from "@/components/views/projection"
@@ -12,6 +13,7 @@ import { invoke } from "@tauri-apps/api/core"
 import { emit } from "@tauri-apps/api/event"
 import { create } from "zustand"
 import { Events } from "../constants"
+import { previousGo } from "../cue-nav"
 import { decompressUniverse } from "../dmx-utils"
 import { forPlayback } from "../live-media"
 import { openProjectionWindow, selectPlaybackScreen } from "../screen-utils"
@@ -102,8 +104,14 @@ interface PlaybackState extends PlaybackSnapshot {
     resolve: (monitor: MonitorDescriptor | undefined) => void
   } | null
 
-  /** A scene asked while another one runs, waiting for a confirmation. */
-  sceneJumpRequest: string | null
+  /**
+   * A jump waiting for a confirmation: to a scene, or with `cueIndex` to one
+   * of its cues.
+   */
+  jumpRequest: { sceneId: string; cueIndex?: number } | null
+
+  /** Where the live starts, after a crash (`live-resume.ts`). */
+  resumePoint: { sceneId: string; cueIndex: number } | null
 
   // Actions
   init: () => Promise<boolean>
@@ -122,8 +130,19 @@ interface PlaybackState extends PlaybackSnapshot {
   applyAction: (event: PlaybackActionEvent) => void
   /** Plays a scene, after a confirmation if another scene is running. */
   requestScene: (sceneId: string) => void
-  confirmSceneJump: () => void
-  cancelSceneJump: () => void
+  /** Gets ready for a cue, after a confirmation. */
+  requestCue: (sceneId: string, cueIndex: number) => void
+  /** Same, for the last GO of the scene. */
+  requestBack: () => void
+  confirmJump: () => void
+  cancelJump: () => void
+  /**
+   * Puts the stage as it is just before a cue, which then waits for GO. The
+   * number of cues stands for the end of the scene.
+   */
+  goToCue: (sceneId: string, cueIndex: number) => Promise<void>
+  /** Plays now the cue that counts down. */
+  skipWait: () => Promise<void>
   /** Blackout, sounds and projection stopped in Rust, then the playback state. */
   emergencyStop: () => void
   /** Lowers a sound (or fades the projection to black), then stops it. */
@@ -140,6 +159,8 @@ interface PlaybackState extends PlaybackSnapshot {
    * (`media-ended`): it no longer shows as playing.
    */
   mediaEnded: (type: "audio" | "video", playId: number) => void
+  /** The projection window cannot show a media (`media-failed`). */
+  mediaFailed: (failure: MediaFailedEvent) => void
 }
 
 /** Default length of the Fade out button. */
@@ -237,7 +258,8 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
   return {
     ...IDLE,
     waitingSince: 0,
-    sceneJumpRequest: null,
+    jumpRequest: null,
+    resumePoint: null,
     activeProcesses: [],
     monitorRequest: null,
     masterVolume: 100,
@@ -280,9 +302,26 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
     goLive: () => void useLivePrepStore.getState().start(),
 
     enterLive: async () => {
-      const { project } = useProjectStore.getState()
+      const { project, currentPath } = useProjectStore.getState()
       if (!project) return
-      await engine("playback_go_live", { show: showOf(project) })
+      const { resumePoint } = get()
+      set({ resumePoint: null })
+      const { connectedPort, interfaceInfo } = useDMXStore.getState()
+      const started = await engine("playback_go_live", {
+        show: showOf(project),
+        // Kept on disk, to resume the show after a crash.
+        session: {
+          projectPath: currentPath ?? null,
+          projectId: project.id,
+          projectName: project.name,
+          dmxPort: connectedPort,
+          dmxMode:
+            interfaceInfo?.kind === "enttec-open-dmx" ? "open-dmx" : "auto",
+        },
+      })
+      if (started && resumePoint) {
+        await get().goToCue(resumePoint.sceneId, resumePoint.cueIndex)
+      }
     },
 
     quit: async () => {
@@ -292,13 +331,13 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
       // Back to editing: presets must show on stage again.
       void useDMXStore.getState().blackout(false)
       // Even if the engine did not answer: never stuck on the live screen.
-      set({ ...IDLE, sceneJumpRequest: null })
+      set({ ...IDLE, jumpRequest: null })
     },
 
     play: async (sceneId) => {
       const { project } = useProjectStore.getState()
       if (!project) return
-      set({ sceneJumpRequest: null })
+      set({ jumpRequest: null })
       // During a live, the engine already has the show. Outside, it plays the
       // project as it is now.
       await engine("playback_play", {
@@ -311,11 +350,22 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
     resume: async () => void (await engine("playback_resume")),
 
     stop: async () => {
-      set({ sceneJumpRequest: null })
+      set({ jumpRequest: null })
       await engine("playback_stop")
     },
 
     goNext: async () => void (await engine("playback_go")),
+
+    goToCue: async (sceneId, cueIndex) =>
+      void (await engine("playback_go_to", { sceneId, cueIndex })),
+
+    skipWait: async () => {
+      const { currentSceneId: sceneId, cueIndex, waiting } = get()
+      if (sceneId === null || cueIndex === null || waiting?.type !== "time") {
+        return
+      }
+      await engine("playback_skip_wait", { sceneId, cueIndex })
+    },
 
     applySnapshot: (snapshot) =>
       set({ ...snapshot, waitingSince: performance.now() }),
@@ -364,6 +414,10 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
             p.type === type && (mediaId === null || p.mediaId === mediaId)
           switch (event.kind) {
             case "stopped":
+              // The engine fades to black: for the preview of the stage.
+              if (type === "light-preset") {
+                useDMXStore.getState().showUniverse(new Uint8Array(512))
+              }
               return removeProcesses(matches)
             case "fading-out":
               // `audio-ended` removes it at the end.
@@ -404,17 +458,33 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
 
     requestScene: (sceneId) => {
       const { isPlaying, sceneEnded } = get()
-      if (isPlaying && !sceneEnded) set({ sceneJumpRequest: sceneId })
+      if (isPlaying && !sceneEnded) set({ jumpRequest: { sceneId } })
       else void get().play(sceneId)
     },
 
-    confirmSceneJump: () => {
-      const sceneId = get().sceneJumpRequest
-      set({ sceneJumpRequest: null })
-      if (sceneId) void get().play(sceneId)
+    requestCue: (sceneId, cueIndex) =>
+      set({ jumpRequest: { sceneId, cueIndex } }),
+
+    requestBack: () => {
+      const { currentSceneId, cueIndex, sceneEnded } = get()
+      const cues = useProjectStore
+        .getState()
+        .project?.scenes.find((s) => s.id === currentSceneId)?.cues
+      if (!cues || currentSceneId === null) return
+      const next = sceneEnded ? cues.length : (cueIndex ?? 0)
+      const target = previousGo(cues, next)
+      if (target !== null) get().requestCue(currentSceneId, target)
     },
 
-    cancelSceneJump: () => set({ sceneJumpRequest: null }),
+    confirmJump: () => {
+      const request = get().jumpRequest
+      set({ jumpRequest: null })
+      if (!request) return
+      if (request.cueIndex === undefined) void get().play(request.sceneId)
+      else void get().goToCue(request.sceneId, request.cueIndex)
+    },
+
+    cancelJump: () => set({ jumpRequest: null }),
 
     emergencyStop: () => {
       // The Rust command does the work, whatever the state of this store.
@@ -528,6 +598,19 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
         return
       }
       removeProcesses((p) => p.type === type && p.playId === playId)
+    },
+
+    mediaFailed: ({ playId, name, reason, stillPlaying }) => {
+      notify({
+        severity: "error",
+        source: "video",
+        key: `projection-failed:${name}`,
+        title: stillPlaying
+          ? `"${name}" plays without its picture: the screen is black`
+          : `"${name}" cannot be shown: the screen is black`,
+        detail: `The show goes on. Cause: ${reason}.`,
+      })
+      if (!stillPlaying) get().mediaEnded("video", playId)
     },
 
     pauseMedia: async (asset: MediaAsset) => {

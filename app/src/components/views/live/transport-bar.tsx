@@ -22,6 +22,7 @@ import {
   Play,
   SkipForward,
   Square,
+  Undo2,
   Zap,
 } from "lucide-react"
 import type { LiveInfo } from "./use-live-status"
@@ -47,20 +48,24 @@ export function TransportBar({ info }: { info: LiveInfo }) {
   const isPaused = usePlaybackStore((s) => s.isPaused)
   const isPlaying = usePlaybackStore((s) => s.isPlaying)
   const isBlackout = useDMXStore((s) => s.isBlackout)
-  const { goNext, pause, resume, stop, emergencyStop, quit } =
+  // Something of the scene has already played.
+  const canGoBack = usePlaybackStore(
+    (s) => s.isPlaying && (s.sceneEnded || (s.cueIndex ?? 0) > 0),
+  )
+  const { goNext, requestBack, pause, resume, stop, emergencyStop, quit } =
     usePlaybackStore.getState()
 
   const canGo = info.go.kind !== "none"
   const label = goLabel(info)
 
   return (
-    <div className="flex flex-wrap items-center gap-3 border-b border-border bg-card px-4 py-3">
+    <div className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-4 py-3">
       <Button
         size="lg"
         onClick={goNext}
         disabled={!canGo}
         className={cn(
-          "h-auto min-w-56 justify-start gap-3 px-5 py-3 text-left",
+          "h-auto min-w-48 justify-start gap-3 px-5 py-3 text-left",
           canGo && info.status.kind === "cue" && "animate-pulse",
         )}
         title={`GO (${LIVE_KEYS.go} or ${LIVE_KEYS.goAlt})`}
@@ -85,6 +90,18 @@ export function TransportBar({ info }: { info: LiveInfo }) {
 
       <Button
         size="lg"
+        variant="outline"
+        onClick={requestBack}
+        disabled={!canGoBack}
+        title="Back to the last GO of this scene"
+      >
+        <Undo2 />
+        Back
+        <Kbd>{LIVE_KEYS.back}</Kbd>
+      </Button>
+
+      <Button
+        size="lg"
         variant={isPaused ? "default" : "outline"}
         onClick={isPaused ? resume : pause}
         disabled={!isPlaying}
@@ -105,7 +122,7 @@ export function TransportBar({ info }: { info: LiveInfo }) {
         Stop
       </Button>
 
-      <div className="ml-auto flex flex-wrap items-center gap-3">
+      <div className="ml-auto flex flex-wrap items-center gap-2">
         <Button
           size="lg"
           variant={isBlackout ? "destructive" : "outline"}

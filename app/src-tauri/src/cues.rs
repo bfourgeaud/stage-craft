@@ -23,6 +23,8 @@ pub struct Show {
 #[serde(rename_all = "camelCase")]
 pub struct Scene {
     pub id: String,
+    #[serde(default)]
+    pub name: String,
     pub auto_follow: bool,
     pub stop_media: bool,
     pub cues: Vec<Cue>,
@@ -30,6 +32,8 @@ pub struct Scene {
 
 #[derive(Deserialize, Clone, Debug)]
 pub struct Cue {
+    #[serde(default)]
+    pub id: String,
     pub trigger: CueTrigger,
     pub actions: Vec<CueAction>,
 }
@@ -131,11 +135,128 @@ pub fn seconds(value: f64) -> Duration {
     Duration::try_from_secs_f64(value).unwrap_or_default()
 }
 
+// --- What the show looks like at a cue ----------------------------------------
+
+/// An action of the show, and where it is.
+#[derive(Clone, Copy, Debug)]
+pub struct Played<'a> {
+    pub scene: usize,
+    pub cue: usize,
+    pub action: &'a CueAction,
+    /// Paused by a cue since.
+    pub held: bool,
+}
+
+/// What should be on stage, from the cues played.
+#[derive(Clone, Debug, Default)]
+pub struct StageState<'a> {
+    /// `None`: dark.
+    pub light: Option<Played<'a>>,
+    pub projection: Option<Played<'a>>,
+    /// Not stopped by a cue. One that plays once may be over.
+    pub sounds: Vec<Played<'a>>,
+}
+
+impl Show {
+    /// The stage just before a cue, had the show been played in order from its
+    /// beginning. Actions that cannot play (media removed…) are left out.
+    pub fn stage_before(&self, scene: usize, cue: usize) -> StageState<'_> {
+        let has_media = |id: &Option<String>| {
+            id.as_ref()
+                .is_some_and(|id| self.media_assets.iter().any(|a| &a.id == id))
+        };
+        let mut stage = StageState::default();
+
+        for (s, played) in self.scenes.iter().enumerate().take(scene + 1) {
+            if played.stop_media {
+                stage.sounds.clear();
+                stage.projection = None;
+            }
+            let cues = if s == scene { cue } else { played.cues.len() };
+            for (c, cue) in played.cues.iter().enumerate().take(cues) {
+                for action in &cue.actions {
+                    let this = Played {
+                        scene: s,
+                        cue: c,
+                        action,
+                        held: false,
+                    };
+                    match action {
+                        CueAction::LightPreset { preset_id, .. } => {
+                            let exists = preset_id
+                                .as_ref()
+                                .is_some_and(|id| self.presets.iter().any(|p| &p.id == id));
+                            if exists {
+                                stage.light = Some(this);
+                            }
+                        }
+                        CueAction::Audio {
+                            asset_id, action, ..
+                        } => {
+                            let concerns = |p: &Played| {
+                                asset_id
+                                    .as_ref()
+                                    .is_none_or(|id| id.is_empty() || p.asset_id() == Some(id))
+                            };
+                            match action {
+                                MediaAction::Play if has_media(asset_id) => {
+                                    stage.sounds.retain(|p| !concerns(p));
+                                    stage.sounds.push(this);
+                                }
+                                MediaAction::Play => {}
+                                MediaAction::Stop => stage.sounds.retain(|p| !concerns(p)),
+                                MediaAction::Pause | MediaAction::Resume => {
+                                    for sound in stage.sounds.iter_mut().filter(|p| concerns(p)) {
+                                        sound.held = *action == MediaAction::Pause;
+                                    }
+                                }
+                            }
+                        }
+                        CueAction::Video {
+                            mode,
+                            asset_id,
+                            action,
+                            ..
+                        } => match action {
+                            MediaAction::Play => {
+                                if *mode == ProjectionMode::Color || has_media(asset_id) {
+                                    stage.projection = Some(this);
+                                }
+                            }
+                            MediaAction::Stop => stage.projection = None,
+                            MediaAction::Pause | MediaAction::Resume => {
+                                if let Some(projection) = &mut stage.projection {
+                                    projection.held = *action == MediaAction::Pause;
+                                }
+                            }
+                        },
+                    }
+                }
+            }
+        }
+        stage
+    }
+}
+
+impl Played<'_> {
+    pub fn asset_id(&self) -> Option<&String> {
+        match self.action {
+            CueAction::Audio { asset_id, .. } | CueAction::Video { asset_id, .. } => {
+                asset_id.as_ref()
+            }
+            CueAction::LightPreset { .. } => None,
+        }
+    }
+}
+
 // --- Playing it ---------------------------------------------------------------
 
 /// Between the end of a scene and the one that follows it on its own, so that
 /// the end shows.
 const AUTO_FOLLOW_DELAY: Duration = Duration::from_millis(50);
+
+/// A GO this soon after another is a finger that bounced, not the next cue.
+pub const GO_GUARD: Duration = Duration::from_millis(500);
 
 /// A wait that only counts the time spent playing.
 #[derive(Clone, Copy, Debug)]
@@ -260,6 +381,8 @@ pub struct Runner {
     run: Option<Run>,
     /// The scene to play next, by position. Kept after a stop.
     next_scene: Option<usize>,
+    /// The last GO, or what must not be followed at once by one.
+    last_go: Option<Instant>,
 }
 
 impl Runner {
@@ -293,14 +416,17 @@ impl Runner {
 
     /// Plays a scene from its first cue. The one playing is dropped.
     pub fn play(&mut self, scene_id: &str) -> Result<(), String> {
-        let scene = self
-            .show
+        let scene = self.position_of(scene_id)?;
+        self.start(scene);
+        Ok(())
+    }
+
+    fn position_of(&self, scene_id: &str) -> Result<usize, String> {
+        self.show
             .scenes
             .iter()
             .position(|s| s.id == scene_id)
-            .ok_or("This scene is not in the show.")?;
-        self.start(scene);
-        Ok(())
+            .ok_or_else(|| "This scene is not in the show.".into())
     }
 
     fn start(&mut self, scene: usize) {
@@ -313,9 +439,16 @@ impl Runner {
         self.next_scene = Some(scene + 1).filter(|&next| next < self.show.scenes.len());
     }
 
-    /// Returns false when GO has nothing to do.
+    /// Returns false when GO has nothing to do, or comes too soon after
+    /// another one (`GO_GUARD`).
     pub fn go(&mut self, now: Instant) -> bool {
-        match self.go_action() {
+        let bounced = self
+            .last_go
+            .is_some_and(|last| now.saturating_duration_since(last) < GO_GUARD);
+        if bounced {
+            return false;
+        }
+        let done = match self.go_action() {
             GoAction::Cue => {
                 if let Some(run) = &mut self.run {
                     run.wait = Wait::Timer(Countdown::new(Duration::ZERO, now));
@@ -324,7 +457,68 @@ impl Runner {
             }
             GoAction::Scene { scene_id } => self.play(&scene_id).is_ok(),
             GoAction::None { .. } => false,
+        };
+        if done {
+            self.guard_go(now);
         }
+        done
+    }
+
+    /// No GO for a moment: the key that confirmed a jump, pressed twice, must
+    /// not also play a cue.
+    pub fn guard_go(&mut self, now: Instant) {
+        self.last_go = Some(now);
+    }
+
+    /// Gets ready for a cue, whatever its trigger: it waits for GO. After the
+    /// last one (`cue` is their number), the scene is over. Returns the
+    /// position of the scene.
+    pub fn go_to(&mut self, scene_id: &str, cue: usize) -> Result<usize, String> {
+        if !self.live {
+            return Err("The show is not live.".into());
+        }
+        let scene = self.position_of(scene_id)?;
+        let cues = self.show.scenes.get(scene).map_or(0, |s| s.cues.len());
+        if cue > cues {
+            return Err("This cue is not in the scene.".into());
+        }
+        self.start(scene);
+        self.run = Some(Run {
+            scene,
+            next: cue,
+            wait: if cue == cues {
+                Wait::Ended(None)
+            } else {
+                Wait::Go
+            },
+        });
+        Ok(scene)
+    }
+
+    /// Plays now the cue that was counting down. It is named: a click that
+    /// comes late never skips the delay of the cue after it.
+    pub fn skip_wait(&mut self, scene_id: &str, cue: usize, now: Instant) -> bool {
+        let Ok(scene) = self.position_of(scene_id) else {
+            return false;
+        };
+        match &mut self.run {
+            Some(run)
+                if !self.paused
+                    && run.scene == scene
+                    && run.next == cue
+                    && matches!(run.wait, Wait::Timer(_)) =>
+            {
+                run.wait = Wait::Timer(Countdown::new(Duration::ZERO, now));
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Where the live is: the scene, and the cue that plays next (the number of
+    /// cues once the scene is over).
+    pub fn position(&self) -> Option<(usize, usize)> {
+        self.run.filter(|_| self.live).map(|r| (r.scene, r.next))
     }
 
     /// Also without a scene playing: the media played by hand pause too.
@@ -502,11 +696,13 @@ mod tests {
     fn scene(id: &str, auto_follow: bool, triggers: &[f64]) -> Scene {
         Scene {
             id: id.into(),
+            name: id.to_uppercase(),
             auto_follow,
             stop_media: false,
             cues: triggers
                 .iter()
                 .map(|&t| Cue {
+                    id: String::new(),
                     trigger: if t == GO {
                         CueTrigger::Go
                     } else {
@@ -563,8 +759,8 @@ mod tests {
 
         assert!(r.go(t));
         assert_eq!(played(&mut r, t), [(0, 1), (0, 2)]);
-        assert!(r.go(t));
-        assert_eq!(played(&mut r, t), [(0, 3)]);
+        assert!(r.go(t + GO_GUARD));
+        assert_eq!(played(&mut r, t + GO_GUARD), [(0, 3)]);
         assert!(r.snapshot(t).scene_ended);
     }
 
@@ -681,9 +877,11 @@ mod tests {
         r.go(t);
         played(&mut r, t);
         assert_eq!(r.go_action(), GoAction::Cue);
+        let t = t + GO_GUARD;
         r.go(t);
         assert_eq!(played(&mut r, t), [(0, 0)]);
         assert_eq!(r.go_action(), start("b"));
+        let t = t + GO_GUARD;
         r.go(t);
         // A scene without cues is over at once.
         assert_eq!(played(&mut r, t), []);
@@ -718,6 +916,164 @@ mod tests {
         played(&mut r, t);
         assert_eq!(played(&mut r, t + Duration::from_secs(5)), [(1, 0)]);
         assert!(r.play("gone").is_err());
+    }
+
+    #[test]
+    fn a_go_that_bounces_plays_one_cue() {
+        let t = Instant::now();
+        let mut r = runner(true, vec![scene("a", false, &[GO, GO, GO])]);
+        assert!(r.go(t)); // Starts the scene.
+        played(&mut r, t);
+        let bounce = t + GO_GUARD - Duration::from_millis(1);
+        assert!(!r.go(bounce));
+        assert_eq!(played(&mut r, bounce), []);
+        assert_eq!(r.go_action(), GoAction::Cue);
+        assert!(r.go(t + GO_GUARD));
+        assert_eq!(played(&mut r, t + GO_GUARD), [(0, 0)]);
+    }
+
+    #[test]
+    fn a_go_that_did_nothing_does_not_hold_back_the_next() {
+        let t = Instant::now();
+        let mut r = runner(true, vec![scene("a", false, &[0.1, GO])]);
+        r.play("a").unwrap();
+        played(&mut r, t);
+        assert!(!r.go(t + Duration::from_millis(90)));
+        let due = t + Duration::from_millis(100);
+        assert_eq!(played(&mut r, due), [(0, 0)]);
+        assert!(r.go(due));
+    }
+
+    #[test]
+    fn go_to_a_cue_waits_for_go_whatever_its_trigger() {
+        let t = Instant::now();
+        let mut r = runner(
+            true,
+            vec![scene("a", false, &[0.0, 3.0, 0.0]), scene("b", false, &[])],
+        );
+        r.go_to("a", 1).unwrap();
+        assert_eq!(played(&mut r, t + Duration::from_secs(60)), []);
+        assert_eq!(r.snapshot(t).waiting, Some(Waiting::Go));
+        assert_eq!(r.position(), Some((0, 1)));
+        assert!(r.go(t));
+        assert_eq!(played(&mut r, t), [(0, 1), (0, 2)]);
+        assert_eq!(r.go_action(), start("b"));
+
+        // Back, also once the scene is over or while paused.
+        r.pause(t);
+        r.go_to("a", 0).unwrap();
+        assert!(!r.is_paused());
+        assert_eq!(r.go_action(), GoAction::Cue);
+    }
+
+    #[test]
+    fn go_to_the_end_of_a_scene_leads_to_the_next_one() {
+        let t = Instant::now();
+        let mut r = runner(
+            true,
+            vec![scene("a", false, &[GO]), scene("b", true, &[0.0])],
+        );
+        r.go_to("a", 1).unwrap();
+        // Even a scene that follows on its own: the operator decides.
+        assert_eq!(played(&mut r, t + Duration::from_secs(1)), []);
+        assert_eq!(r.go_action(), start("b"));
+        assert!(r.snapshot(t).scene_ended);
+    }
+
+    #[test]
+    fn go_to_refuses_what_is_not_there() {
+        let mut r = runner(true, vec![scene("a", false, &[GO])]);
+        r.play("a").unwrap();
+        assert!(r.go_to("a", 2).is_err());
+        assert!(r.go_to("gone", 0).is_err());
+        assert!(r.is_playing());
+        assert!(runner(false, vec![scene("a", false, &[GO])])
+            .go_to("a", 0)
+            .is_err());
+    }
+
+    #[test]
+    fn a_wait_can_be_skipped_once() {
+        let t = Instant::now();
+        let mut r = runner(true, vec![scene("a", false, &[30.0, 30.0, GO])]);
+        r.play("a").unwrap();
+        played(&mut r, t);
+        r.pause(t);
+        assert!(!r.skip_wait("a", 0, t));
+        r.resume(t);
+        assert!(r.skip_wait("a", 0, t));
+        assert_eq!(played(&mut r, t), [(0, 0)]);
+        // The second click of a double click is for a cue already played.
+        assert!(!r.skip_wait("a", 0, t));
+        assert_eq!(played(&mut r, t), []);
+        assert!(r.skip_wait("a", 1, t));
+        assert_eq!(played(&mut r, t), [(0, 1)]);
+        // A cue on GO is not a wait.
+        assert!(!r.skip_wait("a", 2, t));
+    }
+
+    /// (light, projection, sounds) before a cue, as the ids of their actions;
+    /// `*` marks what a cue paused.
+    fn stage(show: &Show, scene: usize, cue: usize) -> (String, String, Vec<String>) {
+        let id = |p: Played| {
+            let id = match p.action {
+                CueAction::LightPreset { id, .. }
+                | CueAction::Audio { id, .. }
+                | CueAction::Video { id, .. } => id,
+            };
+            format!("{id}{}", if p.held { "*" } else { "" })
+        };
+        let state = show.stage_before(scene, cue);
+        (
+            state.light.map(id).unwrap_or_default(),
+            state.projection.map(id).unwrap_or_default(),
+            state.sounds.into_iter().map(id).collect(),
+        )
+    }
+
+    #[test]
+    fn the_stage_before_a_cue_is_what_the_cues_before_it_left() {
+        let light = |id: &str, preset: &str| json!({ "type": "light-preset", "id": id, "presetId": preset });
+        let sound = |id: &str, asset: Option<&str>, action: &str| json!({ "type": "audio", "id": id, "assetId": asset, "volume": 1, "loop": true, "action": action });
+        let video = |id: &str, action: &str| json!({ "type": "video", "id": id, "mode": "color", "volume": 1, "loop": false, "action": action });
+        let cue =
+            |actions: serde_json::Value| json!({ "trigger": { "type": "go" }, "actions": actions });
+        let media = |id: &str| json!({ "id": id, "name": id, "type": "audio", "source": "local", "url": id });
+        let show: Show = serde_json::from_value(json!({
+            "scenes": [
+                { "id": "one", "autoFollow": false, "stopMedia": false, "cues": [
+                    cue(json!([light("dawn", "p"), sound("rain", Some("rain"), "play"), video("red", "play")])),
+                    cue(json!([light("broken", "deleted"), sound("wind", Some("wind"), "play"),
+                               sound("lost", Some("deleted"), "play")])),
+                    cue(json!([sound("x", Some("rain"), "pause"), video("y", "pause")])),
+                    cue(json!([sound("x", None, "resume"), sound("x", Some("wind"), "stop"), video("y", "stop")])),
+                ] },
+                { "id": "two", "autoFollow": false, "stopMedia": false, "cues": [cue(json!([light("noon", "p")]))] },
+                { "id": "three", "autoFollow": false, "stopMedia": true, "cues": [] },
+            ],
+            "presets": [{ "id": "p", "universe": {} }],
+            "mediaAssets": [media("rain"), media("wind")],
+        }))
+        .unwrap();
+
+        let expect = |light: &str, projection: &str, sounds: &[&str]| {
+            (
+                light.to_string(),
+                projection.to_string(),
+                sounds.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(stage(&show, 0, 0), expect("", "", &[]));
+        assert_eq!(stage(&show, 0, 1), expect("dawn", "red", &["rain"]));
+        assert_eq!(stage(&show, 0, 2), expect("dawn", "red", &["rain", "wind"]));
+        assert_eq!(
+            stage(&show, 0, 3),
+            expect("dawn", "red*", &["rain*", "wind"])
+        );
+        assert_eq!(stage(&show, 1, 0), expect("dawn", "", &["rain"]));
+        assert_eq!(stage(&show, 1, 1), expect("noon", "", &["rain"]));
+        // The scene itself stops the media when it starts.
+        assert_eq!(stage(&show, 2, 0), expect("noon", "", &[]));
     }
 
     #[test]
