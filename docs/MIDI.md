@@ -1,6 +1,6 @@
 # Contrôleurs MIDI : plan
 
-**État : planifié, rien n'est implémenté.** Ce document fixe les choix et le découpage, à valider avant de commencer.
+**État : planifié, rien n'est implémenté.** Ce document fixe les choix et le découpage.
 
 ## Objectif
 
@@ -128,8 +128,8 @@ Le lot 2 suffit pour un bouton GO physique. Le lot 4 dépend du matériel dispon
 
 L'OSC (crate `rosc`) ajoutera une autre entrée vers les **mêmes actions** : `/go`, `/pause`, `/blackout`, `/master/light 0.8`. Il faudra en plus un choix d'interface réseau, une désactivation par défaut et une liste d'appareils autorisés, car n'importe qui sur le réseau pourrait sinon lancer un cue.
 
-## À décider avant de commencer
+## Décisions
 
-1. **Quel contrôleur ?** Le modèle que tu as, ou que tu comptes acheter, fixe le premier mapping de départ et les tests. Sans matériel, un modèle simple à faders et boutons suffit pour les lots 1 à 3.
-2. **Arrêt d'urgence en appui long** (proposé), ou immédiat comme `Échap` ?
-3. **Master lumière à 0 en fin de fader :** équivalent à un noir progressif, en plus du blackout. Proposé : oui.
+1. **Contrôleur** : aucun pour l'instant. On vise un modèle simple, avec quelques faders et quelques boutons. Les lots 1 à 3 se testent avec un port virtuel ; le premier mapping de départ et le lot 4 attendent un vrai contrôleur.
+2. **Arrêt d'urgence** : appui long d'une seconde sur le contrôleur. `Échap` reste immédiat au clavier.
+3. **Master lumière** : en bas de course, le fader descend jusqu'au noir complet, en plus du blackout.
