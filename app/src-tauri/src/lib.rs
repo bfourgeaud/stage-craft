@@ -5,9 +5,12 @@ mod diagnostics;
 mod dmx;
 mod enttec;
 mod firmware_update;
+mod levels;
 mod live_media;
 mod live_resume;
 mod media;
+mod midi;
+mod midi_map;
 mod playback;
 mod power;
 mod project_file;
@@ -61,6 +64,7 @@ pub fn run() {
             // Reports the sounds played to the end (`audio-ended`).
             audio::spawn_end_watcher(app.handle().clone());
             app.manage(playback::PlaybackEngine::start(app.handle().clone())?);
+            app.manage(midi::Midi::start(app.handle().clone())?);
 
             if let Some(window) = app.get_webview_window("main") {
                 title_bar::apply_app_colors(&window);
@@ -86,7 +90,7 @@ pub fn run() {
             dmx::get_dmx_state,
             dmx::get_dmx_output,
             dmx::start_dmx_transition,
-            dmx::set_dmx_master,
+            dmx::set_dmx_master_channels,
             dmx::set_dmx_blackout,
             dmx::emergency_stop,
             dmx::set_dmx_output_channels,
@@ -110,7 +114,18 @@ pub fn run() {
             audio::fade_out_audio,
             audio::get_audio_progress,
             audio::set_volume_audio,
-            audio::set_master_volume,
+            levels::set_light_master,
+            levels::set_sound_master,
+            levels::get_levels,
+            midi::get_midi_state,
+            midi::midi_setup,
+            midi::midi_learn,
+            midi::midi_replace,
+            midi::midi_unbind,
+            midi::midi_forget,
+            midi::midi_set_confirming,
+            #[cfg(debug_assertions)]
+            midi::midi_simulate,
             audio::preload_audio,
             audio::clear_audio_preload,
             audio::check_audio_output,

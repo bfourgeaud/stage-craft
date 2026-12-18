@@ -10,18 +10,25 @@ import { Slider } from "@/components/ui/slider"
 import { masterChannels } from "@/lib/dmx-utils"
 import { flatChannels } from "@/lib/fixture-channels"
 import { useDMXStore } from "@/lib/stores/dmx-store"
+import { midiActionLabel, useMidiStore } from "@/lib/stores/midi-store"
 import { usePlaybackStore } from "@/lib/stores/playback-store"
 import { useProjectStore } from "@/lib/stores/project-store"
 import { invoke } from "@tauri-apps/api/core"
-import { ChevronDown, SlidersHorizontal } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  SlidersHorizontal,
+} from "lucide-react"
+import { useEffect, useMemo } from "react"
 
 /** Master light and sound levels; per-fixture faders folded away. */
 export function MasterControls() {
   const fixtures = useProjectStore((s) => s.project?.fixtures)
   const masterVolume = usePlaybackStore((s) => s.masterVolume)
   const setMasterVolume = usePlaybackStore((s) => s.setMasterVolume)
-  const [masterIntensity, setMasterIntensity] = useState(100)
+  const masterLight = usePlaybackStore((s) => s.masterLight)
+  const setMasterLight = usePlaybackStore((s) => s.setMasterLight)
 
   const channels = useMemo(
     () => fixtures?.flatMap(masterChannels) ?? [],
@@ -31,16 +38,13 @@ export function MasterControls() {
   // The master is applied by the Rust output thread, as a last stage just
   // before sending: it never touches the universe or a running fade.
   useEffect(() => {
-    invoke("set_dmx_master", {
-      percent: masterIntensity,
-      channels,
-    })
-  }, [masterIntensity, channels])
+    void invoke("set_dmx_master_channels", { channels })
+  }, [channels])
 
-  // The fader only exists during the live and starts at 100% when it comes back.
+  // The fader only exists during the live: no effect outside.
   useEffect(
     () => () => {
-      invoke("set_dmx_master", { percent: 100, channels: [] })
+      void invoke("set_dmx_master_channels", { channels: [] })
     },
     [],
   )
@@ -50,14 +54,15 @@ export function MasterControls() {
       <CardContent className="space-y-3">
         <LevelSlider
           label="Light master"
-          value={masterIntensity}
-          onChange={setMasterIntensity}
+          value={masterLight}
+          onChange={setMasterLight}
         />
         <LevelSlider
           label="Sound master"
           value={masterVolume}
           onChange={(v) => void setMasterVolume(v)}
         />
+        <WaitingFaders />
         <Collapsible>
           <CollapsibleTrigger asChild>
             <Button
@@ -79,6 +84,48 @@ export function MasterControls() {
       </CardContent>
     </Card>
   )
+}
+
+/** Nearer than this, the next move of the fader takes over. */
+const FADER_REACH = 2
+
+/** The volume, in percent, of the last sound started. */
+const useLastSoundLevel = () =>
+  usePlaybackStore((s) => {
+    const sounds = s.activeProcesses.filter(
+      (p) => p.type === "audio" && !p.fadingOut,
+    )
+    if (sounds.length === 0) return undefined
+    const last = sounds.reduce((a, b) =>
+      (b.playId ?? 0) > (a.playId ?? 0) ? b : a,
+    )
+    return Math.round((last.volume ?? 1) * 100)
+  })
+
+/** Faders of the controller that act only once they reach the level on screen. */
+function WaitingFaders() {
+  const waiting = useMidiStore((s) => s.waiting)
+  const levels: Partial<Record<string, number>> = {
+    "light-master": usePlaybackStore((s) => s.masterLight),
+    "sound-master": usePlaybackStore((s) => s.masterVolume),
+    "sound-volume": useLastSoundLevel(),
+  }
+
+  return waiting.map(({ action, position }) => {
+    const level = levels[action]
+    if (level === undefined || Math.abs(level - position) <= FADER_REACH) {
+      return null
+    }
+    const isBelow = position < level
+    const Arrow = isBelow ? ArrowUp : ArrowDown
+    return (
+      <p key={action} className="flex items-center gap-2 text-xs text-primary">
+        <Arrow className="size-4 shrink-0" />
+        {midiActionLabel(action)} fader at {position}%:{" "}
+        {isBelow ? "raise" : "lower"} it to {level}% to take over.
+      </p>
+    )
+  })
 }
 
 function LevelSlider({

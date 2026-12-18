@@ -86,6 +86,12 @@ export enum Events {
   PLAYBACK_STATE = "playback-state",
   /** Rust → main window: what a cue did (`playback.rs`, `ActionEvent`). */
   PLAYBACK_ACTION = "playback-action",
+  /** Rust → main window: masters changed elsewhere (`levels.rs`, `Levels`). */
+  LEVELS = "levels",
+  /** Rust → main window: controllers and their setup (`midi.rs`). */
+  MIDI_STATE = "midi-state",
+  /** Rust → main window: what a controller asks of the UI (`midi.rs`). */
+  MIDI_REQUEST = "midi-request",
   PROJECTION_READY = "projection-ready",
   SET_MEDIA_VOLUME = "set-media-volume",
   APP_NOTIFICATION = "app-notification",

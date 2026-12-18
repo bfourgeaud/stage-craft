@@ -129,4 +129,11 @@ export const masterChannels = (fixture: DMXFixture): MasterChannel[] => {
   )
 }
 
+/** The channels that set a fixture to a level, from 0 to 1. */
+export const fadeFixture = (fixture: DMXFixture, level: number) =>
+  masterChannels(fixture).map(({ channel, zero, full }) => ({
+    channel,
+    value: Math.round(zero + (full - zero) * level),
+  }))
+
 const FILTER_COLORS = new Set<ChannelType>(["cyan", "magenta", "yellow"])

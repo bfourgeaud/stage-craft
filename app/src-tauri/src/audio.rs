@@ -4,6 +4,7 @@
 
 use crate::cues::{seconds, Fade};
 use crate::dmx::{apply_easing, lock_or_recover};
+use crate::levels::SoundLevel;
 use rodio::{mixer::Mixer, source::Source, Decoder, DeviceSinkBuilder, MixerDeviceSink, Player};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -302,7 +303,7 @@ pub struct AudioHandler {
     /// the pre-show check says it.
     output: Option<AudioOutput>,
     players: Arc<Mutex<HashMap<String, AudioPlayer>>>,
-    pub master_volume: Arc<Mutex<f32>>,
+    master_volume: Arc<Mutex<f32>>,
     /// Files loaded before the show (still compressed), by path.
     preloaded: Arc<Mutex<HashMap<String, Arc<[u8]>>>>,
     /// Incremented by `stop_all_audio`: a sound still being opened when the
@@ -519,7 +520,7 @@ impl AudioHandler {
         };
         let play_id = self.next_play_id.fetch_add(1, Ordering::Relaxed);
         // Ordre des verrous : `master_volume` est lu (et relâché) AVANT de prendre
-        // `players`, comme dans `set_volume_audio`. `set_master_volume` les prend dans
+        // `players`, comme dans `set_volume`. `set_master` les prend dans
         // l'ordre master_volume -> players : les prendre à l'envers ici pourrait bloquer.
         let master = *lock_or_recover(&self.master_volume);
         let preloaded = lock_or_recover(&self.preloaded).get(path).cloned();
@@ -737,14 +738,44 @@ impl AudioHandler {
     }
 }
 
+impl AudioHandler {
+    /// From 0 to 1.
+    pub fn master(&self) -> f32 {
+        *lock_or_recover(&self.master_volume)
+    }
+
+    pub fn set_master(&self, volume: f32) {
+        let mut master = lock_or_recover(&self.master_volume);
+        *master = volume;
+        for p in lock_or_recover(&self.players).values() {
+            p.apply_volume(volume);
+        }
+    }
+
+    pub fn set_volume(&self, asset_id: &str, volume: f32) {
+        let master = self.master();
+        if let Some(p) = lock_or_recover(&self.players).get_mut(asset_id) {
+            p.base_volume = volume;
+            p.apply_volume(master);
+        }
+    }
+
+    /// The last sound started, unless it is over or on its way out.
+    pub fn last_sound(&self) -> Option<SoundLevel> {
+        lock_or_recover(&self.players)
+            .iter()
+            .filter(|(_, p)| !p.is_fading_out() && !p.player.empty())
+            .max_by_key(|(_, p)| p.play_id)
+            .map(|(id, p)| SoundLevel {
+                asset_id: id.clone(),
+                volume: p.base_volume,
+            })
+    }
+}
+
 #[tauri::command]
 pub fn set_volume_audio(asset_id: String, volume: f32, state: State<'_, AudioHandler>) {
-    let master = *lock_or_recover(&state.master_volume);
-    let mut players = lock_or_recover(&state.players);
-    if let Some(p) = players.get_mut(&asset_id) {
-        p.base_volume = volume;
-        p.apply_volume(master);
-    }
+    state.set_volume(&asset_id, volume);
 }
 
 /// Loads the files in memory, within `budget_bytes`, replacing the previous set,
@@ -807,18 +838,6 @@ pub async fn preload_audio(
 #[tauri::command]
 pub fn clear_audio_preload(state: State<'_, AudioHandler>) {
     lock_or_recover(&state.preloaded).clear();
-}
-
-#[tauri::command]
-pub fn set_master_volume(volume: f32, state: State<'_, AudioHandler>) {
-    let mut master_lock = lock_or_recover(&state.master_volume);
-    *master_lock = volume;
-
-    let players = lock_or_recover(&state.players);
-    for p in players.values() {
-        // Applique le nouveau calcul sur chaque player rodio
-        p.apply_volume(volume);
-    }
 }
 
 /// `opened`: the output opened at startup, with its name (if known) and

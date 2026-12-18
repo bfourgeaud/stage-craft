@@ -6,6 +6,7 @@
 //! the next launch, the show was interrupted, and the UI offers to resume it.
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 
+use crate::levels::Masters;
 use crate::project_file::write_atomic;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -41,6 +42,9 @@ pub struct LivePosition {
     pub cue_index: usize,
     /// Found again by its id if the project was changed since.
     pub cue_id: Option<String>,
+    /// Absent from the files written before the masters were kept.
+    #[serde(default)]
+    pub masters: Option<Masters>,
     /// Unix time in milliseconds.
     pub saved_at: u64,
 }
@@ -134,6 +138,10 @@ mod tests {
             scene_name: "Opening".into(),
             cue_index: 2,
             cue_id: Some("c".into()),
+            masters: Some(Masters {
+                light: 70,
+                sound: 100,
+            }),
             saved_at: 1,
         };
         write_to(&path, &position).unwrap();

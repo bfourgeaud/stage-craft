@@ -19,6 +19,7 @@ use crate::cues::{
     seconds, CueAction, Fade, MediaAction, Played, Position, ProjectionMode, Runner, Show, Snapshot,
 };
 use crate::dmx::{lock_or_recover, DmxManager};
+use crate::levels::{self, Masters};
 use crate::live_resume::{self, LivePosition, LiveSession};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -26,7 +27,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 // Same names as `Events` in `constants.ts`.
@@ -41,6 +42,9 @@ const UNIVERSE_SIZE: usize = 512;
 
 /// Seconds. How the stage goes to the state of the cue the operator jumps to.
 const JUMP_FADE: f64 = 1.0;
+
+/// A master on the move is written to the disk once it rests, or this often.
+const MASTERS_SAVE_DELAY: Duration = Duration::from_millis(300);
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "kebab-case")]
@@ -112,7 +116,7 @@ enum ActionEvent {
 trait Stage: Send + Sync + 'static {
     fn lights(&self, universe: Vec<u8>, fade: Option<&Fade>);
     fn emit(&self, event: &str, payload: Value);
-    fn master_volume(&self) -> f32;
+    fn masters(&self) -> Masters;
     /// Moves on at every `silence`; see `play_sound`.
     fn sound_generation(&self) -> u64;
     /// Opens and plays a file. Silent if every sound was stopped since
@@ -165,8 +169,8 @@ impl Stage for TauriStage {
         }
     }
 
-    fn master_volume(&self) -> f32 {
-        *lock_or_recover(&self.0.state::<AudioHandler>().master_volume)
+    fn masters(&self) -> Masters {
+        levels::masters(&self.0)
     }
 
     fn sound_generation(&self) -> u64 {
@@ -262,9 +266,17 @@ struct Shared {
     projected: Mutex<Option<String>>,
     /// Of the live, for `live_resume.rs`.
     session: Mutex<Option<LiveSession>>,
-    positions: Mutex<Sender<Option<LivePosition>>>,
+    positions: Mutex<Sender<Kept>>,
     /// The last (scene, cue) sent to `positions`.
     last_position: Mutex<Option<(usize, usize)>>,
+}
+
+/// What `live_resume.rs` keeps on the disk.
+enum Kept {
+    /// `None`: the live is over.
+    Position(Option<Box<LivePosition>>),
+    /// They moved. Read when they are written.
+    Masters,
 }
 
 impl Shared {
@@ -310,18 +322,19 @@ impl Shared {
             scene_name: current.name.clone(),
             cue_index: cue,
             cue_id: current.cues.get(cue).map(|c| c.id.clone()),
+            masters: None,
             saved_at: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64),
         };
-        let _ = lock_or_recover(&self.positions).send(Some(position));
+        let _ = lock_or_recover(&self.positions).send(Kept::Position(Some(Box::new(position))));
     }
 
     /// A live starts or ends: nothing to resume from the one before.
     fn set_session(&self, session: Option<LiveSession>) {
         *lock_or_recover(&self.session) = session;
         *lock_or_recover(&self.last_position) = None;
-        let _ = lock_or_recover(&self.positions).send(None);
+        let _ = lock_or_recover(&self.positions).send(Kept::Position(None));
     }
 
     fn set_projected(&self, action_id: Option<&str>) {
@@ -517,7 +530,7 @@ impl Shared {
                             "asset": asset,
                             "fadeIn": transition,
                             "loop": is_video && *looped,
-                            "volume": if is_video { volume * self.stage.master_volume() } else { 0.0 },
+                            "volume": if is_video { volume * f32::from(self.stage.masters().sound) / 100.0 } else { 0.0 },
                             "timestamp": play_id,
                         }),
                     );
@@ -839,11 +852,39 @@ fn run_events(shared: &Shared, events: Receiver<(&'static str, Value)>) {
 }
 
 /// Only the last position matters: a slow disk skips those in between.
-fn run_positions(shared: &Shared, positions: Receiver<Option<LivePosition>>) {
-    while let Ok(position) = positions.recv() {
-        let position = positions.try_iter().last().unwrap_or(position);
+fn run_positions(shared: &Shared, kept: Receiver<Kept>) {
+    let mut position: Option<Box<LivePosition>> = None;
+    while let Ok(mut news) = kept.recv() {
+        let until = Instant::now() + MASTERS_SAVE_DELAY;
+        let mut moved_on = false;
+        loop {
+            if let Kept::Position(at) = news {
+                position = at;
+                moved_on = true;
+            }
+            // A cue is written at once, a fader once it rests.
+            let next = if moved_on {
+                kept.try_recv().ok()
+            } else {
+                let left = until.saturating_duration_since(Instant::now());
+                kept.recv_timeout(left).ok()
+            };
+            match next {
+                Some(next) => news = next,
+                None => break,
+            }
+        }
+        let masters = Some(shared.stage.masters());
+        let before = position.as_mut().map(|p| {
+            let before = p.masters;
+            p.masters = masters;
+            before
+        });
+        if !moved_on && before.is_none_or(|before| before == masters) {
+            continue; // Not live, or back where they were.
+        }
         guarded("The live position", || {
-            shared.stage.save_position(position.as_ref());
+            shared.stage.save_position(position.as_deref());
         });
     }
 }
@@ -921,7 +962,7 @@ impl PlaybackEngine {
         })
     }
 
-    fn go(&self) {
+    pub fn go(&self) {
         if !self.change(|runner| runner.go(Instant::now())) {
             log::info!("[Playback] GO ignored: nothing to do, or pressed twice");
         }
@@ -946,20 +987,47 @@ impl PlaybackEngine {
         self.change(|runner| runner.skip_wait(scene_id, cue));
     }
 
-    fn pause(&self) {
+    /// Plays now the cue that counts down, if there is one.
+    pub fn skip_current_wait(&self) {
         self.change(|runner| {
-            if runner.pause(Instant::now()) {
-                self.shared.stage.pause_sounds(None);
-                self.shared.send(PAUSE_MEDIA, Value::Null);
-                for source in [Source::Audio, Source::Video] {
-                    self.shared.report(&ActionEvent::Paused {
-                        source,
-                        media_id: None,
-                        by_cue: false,
-                    });
-                }
+            if let Some(next) = runner.snapshot(Instant::now()).next {
+                runner.skip_wait(&next.scene_id, next.cue_index);
             }
         });
+    }
+
+    fn pause(&self) {
+        self.change(|runner| self.pause_stage(runner));
+    }
+
+    fn pause_stage(&self, runner: &mut Runner) {
+        if runner.pause(Instant::now()) {
+            self.shared.stage.pause_sounds(None);
+            self.shared.send(PAUSE_MEDIA, Value::Null);
+            for source in [Source::Audio, Source::Video] {
+                self.shared.report(&ActionEvent::Paused {
+                    source,
+                    media_id: None,
+                    by_cue: false,
+                });
+            }
+        }
+    }
+
+    pub fn toggle_pause(&self) {
+        self.change(|runner| {
+            if runner.is_paused() {
+                self.unpause(runner);
+            } else {
+                self.pause_stage(runner);
+            }
+        });
+    }
+
+    /// Kept with the position, to find them again after a crash. Never waits
+    /// for the engine: called from the main thread.
+    pub fn masters_changed(&self) {
+        let _ = lock_or_recover(&self.shared.positions).send(Kept::Masters);
     }
 
     fn resume(&self) {
@@ -1036,7 +1104,11 @@ pub fn playback_go_live(
     show: Show,
     session: Option<LiveSession>,
     engine: State<'_, PlaybackEngine>,
+    app: AppHandle,
 ) {
+    // Full light whatever the last live: `live-resume.ts` then sets its own.
+    levels::set_light(&app, 100);
+    levels::emit(&app);
     engine.go_live(show, session);
 }
 
@@ -1109,6 +1181,7 @@ mod tests {
     struct Log {
         calls: Mutex<Vec<String>>,
         generation: AtomicU64,
+        sound_master: AtomicU64,
         plays: AtomicU64,
         on_stage: Mutex<Vec<String>>,
         positions: Mutex<Vec<Option<(String, usize)>>>,
@@ -1138,8 +1211,11 @@ mod tests {
                 _ => self.note(event.to_string()),
             }
         }
-        fn master_volume(&self) -> f32 {
-            0.5
+        fn masters(&self) -> Masters {
+            Masters {
+                light: 100,
+                sound: self.0.sound_master.load(Ordering::SeqCst) as u8,
+            }
         }
         fn sound_generation(&self) -> u64 {
             self.0.generation.load(Ordering::SeqCst)
@@ -1520,7 +1596,7 @@ mod tests {
         go_live(&engine, show(false, &[follow(&[]), late]));
         press_go(&engine);
         settle_until_waiting(&engine);
-        engine.skip_wait("s", 1);
+        engine.skip_current_wait();
         wait_for(&log, "lights 255 in 2s");
     }
 
@@ -1549,6 +1625,44 @@ mod tests {
         engine.end_live();
         settle();
         assert_eq!(last(), Some(None));
+    }
+
+    #[test]
+    fn the_masters_are_kept_with_the_position() {
+        let (engine, log) = engine();
+        go_live(&engine, show(false, &[go(&[])]));
+        press_go(&engine);
+        settle();
+        let count = || log.positions.lock().unwrap().len();
+        let before = count();
+        // A fader on the move: one write, not one per step.
+        for level in 1..20 {
+            log.sound_master.store(level, Ordering::SeqCst);
+            engine.masters_changed();
+        }
+        std::thread::sleep(MASTERS_SAVE_DELAY + Duration::from_millis(100));
+        assert_eq!(count(), before + 1);
+        engine.masters_changed();
+        std::thread::sleep(MASTERS_SAVE_DELAY + Duration::from_millis(100));
+        assert_eq!(count(), before + 1, "nothing changed");
+        // The end of the live does not wait, and wins.
+        log.sound_master.store(50, Ordering::SeqCst);
+        engine.masters_changed();
+        engine.end_live();
+        settle();
+        assert_eq!(log.positions.lock().unwrap().last(), Some(&None));
+    }
+
+    #[test]
+    fn one_button_pauses_and_resumes() {
+        let (engine, log) = engine();
+        go_live(&engine, show(false, &[go(&[]), go(&[])]));
+        press_go(&engine);
+        settle_until_waiting(&engine);
+        engine.toggle_pause();
+        assert!(engine.snapshot().is_paused && has(&log, "pause all"));
+        engine.toggle_pause();
+        assert!(!engine.snapshot().is_paused && has(&log, "resume all"));
     }
 
     #[test]
