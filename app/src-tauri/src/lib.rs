@@ -1,10 +1,14 @@
+mod app_update;
 mod audio;
+mod cues;
 mod diagnostics;
 mod dmx;
 mod enttec;
 mod firmware_update;
 mod live_media;
+mod live_resume;
 mod media;
+mod playback;
 mod power;
 mod project_file;
 mod project_pack;
@@ -24,6 +28,7 @@ pub fn run() {
         .manage(DmxManager::new())
         .manage(audio::AudioHandler::new())
         .manage(power::KeepAwake::default())
+        .manage(app_update::AppUpdates::default())
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(tauri_plugin_log::log::LevelFilter::Info)
@@ -40,6 +45,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             match app.path().app_log_dir() {
                 Ok(log_dir) => diagnostics::install_panic_hook(log_dir),
@@ -54,6 +60,7 @@ pub fn run() {
             dmx::spawn_dmx_thread(app.state::<DmxManager>().inner(), app.handle().clone());
             // Reports the sounds played to the end (`audio-ended`).
             audio::spawn_end_watcher(app.handle().clone());
+            app.manage(playback::PlaybackEngine::start(app.handle().clone())?);
 
             if let Some(window) = app.get_webview_window("main") {
                 title_bar::apply_app_colors(&window);
@@ -65,6 +72,8 @@ pub fn run() {
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 log::info!("StageCraft closed");
+                // Closed on purpose: no show to resume at the next launch.
+                live_resume::save(window.app_handle(), None);
                 window.app_handle().exit(0);
             }
         })
@@ -83,13 +92,20 @@ pub fn run() {
             video::get_available_monitors,
             video::open_projection_window,
             video::close_projection_window,
+            playback::playback_go_live,
+            playback::playback_play,
+            playback::playback_go,
+            playback::playback_go_to,
+            playback::playback_skip_wait,
+            playback::playback_pause,
+            playback::playback_resume,
+            playback::playback_stop,
+            playback::playback_end_live,
+            playback::get_playback_state,
             audio::play_audio,
             audio::pause_audio,
             audio::resume_audio,
             audio::stop_audio,
-            audio::pause_all_audio,
-            audio::resume_all_audio,
-            audio::stop_all_audio,
             audio::fade_out_audio,
             audio::get_audio_progress,
             audio::set_volume_audio,
@@ -104,10 +120,16 @@ pub fn run() {
             project_file::write_recovery,
             project_file::read_recovery,
             project_file::clear_recovery,
+            live_resume::read_live_position,
+            live_resume::clear_live_position,
             project_pack::export_project_pack,
             project_pack::read_project_pack,
             project_pack::import_project_pack,
             power::set_keep_awake,
+            app_update::check_app_update,
+            app_update::download_app_update,
+            app_update::cancel_app_update,
+            app_update::install_app_update,
             diagnostics::report_frontend_error,
             diagnostics::open_logs_folder
         ])

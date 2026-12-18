@@ -5,13 +5,7 @@ import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { usePlaybackStore } from "@/lib/stores/playback-store"
 import { useProjectStore } from "@/lib/stores/project-store"
-import type {
-  AudioData,
-  MediaAsset,
-  MediaAssetType,
-  Scene,
-  VideoData,
-} from "@/lib/types"
+import type { MediaAsset, MediaAssetType, Scene } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import {
   Clapperboard,
@@ -37,10 +31,12 @@ const TYPE_ICONS: Record<MediaAssetType, typeof Music> = {
 /** Media used by the cues of a scene, in the order of the scene. */
 function mediaOfScene(scene: Scene | undefined, assets: MediaAsset[]) {
   const ids = new Set(
-    (scene?.nodes ?? [])
-      .filter((n) => n.type === "audio" || n.type === "video")
-      .map((n) => (n.data as AudioData | VideoData).assetId)
-      .filter((id): id is string => !!id),
+    (scene?.cues ?? [])
+      .flatMap((cue) => cue.actions)
+      .map((action) =>
+        action.type === "light-preset" ? undefined : action.assetId,
+      )
+      .filter((id) => !!id),
   )
   return assets.filter((a) => ids.has(a.id))
 }
@@ -51,17 +47,12 @@ function mediaOfScene(scene: Scene | undefined, assets: MediaAsset[]) {
  */
 // Same empty list at every render, so the lists below are not rebuilt for nothing.
 const NO_ASSETS: MediaAsset[] = []
-const NO_SCENES: Scene[] = []
 
 export function MediaBrowser({ info }: { info: LiveInfo }) {
   const assets = useProjectStore((s) => s.project?.mediaAssets) ?? NO_ASSETS
-  const scenes = useProjectStore((s) => s.project?.scenes) ?? NO_SCENES
   const [query, setQuery] = useState("")
 
-  const { go } = info
-  const sceneOfInterest =
-    info.scene ??
-    (go.kind === "scene" ? scenes.find((s) => s.id === go.sceneId) : undefined)
+  const sceneOfInterest = info.scene ?? info.next?.scene
 
   const lists = useMemo(() => {
     const words = query.trim().toLowerCase()

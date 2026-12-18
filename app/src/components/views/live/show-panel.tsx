@@ -2,47 +2,42 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { triggerOf } from "@/lib/cue-nav"
 import { usePlaybackStore } from "@/lib/stores/playback-store"
 import { useProjectStore } from "@/lib/stores/project-store"
-import type { Scene, StartData } from "@/lib/types"
+import type { Scene } from "@/lib/types"
 import { cn } from "@/lib/utils"
-import { FastForward, ListOrdered, Workflow } from "lucide-react"
+import { FastForward, ListChecks, ListOrdered } from "lucide-react"
+import { CueList } from "./cue-list"
 import { FillScrollArea } from "./fill-scroll-area"
-import { SceneGraph } from "./scene-graph"
 import type { LiveInfo } from "./use-live-status"
+
+const startsOnItsOwn = (scenes: Scene[], { id, cues }: Scene) =>
+  cues.length > 0 &&
+  triggerOf(scenes, { sceneId: id, cueIndex: 0 }).type === "follow"
 
 type SceneState = "playing" | "next" | "done" | "upcoming"
 
-function useSceneStates(info: LiveInfo) {
+function useSceneStates({ scene: current, next }: LiveInfo) {
   const scenes = useProjectStore((s) => s.project?.scenes) ?? []
-  const currentSceneId = usePlaybackStore((s) => s.currentSceneId)
-  const sceneEnded = usePlaybackStore((s) => s.sceneEnded)
-  const nextId = info.go.kind === "scene" ? info.go.sceneId : null
-  const currentIndex = scenes.findIndex((s) => s.id === currentSceneId)
+  const hasEnded = usePlaybackStore((s) => s.hasEnded)
+  const nextIndex = scenes.findIndex((s) => s.id === next?.scene.id)
 
   return (scene: Scene, index: number): SceneState => {
-    if (scene.id === currentSceneId && !sceneEnded) return "playing"
-    if (scene.id === nextId) return "next"
-    if (currentIndex >= 0 && index <= currentIndex) return "done"
-    return "upcoming"
+    if (hasEnded) return "done"
+    if (scene.id === current?.id) return "playing"
+    if (scene.id === next?.scene.id) return "next"
+    return index < nextIndex ? "done" : "upcoming"
   }
 }
 
-/** The scenes of the show: running order, and the graph of the scene. */
+/** The show: its scenes in order, and the list of all its cues. */
 export function ShowPanel({ info }: { info: LiveInfo }) {
   const scenes = useProjectStore((s) => s.project?.scenes) ?? []
   const requestScene = usePlaybackStore((s) => s.requestScene)
   const stateOf = useSceneStates(info)
-  const currentSceneId = usePlaybackStore((s) => s.currentSceneId)
-  const sceneEnded = usePlaybackStore((s) => s.sceneEnded)
-  const nextId = info.go.kind === "scene" ? info.go.sceneId : null
-  // The scene playing, or the one GO starts when none plays.
-  const focusId = (!sceneEnded && currentSceneId) || nextId || currentSceneId
-  // The graph shows the scene playing, or else the one GO will start.
-  const graphScene =
-    (!sceneEnded && info.scene) ||
-    scenes.find((s) => s.id === nextId) ||
-    info.scene
+  // The scene on stage, or the one GO starts when none plays.
+  const focusId = (info.scene ?? info.next?.scene)?.id
 
   return (
     <Card className="min-h-0 flex-[2] gap-0 py-0">
@@ -53,9 +48,9 @@ export function ShowPanel({ info }: { info: LiveInfo }) {
               <ListOrdered />
               Running order
             </TabsTrigger>
-            <TabsTrigger value="graph">
-              <Workflow />
-              Scene graph
+            <TabsTrigger value="cues">
+              <ListChecks />
+              Cues
             </TabsTrigger>
           </TabsList>
         </div>
@@ -70,6 +65,7 @@ export function ShowPanel({ info }: { info: LiveInfo }) {
                   scene={scene}
                   index={index}
                   state={stateOf(scene, index)}
+                  startsOnItsOwn={startsOnItsOwn(scenes, scene)}
                   onPlay={() => requestScene(scene.id)}
                 />
               ))}
@@ -78,10 +74,8 @@ export function ShowPanel({ info }: { info: LiveInfo }) {
           </FillScrollArea>
         </TabsContent>
 
-        <TabsContent value="graph" className="relative min-h-0">
-          <div className="absolute inset-0">
-            <SceneGraph scene={graphScene} />
-          </div>
+        <TabsContent value="cues" className="relative min-h-0">
+          <CueList info={info} />
         </TabsContent>
       </Tabs>
     </Card>
@@ -108,15 +102,15 @@ function RunningOrderRow({
   scene,
   index,
   state,
+  startsOnItsOwn,
   onPlay,
 }: {
   scene: Scene
   index: number
   state: SceneState
+  startsOnItsOwn: boolean
   onPlay: () => void
 }) {
-  const start = scene.nodes.find((n) => n.type === "start")?.data as
-    StartData | undefined
   const badge = STATE_BADGES[state]
 
   return (
@@ -135,16 +129,16 @@ function RunningOrderRow({
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-2 font-medium">
           <span className="truncate">{scene.name}</span>
-          {start?.autoFollow && (
+          {startsOnItsOwn && (
             <Badge variant="outline" className="shrink-0 gap-1 text-xs">
               <FastForward className="size-3" />
               Starts on its own
             </Badge>
           )}
         </p>
-        {start?.instructions?.trim() && (
+        {scene.instructions?.trim() && (
           <p className="truncate text-xs text-muted-foreground">
-            {start.instructions}
+            {scene.instructions}
           </p>
         )}
       </div>
@@ -155,7 +149,8 @@ function RunningOrderRow({
         size="sm"
         variant="ghost"
         onClick={onPlay}
-        title="Play this scene now"
+        disabled={scene.cues.length === 0}
+        title="Play the first cue of this scene now"
       >
         Play
       </Button>

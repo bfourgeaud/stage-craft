@@ -1,21 +1,29 @@
+import {
+  actionIcon,
+  describeAction,
+  describeEmptyCue,
+  isEmptyCue,
+  STOPS_MEDIA,
+} from "@/components/blocks/cue-info"
+import { DelayCountdown } from "@/components/blocks/delay-countdown"
+import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
-import { Progress } from "@/components/ui/progress"
 import { LIVE_KEYS } from "@/hooks/use-keyboard-shortcuts"
 import { usePlaybackStore } from "@/lib/stores/playback-store"
 import { useProjectStore } from "@/lib/stores/project-store"
-import type { SceneNode } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import {
-  CheckCircle2,
   Clock,
+  FastForward,
   Flag,
   Hand,
   Info,
+  Layers,
   PauseCircle,
   PlayCircle,
+  Square,
 } from "lucide-react"
 import type { ReactNode } from "react"
-import { describeNode, nodeIcon } from "./node-icon"
 import type { LiveInfo } from "./use-live-status"
 
 const TONES = {
@@ -27,40 +35,68 @@ const TONES = {
 } as const
 
 /**
- * Tells the operator, in plain words, what happens and what is expected:
- * act now, wait, resume, or start the next scene.
+ * Tells the operator, in plain words, what happens and what is expected: act
+ * now, wait or resume; and what the next cue does, whatever its scene.
  */
 export function NowNextBanner({ info }: { info: LiveInfo }) {
-  const { status, instructions } = info
-  const executionStack = usePlaybackStore((s) => s.executionStack)
+  const { status, scene, next } = info
   const project = useProjectStore((s) => s.project)
+  const isCounting = usePlaybackStore((s) => s.waiting?.type === "time")
+  const skipWait = usePlaybackStore((s) => s.skipWait)
 
   let tone: keyof typeof TONES
   let icon: ReactNode
   let title: ReactNode
   let detail: ReactNode = null
 
-  switch (status.kind) {
+  const line = next?.line && (
+    <p className="text-3xl leading-tight font-semibold">“{next.line}”</p>
+  )
+
+  switch (status) {
+    case "ready":
+      tone = "ready"
+      icon = <PlayCircle className="text-emerald-500" />
+      title = (
+        <>
+          Ready. Press GO <Kbd>{LIVE_KEYS.go}</Kbd> to start “{next?.scene.name}
+          ”{line && " on the line"}
+        </>
+      )
+      detail = line
+      break
     case "cue":
       tone = "action"
       icon = <Hand className="text-amber-500" />
       title = (
         <>
           YOUR CUE: press GO <Kbd>{LIVE_KEYS.go}</Kbd>
-          {status.lines.length > 0 && " on the line"}
+          {line ? " on the line" : " when it is time"}
         </>
       )
-      detail = status.lines.map((line) => (
-        <p key={line} className="text-3xl leading-tight font-semibold">
-          “{line}”
-        </p>
-      ))
+      detail = line
       break
     case "auto":
       tone = "auto"
       icon = <Clock className="text-sky-500" />
       title = "Running on its own: nothing to do"
-      detail = <DelayCountdown />
+      detail = isCounting && (
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="max-w-md min-w-56 flex-1">
+            <DelayCountdown />
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void skipWait()}
+            title="Play the next cue without waiting"
+          >
+            <FastForward />
+            Skip the wait
+            <Kbd>{LIVE_KEYS.skipWait}</Kbd>
+          </Button>
+        </div>
+      )
       break
     case "paused":
       tone = "paused"
@@ -72,42 +108,17 @@ export function NowNextBanner({ info }: { info: LiveInfo }) {
       )
       break
     case "ended":
-      tone = status.next ? "ready" : "done"
-      icon = status.next ? (
-        <CheckCircle2 className="text-emerald-500" />
-      ) : (
-        <Flag />
-      )
-      title = status.next ? (
-        <>
-          Scene over. Next: “{status.next.name}”. Press GO{" "}
-          <Kbd>{LIVE_KEYS.go}</Kbd> when it is time
-        </>
-      ) : (
-        "End of the show: the last scene is over"
-      )
-      break
-    case "ready":
-      tone = status.next ? "ready" : "done"
-      icon = <PlayCircle className="text-emerald-500" />
-      title = status.next ? (
-        <>
-          Ready. Press GO <Kbd>{LIVE_KEYS.go}</Kbd> to start “{status.next.name}
-          ”
-        </>
-      ) : (
-        "This show has no scene"
-      )
+      tone = "done"
+      icon = <Flag />
+      title = scene
+        ? "End of the show: the last cue has played"
+        : "Nothing left to play in this show"
       break
   }
 
-  const scene = status.kind === "ready" ? undefined : info.scene
-  const upcoming =
-    status.kind === "cue" || status.kind === "auto"
-      ? executionStack
-          .map((id) => scene?.nodes.find((n) => n.id === id))
-          .filter((n): n is SceneNode => !!n)
-      : []
+  const instructions = (
+    status === "ready" ? next?.scene : scene
+  )?.instructions?.trim()
 
   return (
     <div
@@ -130,7 +141,7 @@ export function NowNextBanner({ info }: { info: LiveInfo }) {
             {title}
           </p>
           {detail}
-          {instructions && status.kind !== "ready" && (
+          {instructions && (
             <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
               <Info className="mt-0.5 size-4 shrink-0" />
               {instructions}
@@ -139,38 +150,41 @@ export function NowNextBanner({ info }: { info: LiveInfo }) {
         </div>
       </div>
 
-      {upcoming.length > 0 && (
-        <div className="min-w-48 space-y-1">
+      {next && (
+        <div className="max-w-sm min-w-48 space-y-1">
           <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-            Then
+            {status === "cue" || status === "ready" ? "GO plays" : "Next"}
           </p>
-          {upcoming.map((node) => (
-            <p key={node.id} className="flex items-center gap-2 text-sm">
-              {nodeIcon(node)}
-              <span className="truncate">{describeNode(node, project)}</span>
+          {next.startsScene && status !== "ready" && (
+            <p className="flex items-center gap-2 text-sm font-semibold">
+              <Layers className="size-4 shrink-0" />
+              <span className="truncate">New scene: {next.scene.name}</span>
+            </p>
+          )}
+          {next.startsScene &&
+            next.scene.stopMedia &&
+            status !== "ready" &&
+            !isEmptyCue(next.cue) && (
+              <p className="flex items-center gap-2 text-sm">
+                <Square className="size-4 shrink-0" />
+                {STOPS_MEDIA}
+              </p>
+            )}
+          {next.cue.actions.map((action) => (
+            <p key={action.id} className="flex items-center gap-2 text-sm">
+              {actionIcon(action)}
+              <span className="truncate">
+                {describeAction(action, project)}
+              </span>
             </p>
           ))}
+          {isEmptyCue(next.cue) && (
+            <p className="text-sm text-muted-foreground">
+              {describeEmptyCue(next.scene, next.index)}
+            </p>
+          )}
         </div>
       )}
-    </div>
-  )
-}
-
-/** Reads the countdown itself: only it re-renders at every tick. */
-function DelayCountdown() {
-  const waitingFor = usePlaybackStore((s) => s.waitingFor)
-  if (waitingFor.type !== "time") return null
-  const remainingMs = waitingFor.remainingMs ?? 0
-  const totalMs = waitingFor.totalMs ?? 0
-  return (
-    <div className="flex max-w-md items-center gap-3">
-      <span className="font-mono text-2xl font-semibold tabular-nums">
-        {(remainingMs / 1000).toFixed(1)} s
-      </span>
-      <Progress
-        value={totalMs > 0 ? 100 - (remainingMs / totalMs) * 100 : 0}
-        className="h-2 flex-1"
-      />
     </div>
   )
 }

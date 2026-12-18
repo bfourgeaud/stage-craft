@@ -1,19 +1,19 @@
-import { SceneRun, type WaitingFor } from "@/lib/playback/scene-run"
+import type {
+  MediaFailedEvent,
+  ShowMediaEvent,
+  StopMediaEvent,
+} from "@/components/views/projection"
 import type {
   ActiveProcess,
-  AudioData,
-  LightPresetData,
   MediaAsset,
   MonitorDescriptor,
   Project,
-  SceneNode,
-  StartData,
-  VideoData,
 } from "@/lib/types"
 import { invoke } from "@tauri-apps/api/core"
 import { emit } from "@tauri-apps/api/event"
 import { create } from "zustand"
 import { Events } from "../constants"
+import { previousGo, type CuePosition } from "../cue-nav"
 import { decompressUniverse } from "../dmx-utils"
 import { forPlayback } from "../live-media"
 import { openProjectionWindow, selectPlaybackScreen } from "../screen-utils"
@@ -27,16 +27,75 @@ import {
 } from "./notification-store"
 import { useProjectStore } from "./project-store"
 
-export type { WaitingFor } from "@/lib/playback/scene-run"
+// The engine that plays the cues is in Rust (`playback.rs`, rules in
+// `cues.rs`). This store asks it to play, shows where it is
+// (`applySnapshot`), and lists what is on stage (`applyAction`).
 
-interface PlaybackState {
+/** What GO (Space, →) does now. `GoAction` in `cues.rs`. */
+export type GoAction =
+  | { kind: "cue" }
+  | { kind: "none"; reason: "not-live" | "paused" | "running" | "end-of-show" }
+
+/** What the next cue waits for. `Waiting` in `cues.rs`. */
+export type Waiting =
+  { type: "go" } | { type: "time"; remainingMs: number; totalMs: number }
+
+/** Where the show is. `Snapshot` in `cues.rs`. */
+export interface PlaybackSnapshot {
   isLive: boolean
+  /** Started, and not stopped since. Still true once every cue has played. */
   isPlaying: boolean
   isPaused: boolean
+  /** Every cue has played: those of the show, or of the scene tried out. */
+  hasEnded: boolean
+  /** The scene on stage: that of the last cue played. */
   currentSceneId: string | null
-  currentNodeId: string | null
-  startTime: number | null
-  executionStack: string[]
+  /** The cue that plays next, maybe in another scene. */
+  next: CuePosition | null
+  waiting: Waiting | null
+  go: GoAction
+}
+
+type ProcessType = ActiveProcess["type"]
+
+/** What the engine did on stage. `ActionEvent` in `playback.rs`. */
+export type PlaybackActionEvent =
+  | {
+      kind: "started"
+      actionId: string
+      type: ProcessType
+      label: string
+      mediaId: string | null
+      presetId: string | null
+      playId: number | null
+      volume: number
+      paused: boolean
+    }
+  | {
+      kind: "paused" | "resumed"
+      type: ProcessType
+      mediaId: string | null
+      /** False: with the whole show. */
+      byCue: boolean
+    }
+  | {
+      kind: "stopped" | "fading-out"
+      type: ProcessType
+      mediaId: string | null
+    }
+  | { kind: "cleared" }
+  | {
+      kind: "failed"
+      actionId: string
+      type: ProcessType
+      sceneId: string
+      cueIndex: number
+      message: string
+    }
+
+interface PlaybackState extends PlaybackSnapshot {
+  /** When `waiting` was received (`performance.now()`), for the countdown. */
+  waitingSince: number
   activeProcesses: ActiveProcess[]
 
   monitorRequest: {
@@ -44,44 +103,45 @@ interface PlaybackState {
     resolve: (monitor: MonitorDescriptor | undefined) => void
   } | null
 
-  // Waiting state for conditions/delays
-  waitingFor: WaitingFor
-  /** A manual trigger waits: Next (or →) goes on. */
-  awaitingTrigger: boolean
-  /** The trigger nodes waiting, to show their line to the operator. */
-  waitingTriggerIds: string[]
   /**
-   * Nodes of the current scene that started ("running") or are over
-   * ("done"), for the scene graph of the live view. Others are still ahead.
+   * A jump waiting for a confirmation: to a scene, or with `cueIndex` to one
+   * of its cues.
    */
-  nodeProgress: Record<string, NodeProgress>
-  /** The current scene went to its end and waits for the operator. */
-  sceneEnded: boolean
-  /**
-   * The scene GO starts when no scene runs: the one after the scene played,
-   * or the interrupted scene after a Stop. Null before the first scene.
-   */
-  nextSceneId: string | null
-  /** A scene asked while another one runs, waiting for a confirmation. */
-  sceneJumpRequest: string | null
+  jumpRequest: { sceneId: string; cueIndex?: number } | null
+
+  /** Where the live starts, after a crash (`live-resume.ts`). */
+  resumePoint: CuePosition | null
 
   // Actions
   init: () => Promise<boolean>
   goLive: () => void
-  quit: () => void
-  /** Plays a scene from its start node; the scene playing is cancelled. */
+  /** The preparation is over: hands the show to the engine. */
+  enterLive: () => Promise<void>
+  quit: () => Promise<void>
+  /** Plays the first cue of a scene now; the cues left before it do not play. */
   play: (sceneId: string) => Promise<void>
-  pause: () => void
-  resume: () => void
+  pause: () => Promise<void>
+  resume: () => Promise<void>
   stop: () => Promise<void>
-  goToNode: (nodeId: string) => void
-  triggerNext: () => void
-  /** The one GO of the live: see `goAction`. */
-  goNext: () => void
-  /** Plays a scene, after a confirmation if another scene is running. */
+  /** The one GO of the live: see `GoAction`. Rust decides what it does. */
+  goNext: () => Promise<void>
+  applySnapshot: (snapshot: PlaybackSnapshot) => void
+  applyAction: (event: PlaybackActionEvent) => void
+  /** Plays a scene, after a confirmation if that leaves cues out. */
   requestScene: (sceneId: string) => void
-  confirmSceneJump: () => void
-  cancelSceneJump: () => void
+  /** Gets ready for a cue, after a confirmation. */
+  requestCue: (sceneId: string, cueIndex: number) => void
+  /** Same, for the last GO, also in a scene before. */
+  requestBack: () => void
+  confirmJump: () => void
+  cancelJump: () => void
+  /**
+   * Puts the stage as it is just before a cue, which then waits for GO. The
+   * number of cues stands for the end of the scene.
+   */
+  goToCue: (sceneId: string, cueIndex: number) => Promise<void>
+  /** Plays now the cue that counts down. */
+  skipWait: () => Promise<void>
   /** Blackout, sounds and projection stopped in Rust, then the playback state. */
   emergencyStop: () => void
   /** Lowers a sound (or fades the projection to black), then stops it. */
@@ -98,61 +158,48 @@ interface PlaybackState {
    * (`media-ended`): it no longer shows as playing.
    */
   mediaEnded: (type: "audio" | "video", playId: number) => void
+  /** The projection window cannot show a media (`media-failed`). */
+  mediaFailed: (failure: MediaFailedEvent) => void
 }
-
-/** Pause before an auto-follow scene, so the end of a scene shows. */
-const AUTO_FOLLOW_DELAY_MS = 50
 
 /** Default length of the Fade out button. */
 export const DEFAULT_FADE_OUT_S = 3
 
-export type NodeProgress = "running" | "done"
+/** Nothing plays, outside a live. */
+const IDLE: PlaybackSnapshot = {
+  isLive: false,
+  isPlaying: false,
+  isPaused: false,
+  hasEnded: false,
+  currentSceneId: null,
+  next: null,
+  waiting: null,
+  go: { kind: "none", reason: "not-live" },
+}
 
-/** What GO (Next, Space, →) does now. */
-export type GoAction =
-  | { kind: "trigger" }
-  | { kind: "scene"; sceneId: string }
-  | { kind: "none"; reason: "not-live" | "paused" | "running" | "end-of-show" }
+/** What the engine needs, with the files prepared for the live. */
+const showOf = (project: Project) => ({
+  scenes: project.scenes,
+  presets: project.presets,
+  mediaAssets: project.mediaAssets.map(forPlayback),
+})
 
-type GoState = Pick<
-  PlaybackState,
-  | "isLive"
-  | "isPaused"
-  | "isPlaying"
-  | "awaitingTrigger"
-  | "sceneEnded"
-  | "nextSceneId"
->
-
-export function goAction(state: GoState, project: Project | null): GoAction {
-  if (!state.isLive) return { kind: "none", reason: "not-live" }
-  if (state.isPaused) return { kind: "none", reason: "paused" }
-  if (state.awaitingTrigger) return { kind: "trigger" }
-  // A scene running on its own (delays, cues): nothing to do.
-  if (state.isPlaying && !state.sceneEnded) {
-    return { kind: "none", reason: "running" }
+/** Asks the engine. Resolves with false if it could not, and says so. */
+const engine = async (command: string, args?: Record<string, unknown>) => {
+  try {
+    await invoke(command, args)
+    return true
+  } catch (error) {
+    notify({
+      severity: "error",
+      source: "system",
+      key: `playback:${command}`,
+      title: "The playback engine did not respond as expected",
+      detail: errorMessage(error),
+    })
+    return false
   }
-  const sceneId = state.sceneEnded
-    ? state.nextSceneId
-    : (state.nextSceneId ?? project?.scenes[0]?.id ?? null)
-  return sceneId
-    ? { kind: "scene", sceneId }
-    : { kind: "none", reason: "end-of-show" }
 }
-
-const sceneAfter = (project: Project, sceneId: string) => {
-  const index = project.scenes.findIndex((s) => s.id === sceneId)
-  return index < 0 ? null : (project.scenes[index + 1]?.id ?? null)
-}
-
-/** The scene playing. Only this run may change the playback state. */
-let currentRun: SceneRun | null = null
-
-/**
- * Counts the stops. A sound whose `play_audio` was still running when the
- * show was stopped would start after `stop_all_audio`: it is stopped at once.
- */
-let stopCount = 0
 
 /**
  * Playbacks that ended before being listed: a stop can be reported while
@@ -165,13 +212,10 @@ const MAX_ENDED_EARLY = 50
 let lastShowId = 0
 const newShowId = () => (lastShowId = Math.max(Date.now(), lastShowId + 1))
 
-const NODE_SOURCES: Record<SceneNode["type"], NotificationSource> = {
-  start: "system",
+const SOURCES: Record<ProcessType, NotificationSource> = {
   "light-preset": "dmx",
   audio: "audio",
   video: "video",
-  delay: "system",
-  trigger: "system",
 }
 
 export const usePlaybackStore = create<PlaybackState>((set, get) => {
@@ -209,195 +253,11 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
       activeProcesses: state.activeProcesses.filter((p) => !matches(p)),
     }))
 
-  const isMedia = (p: ActiveProcess) => p.type === "audio" || p.type === "video"
-
-  /** The cue of one node. Throws when it cannot be played. */
-  const performCue = async (node: SceneNode, project: Project) => {
-    switch (node.type) {
-      case "start": {
-        const data = node.data as StartData
-        if (data.stopMedia) {
-          await emit(Events.STOP_MEDIA)
-          await invoke("stop_all_audio")
-          removeProcesses(isMedia)
-        }
-        return
-      }
-
-      case "light-preset": {
-        const data = node.data as LightPresetData
-        const preset = project.presets.find((p) => p.id === data.presetId)
-        if (!preset) throw new Error("Its light preset no longer exists.")
-
-        // Reports its own errors: a lost interface must not stop the scene.
-        await useDMXStore
-          .getState()
-          .setUniverse(decompressUniverse(preset.universe), data.transition)
-
-        // Only one light preset at a time
-        addProcess(
-          {
-            nodeId: node.id,
-            type: data.type,
-            label: data.label,
-            startTime: Date.now(),
-          },
-          (p) => p.type === "light-preset",
-        )
-        return
-      }
-
-      case "audio": {
-        const data = node.data as AudioData
-        const asset = data.assetId
-          ? project.mediaAssets.find((a) => a.id === data.assetId)
-          : undefined
-        if (data.assetId && !asset) {
-          throw new Error("Its sound is no longer in the project.")
-        }
-
-        switch (data.action) {
-          case "play": {
-            if (!asset) throw new Error("No sound selected.")
-            const stopsBefore = stopCount
-            const playId = await invoke<number>("play_audio", {
-              assetId: asset.id,
-              path: forPlayback(asset).url,
-              volume: data.volume,
-              loopAsset: data.loop,
-            })
-            if (stopCount !== stopsBefore) {
-              await invoke("stop_audio", { assetId: asset.id })
-              return
-            }
-            addProcess(
-              {
-                nodeId: node.id,
-                mediaId: asset.id,
-                playId,
-                type: data.type,
-                label: data.label,
-                startTime: Date.now(),
-                isPaused: false,
-                volume: data.volume ?? 1,
-              },
-              (p) => p.mediaId === asset.id,
-            )
-            return
-          }
-          case "pause":
-            if (asset) {
-              await invoke("pause_audio", { assetId: asset.id })
-              updateProcesses((p) => p.mediaId === asset.id, { isPaused: true })
-            } else {
-              await invoke("pause_all_audio")
-              updateProcesses((p) => p.type === "audio", { isPaused: true })
-            }
-            return
-          case "stop":
-            if (asset) {
-              await invoke("stop_audio", { assetId: asset.id })
-              removeProcesses((p) => p.mediaId === asset.id)
-            } else {
-              await invoke("stop_all_audio")
-              removeProcesses((p) => p.type === "audio")
-            }
-            return
-        }
-        return
-      }
-
-      case "video": {
-        const data = node.data as VideoData
-        const mode = data.mode || "video"
-
-        switch (data.action) {
-          case "play": {
-            let projectionAsset: unknown
-            if (mode === "color") {
-              projectionAsset = {
-                type: "color",
-                value: data.color || "#000000",
-              }
-            } else {
-              const asset = project.mediaAssets.find(
-                (a) => a.id === data.assetId,
-              )
-              if (!asset) {
-                throw new Error(
-                  data.assetId
-                    ? "Its media is no longer in the project."
-                    : "No media selected.",
-                )
-              }
-              projectionAsset = forPlayback(asset)
-            }
-
-            const videoRelativeVol = data.volume ?? 1
-            const masterFactor = get().masterVolume / 100
-            const playId = newShowId()
-
-            await emit(Events.SHOW_MEDIA, {
-              asset: projectionAsset,
-              fadeIn: data.transition?.duration,
-              loop: mode === "video" ? data.loop : false,
-              volume: mode === "video" ? videoRelativeVol * masterFactor : 0,
-              timestamp: playId,
-            })
-
-            // Only one projector output at a time
-            addProcess(
-              {
-                nodeId: node.id,
-                mediaId: mode !== "color" ? data.assetId : undefined,
-                playId,
-                type: data.type,
-                label: data.label,
-                startTime: Date.now(),
-                isPaused: false,
-                volume: mode === "video" ? videoRelativeVol : 1,
-              },
-              (p) => p.type === "video",
-            )
-            return
-          }
-          case "pause":
-            if (mode === "video") {
-              await emit(Events.PAUSE_MEDIA)
-              updateProcesses((p) => p.type === "video", { isPaused: true })
-            }
-            return
-          case "stop":
-            await emit(Events.STOP_MEDIA)
-            removeProcesses((p) => p.type === "video")
-            return
-        }
-        return
-      }
-    }
-  }
-
-  /** Ends the scene playing, if any, without touching the stage. */
-  const cancelRun = () => {
-    currentRun?.cancel()
-    currentRun = null
-  }
-
   return {
-    isLive: false,
-    isPlaying: false,
-    isPaused: false,
-    currentSceneId: null,
-    currentNodeId: null,
-    startTime: null,
-    waitingFor: { type: null },
-    awaitingTrigger: false,
-    waitingTriggerIds: [],
-    nodeProgress: {},
-    sceneEnded: false,
-    nextSceneId: null,
-    sceneJumpRequest: null,
-    executionStack: [],
+    ...IDLE,
+    waitingSince: 0,
+    jumpRequest: null,
+    resumePoint: null,
     activeProcesses: [],
     monitorRequest: null,
     masterVolume: 100,
@@ -439,209 +299,186 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
     // opens the projection window, then sets `isLive`.
     goLive: () => void useLivePrepStore.getState().start(),
 
-    quit: () =>
-      get()
-        .stop()
-        .finally(() => {
-          invoke("close_projection_window")
-          releaseLiveMedia()
-          // Back to editing: presets must show on stage again.
-          useDMXStore.getState().blackout(false)
-          // The next live starts again from the first scene.
-          set({
-            isLive: false,
-            sceneEnded: false,
-            nextSceneId: null,
-            sceneJumpRequest: null,
-          })
-        }),
+    enterLive: async () => {
+      const { project, currentPath } = useProjectStore.getState()
+      if (!project) return
+      const { resumePoint } = get()
+      set({ resumePoint: null })
+      const { connectedPort, interfaceInfo } = useDMXStore.getState()
+      const started = await engine("playback_go_live", {
+        show: showOf(project),
+        // Kept on disk, to resume the show after a crash.
+        session: {
+          projectPath: currentPath ?? null,
+          projectId: project.id,
+          projectName: project.name,
+          dmxPort: connectedPort,
+          dmxMode:
+            interfaceInfo?.kind === "enttec-open-dmx" ? "open-dmx" : "auto",
+        },
+      })
+      if (started && resumePoint) {
+        await get().goToCue(resumePoint.sceneId, resumePoint.cueIndex)
+      }
+    },
+
+    quit: async () => {
+      await engine("playback_end_live")
+      invoke("close_projection_window").catch(() => {})
+      releaseLiveMedia()
+      // Back to editing: presets must show on stage again.
+      void useDMXStore.getState().blackout(false)
+      // Even if the engine did not answer: never stuck on the live screen.
+      set({ ...IDLE, jumpRequest: null })
+    },
 
     play: async (sceneId) => {
-      const project = useProjectStore.getState().project
-      const scene = project?.scenes.find((s) => s.id === sceneId)
-      if (!project || !scene) return
-
-      if (!scene.nodes.some((n) => n.type === "start")) {
-        notify({
-          severity: "error",
-          source: "system",
-          title: `Scene "${scene.name}" has no start node`,
-        })
-        return
-      }
-
-      cancelRun()
-      const run = new SceneRun(scene, {
-        perform: (node) => performCue(node, project),
-        onNode: (node, next) => {
-          if (currentRun !== run) return
-          set((state) => ({
-            currentNodeId: node.id,
-            executionStack: next,
-            nodeProgress: { ...state.nodeProgress, [node.id]: "running" },
-          }))
-        },
-        onNodeEnd: (node) => {
-          if (currentRun !== run) return
-          set((state) => ({
-            nodeProgress: { ...state.nodeProgress, [node.id]: "done" },
-          }))
-        },
-        onWait: (waitingFor) => {
-          if (currentRun !== run) return
-          set({ waitingFor })
-        },
-        onTriggerChange: (waitingNodeIds) => {
-          if (currentRun !== run) return
-          set({
-            awaitingTrigger: waitingNodeIds.length > 0,
-            waitingTriggerIds: waitingNodeIds,
-          })
-        },
-        onError: (node, error) => {
-          console.error(
-            `[Playback] Cue ${node.type} (${node.id}) failed`,
-            error,
-          )
-          notify({
-            severity: "error",
-            source: NODE_SOURCES[node.type],
-            key: `cue-failed:${node.id}`,
-            title: `Cue "${node.data.label}" of "${scene.name}" failed, the scene goes on`,
-            detail: errorMessage(error),
-          })
-        },
+      const { project } = useProjectStore.getState()
+      if (!project) return
+      set({ jumpRequest: null })
+      // During a live, the engine already has the show. Outside, it plays the
+      // project as it is now.
+      await engine("playback_play", {
+        sceneId,
+        show: get().isLive ? null : showOf(project),
       })
-      currentRun = run
-
-      set({
-        isPlaying: true,
-        isPaused: false,
-        currentSceneId: sceneId,
-        currentNodeId: null,
-        executionStack: [],
-        waitingFor: { type: null },
-        awaitingTrigger: false,
-        waitingTriggerIds: [],
-        nodeProgress: {},
-        sceneEnded: false,
-        nextSceneId: sceneAfter(project, sceneId),
-        sceneJumpRequest: null,
-        startTime: Date.now(),
-      })
-
-      console.log(`[Playback] Starting scene: ${scene.name}`)
-      let completed: boolean
-      try {
-        completed = await run.run()
-      } catch (e) {
-        // Not expected: SceneRun reports the errors of the cues.
-        console.error("[Playback] Scene engine error", e)
-        completed = false
-      }
-      if (!completed || currentRun !== run) return
-
-      console.log(`[Playback] Scene finished: ${scene.name}`)
-      set({
-        currentNodeId: null,
-        executionStack: [],
-        waitingFor: { type: null },
-        sceneEnded: true,
-      })
-
-      // Live only: auto-follow on the next scene. Otherwise stay "playing".
-      if (!get().isLive) return
-      const nextScene = project.scenes[project.scenes.indexOf(scene) + 1]
-      const nextStart = nextScene?.nodes.find((n) => n.type === "start")
-      if (!(nextStart?.data as StartData | undefined)?.autoFollow) return
-
-      console.log(`[Playback] Auto-following to next scene: ${nextScene.name}`)
-      await new Promise((resolve) => setTimeout(resolve, AUTO_FOLLOW_DELAY_MS))
-      // A stop, a pause or another scene in the meantime wins.
-      if (currentRun !== run || get().isPaused) return
-      return get().play(nextScene.id)
     },
 
-    pause: () => {
-      currentRun?.pause()
-      set((state) => ({
-        isPaused: true,
-        activeProcesses: state.activeProcesses.map((p) =>
-          isMedia(p) ? { ...p, isPaused: true } : p,
-        ),
-      }))
-      invoke("pause_all_audio")
-      emit(Events.PAUSE_MEDIA)
-      console.log("Playback paused")
-    },
-
-    resume: () => {
-      currentRun?.resume()
-      set((state) => ({
-        isPaused: false,
-        activeProcesses: state.activeProcesses.map((p) =>
-          isMedia(p) ? { ...p, isPaused: false } : p,
-        ),
-      }))
-      invoke("resume_all_audio")
-      emit(Events.PLAY_MEDIA)
-      console.log("Playback resumed")
-    },
+    pause: async () => void (await engine("playback_pause")),
+    resume: async () => void (await engine("playback_resume")),
 
     stop: async () => {
-      stopCount++
-      cancelRun()
-      // GO then plays again the scene that was interrupted.
-      const { isPlaying, sceneEnded, currentSceneId, nextSceneId } = get()
-      const interrupted = isPlaying && !sceneEnded ? currentSceneId : null
-
-      // Stop all audio/video
-      invoke("stop_all_audio")
-      await emit(Events.STOP_MEDIA)
-
-      // Lights out as a state, not as the blackout override: the next scene
-      // played lights the stage normally.
-      useDMXStore.getState().setUniverse(new Uint8Array(512).fill(0))
-
-      set({
-        isPlaying: false,
-        isPaused: false,
-        currentSceneId: null,
-        currentNodeId: null,
-        startTime: null,
-        waitingFor: { type: null },
-        awaitingTrigger: false,
-        waitingTriggerIds: [],
-        nodeProgress: {},
-        sceneEnded: false,
-        nextSceneId: interrupted ?? nextSceneId,
-        sceneJumpRequest: null,
-        executionStack: [],
-        activeProcesses: [],
-      })
-
-      console.log("Playback stopped")
+      set({ jumpRequest: null })
+      await engine("playback_stop")
     },
 
-    goNext: () => {
-      const action = goAction(get(), useProjectStore.getState().project)
-      if (action.kind === "trigger") get().triggerNext()
-      else if (action.kind === "scene") void get().play(action.sceneId)
+    goNext: async () => void (await engine("playback_go")),
+
+    goToCue: async (sceneId, cueIndex) =>
+      void (await engine("playback_go_to", { sceneId, cueIndex })),
+
+    skipWait: async () => {
+      const { next, waiting } = get()
+      if (!next || waiting?.type !== "time") return
+      await engine("playback_skip_wait", { ...next })
+    },
+
+    applySnapshot: (snapshot) =>
+      set({ ...snapshot, waitingSince: performance.now() }),
+
+    applyAction: (event) => {
+      switch (event.kind) {
+        case "started": {
+          const { type, mediaId, playId, presetId } = event
+          if (type === "light-preset") {
+            const preset = useProjectStore
+              .getState()
+              .project?.presets.find((p) => p.id === presetId)
+            // Already sent by Rust: only for the preview of the stage.
+            if (preset) {
+              useDMXStore
+                .getState()
+                .showUniverse(decompressUniverse(preset.universe))
+            }
+          }
+          addProcess(
+            {
+              actionId: event.actionId,
+              mediaId: mediaId ?? undefined,
+              presetId: presetId ?? undefined,
+              playId: playId ?? undefined,
+              type,
+              label: event.label,
+              startTime: Date.now(),
+              isPaused: event.paused,
+              volume: event.volume,
+            },
+            // One light preset and one projection at a time; one playback of
+            // each sound.
+            type === "audio"
+              ? (p) => p.mediaId === mediaId
+              : (p) => p.type === type,
+          )
+          return
+        }
+        case "paused":
+        case "resumed":
+        case "fading-out":
+        case "stopped": {
+          const { type, mediaId } = event
+          const matches = (p: ActiveProcess) =>
+            p.type === type && (mediaId === null || p.mediaId === mediaId)
+          switch (event.kind) {
+            case "stopped":
+              // The engine fades to black: for the preview of the stage.
+              if (type === "light-preset") {
+                useDMXStore.getState().showUniverse(new Uint8Array(512))
+              }
+              return removeProcesses(matches)
+            case "fading-out":
+              // `audio-ended` removes it at the end.
+              return updateProcesses(matches, { fadingOut: true })
+            case "paused":
+              return updateProcesses(
+                matches,
+                event.byCue
+                  ? { isPaused: true, isHeld: true }
+                  : { isPaused: true },
+              )
+            case "resumed":
+              return updateProcesses(
+                (p) => matches(p) && (event.byCue || !p.isHeld),
+                { isPaused: false, isHeld: false },
+              )
+          }
+          return
+        }
+        case "cleared":
+          set({ activeProcesses: [] })
+          useDMXStore.getState().showUniverse(new Uint8Array(512))
+          return
+        case "failed": {
+          const scene = useProjectStore
+            .getState()
+            .project?.scenes.find((s) => s.id === event.sceneId)
+          notify({
+            severity: "error",
+            source: SOURCES[event.type],
+            key: `cue-failed:${event.actionId}`,
+            title: `Cue ${event.cueIndex + 1} of "${scene?.name ?? "?"}" failed, the show goes on`,
+            detail: event.message,
+          })
+        }
+      }
     },
 
     requestScene: (sceneId) => {
-      const { isPlaying, sceneEnded } = get()
-      if (isPlaying && !sceneEnded) set({ sceneJumpRequest: sceneId })
+      const { isPlaying, hasEnded, next } = get()
+      const isNext = next?.sceneId === sceneId && next.cueIndex === 0
+      if (isPlaying && !hasEnded && !isNext) set({ jumpRequest: { sceneId } })
       else void get().play(sceneId)
     },
 
-    confirmSceneJump: () => {
-      const sceneId = get().sceneJumpRequest
-      set({ sceneJumpRequest: null })
-      if (sceneId) void get().play(sceneId)
+    requestCue: (sceneId, cueIndex) =>
+      set({ jumpRequest: { sceneId, cueIndex } }),
+
+    requestBack: () => {
+      const { isPlaying, next } = get()
+      const scenes = useProjectStore.getState().project?.scenes
+      if (!scenes || !isPlaying) return
+      const target = previousGo(scenes, next)
+      if (target) get().requestCue(target.sceneId, target.cueIndex)
     },
 
-    cancelSceneJump: () => set({ sceneJumpRequest: null }),
+    confirmJump: () => {
+      const request = get().jumpRequest
+      set({ jumpRequest: null })
+      if (!request) return
+      if (request.cueIndex === undefined) void get().play(request.sceneId)
+      else void get().goToCue(request.sceneId, request.cueIndex)
+    },
+
+    cancelJump: () => set({ jumpRequest: null }),
 
     emergencyStop: () => {
       // The Rust command does the work, whatever the state of this store.
@@ -663,7 +500,9 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
           // Removed by `audio-ended` when the fade is over.
           updateProcesses((p) => p.mediaId === asset.id, { fadingOut: true })
         } else {
-          await emit(Events.STOP_MEDIA, { fadeOut: seconds })
+          await emit(Events.STOP_MEDIA, {
+            fadeOut: { duration: seconds, easing: "linear" },
+          } satisfies StopMediaEvent)
           removeProcesses((p) => p.type === "video")
         }
       } catch (error) {
@@ -674,14 +513,6 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
           detail: errorMessage(error),
         })
       }
-    },
-
-    goToNode: (nodeId) => {
-      set({ currentNodeId: nodeId })
-    },
-
-    triggerNext: () => {
-      if (currentRun?.trigger()) console.log("Trigger next")
     },
 
     playMedia: async (asset: MediaAsset) => {
@@ -696,7 +527,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
           })
           addProcess(
             {
-              nodeId: `live-${asset.id}`,
+              actionId: `live-${asset.id}`,
               mediaId: asset.id,
               playId,
               type: "audio",
@@ -713,20 +544,20 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
         // Video or image: the projection window must be open.
         if (!get().isLive) {
           if (!(await get().init())) return
-          set({ isLive: true })
+          await get().enterLive()
         }
         const masterFactor = get().masterVolume / 100
         const playId = newShowId()
         await emit(Events.SHOW_MEDIA, {
           asset: forPlayback(asset),
-          fadeIn: 0.5,
+          fadeIn: { duration: 0.5, easing: "linear" },
           loop: false,
           volume: asset.type === "video" ? initialVol * masterFactor : 0,
           timestamp: playId,
-        })
+        } satisfies ShowMediaEvent)
         addProcess(
           {
-            nodeId: `live-${asset.id}`,
+            actionId: `live-${asset.id}`,
             mediaId: asset.id,
             playId,
             type: "video",
@@ -763,23 +594,48 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
       removeProcesses((p) => p.type === type && p.playId === playId)
     },
 
+    mediaFailed: ({ playId, name, reason, stillPlaying }) => {
+      notify({
+        severity: "error",
+        source: "video",
+        key: `projection-failed:${name}`,
+        title: stillPlaying
+          ? `"${name}" plays without its picture: the screen is black`
+          : `"${name}" cannot be shown: the screen is black`,
+        detail: `The show goes on. Cause: ${reason}.`,
+      })
+      if (!stillPlaying) get().mediaEnded("video", playId)
+    },
+
     pauseMedia: async (asset: MediaAsset) => {
       if (asset.type === "audio") {
         await invoke("pause_audio", { assetId: asset.id })
-        updateProcesses((p) => p.mediaId === asset.id, { isPaused: true })
+        updateProcesses((p) => p.mediaId === asset.id, {
+          isPaused: true,
+          isHeld: true,
+        })
       } else if (asset.type === "video") {
-        await emit(Events.PAUSE_MEDIA)
-        updateProcesses((p) => p.type === "video", { isPaused: true })
+        await emit(Events.PAUSE_MEDIA, { byCue: true })
+        updateProcesses((p) => p.type === "video", {
+          isPaused: true,
+          isHeld: true,
+        })
       }
     },
 
     resumeMedia: async (asset: MediaAsset) => {
       if (asset.type === "audio") {
         await invoke("resume_audio", { assetId: asset.id })
-        updateProcesses((p) => p.mediaId === asset.id, { isPaused: false })
+        updateProcesses((p) => p.mediaId === asset.id, {
+          isPaused: false,
+          isHeld: false,
+        })
       } else if (asset.type === "video") {
-        await emit(Events.PLAY_MEDIA)
-        updateProcesses((p) => p.type === "video", { isPaused: false })
+        await emit(Events.PLAY_MEDIA, { byCue: true })
+        updateProcesses((p) => p.type === "video", {
+          isPaused: false,
+          isHeld: false,
+        })
       }
     },
 

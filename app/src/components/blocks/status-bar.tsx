@@ -97,7 +97,7 @@ function ActivityStatus() {
     isPlaying,
     isPaused,
     currentSceneId,
-    waitingFor,
+    waiting,
     activeProcesses,
   } = usePlaybackStore()
   const sceneName = useProjectStore(
@@ -111,7 +111,12 @@ function ActivityStatus() {
     summary = tasks[0].label + (tasks.length > 1 ? ` +${tasks.length - 1}` : "")
   } else if (isPlaying) {
     icon = isPaused ? <Pause /> : <Activity className="text-accent" />
-    summary = [isPaused && "Paused", sceneName, waitingFor.label]
+    summary = [
+      isPaused && "Paused",
+      sceneName,
+      waiting?.type === "go" && "Waiting for GO",
+      waiting?.type === "time" && "Delay",
+    ]
       .filter(Boolean)
       .join(" · ")
   }
@@ -151,7 +156,7 @@ function ActivityStatus() {
         {activeProcesses.length > 0 && (
           <ActivitySection title="Running">
             {activeProcesses.map((process) => (
-              <li key={process.nodeId} className="flex items-center gap-2">
+              <li key={process.actionId} className="flex items-center gap-2">
                 {PROCESS_ICONS[process.type]}
                 <span className="min-w-0 flex-1 truncate">{process.label}</span>
                 {process.isPaused && (

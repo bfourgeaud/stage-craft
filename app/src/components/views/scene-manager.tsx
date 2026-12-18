@@ -1,178 +1,114 @@
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { sceneElementId } from "@/lib/cue-nav"
 import { useProjectStore } from "@/lib/stores/project-store"
-import { useMemo, useState } from "react"
+import { Layers, Plus } from "lucide-react"
+import { useState } from "react"
+import { CueEditor } from "./cue-editor"
 
-import { cn } from "@/lib/utils"
-import { Check, Layers, Pencil, Plus, Trash2 } from "lucide-react"
-
-// Custom node components
-import { FlowEditor } from "./scene-editor"
-
+/** The show: its scenes on the left, all its cues in one list on the right. */
 export function SceneEditor() {
-  const { project, addScene, removeScene, updateScene } = useProjectStore()
-
-  const [selectedSceneId, setSelectedSceneId] = useState<string | null>(
-    project?.scenes[0]?.id || null,
-  )
-
+  const scenes = useProjectStore((s) => s.project?.scenes) ?? []
+  const addScene = useProjectStore((s) => s.addScene)
   const [newSceneName, setNewSceneName] = useState("")
-  const [editingSceneId, setEditingSceneId] = useState<string | null>(null)
-  const [editingSceneName, setEditingSceneName] = useState("")
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
 
-  const selectedScene = useMemo(
-    () => project?.scenes.find((s) => s.id === selectedSceneId) || null,
-    [project, selectedSceneId],
-  )
+  const toggle = (sceneId: string, open: boolean) =>
+    setClosed((current) => {
+      const next = new Set(current)
+      if (open) next.delete(sceneId)
+      else next.add(sceneId)
+      return next
+    })
 
-  const handleCreateScene = () => {
+  const show = (sceneId: string) => {
+    toggle(sceneId, true)
+    // Once its cues, or the scene just created, are on the page.
+    requestAnimationFrame(() =>
+      document.getElementById(sceneElementId(sceneId))?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      }),
+    )
+  }
+
+  const create = () => {
     if (!newSceneName.trim()) return
-    const sceneId = addScene(newSceneName.trim())
-    setSelectedSceneId(sceneId)
+    show(addScene(newSceneName.trim()))
     setNewSceneName("")
-  }
-
-  const handleDeleteScene = (sceneId: string) => {
-    removeScene(sceneId)
-    if (selectedSceneId === sceneId) {
-      setSelectedSceneId(project?.scenes[0]?.id || null)
-    }
-  }
-
-  const startEditing = (
-    scene: { id: string; name: string },
-    e?: React.MouseEvent,
-  ) => {
-    e?.stopPropagation()
-    setEditingSceneId(scene.id)
-    setEditingSceneName(scene.name)
-  }
-
-  const handleSaveRename = (sceneId: string) => {
-    if (editingSceneName.trim()) {
-      updateScene(sceneId, { name: editingSceneName.trim() })
-    }
-    setEditingSceneId(null)
-  }
-
-  const handleCancelRename = () => {
-    setEditingSceneId(null)
   }
 
   return (
     <div className="flex h-full">
-      {/* Scene List Sidebar */}
-      <div className="flex w-64 flex-col border-r border-border bg-card">
-        <div className="border-b border-border p-4">
+      <nav
+        aria-label="Scenes"
+        className="flex w-64 shrink-0 flex-col border-r border-border bg-card"
+      >
+        <div className="flex items-center justify-between border-b border-border p-4">
           <h3 className="flex items-center gap-2 font-semibold text-foreground">
             <Layers className="h-4 w-4" />
             Scenes
           </h3>
-        </div>
-
-        {/* Scene List */}
-        <div className="flex-1 overflow-auto p-2">
-          {project?.scenes.map((scene) => (
-            <div
-              key={scene.id}
-              className={cn(
-                "group mb-1 flex cursor-pointer items-center justify-between gap-1 rounded-md p-2",
-                selectedSceneId === scene.id
-                  ? "bg-primary/10 text-primary"
-                  : "text-foreground hover:bg-muted",
-              )}
-              onClick={() => setSelectedSceneId(scene.id)}
+          {scenes.length > 1 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                setClosed(
+                  closed.size > 0
+                    ? new Set()
+                    : new Set(scenes.map((s) => s.id)),
+                )
+              }
             >
-              {editingSceneId === scene.id ? (
-                <div
-                  className="flex min-w-0 flex-1 items-center gap-1"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <Input
-                    autoFocus
-                    value={editingSceneName}
-                    onChange={(e) => setEditingSceneName(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") handleSaveRename(scene.id)
-                      if (e.key === "Escape") handleCancelRename()
-                    }}
-                    onBlur={() => handleSaveRename(scene.id)}
-                    className="h-7 px-2 py-0 text-xs"
-                  />
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="h-6 w-6 shrink-0"
-                    onClick={() => handleSaveRename(scene.id)}
-                  >
-                    <Check className="h-3 w-3 text-green-500" />
-                  </Button>
-                </div>
-              ) : (
-                <>
-                  <span
-                    className="flex-1 truncate text-sm select-none"
-                    onDoubleClick={(e) => startEditing(scene, e)}
-                  >
-                    {scene.name}
-                  </span>
-                  <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-6 w-6"
-                      title="Rename scene"
-                      onClick={(e) => startEditing(scene, e)}
-                    >
-                      <Pencil className="h-3 w-3" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-6 w-6 text-destructive hover:text-destructive"
-                      title="Delete scene"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        handleDeleteScene(scene.id)
-                      }}
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </Button>
-                  </div>
-                </>
-              )}
-            </div>
-          ))}
-
-          {project?.scenes.length === 0 && (
-            <p className="py-4 text-center text-sm text-muted-foreground">
-              No scenes yet
-            </p>
+              {closed.size > 0 ? "Open all" : "Close all"}
+            </Button>
           )}
         </div>
 
-        {/* Add Scene */}
-        <div className="border-t border-border p-4">
-          <div className="flex gap-2">
-            <Input
-              placeholder="New scene name"
-              value={newSceneName}
-              onChange={(e) => setNewSceneName(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleCreateScene()}
-            />
-            <Button
-              size="icon"
-              onClick={handleCreateScene}
-              disabled={!newSceneName.trim()}
-            >
-              <Plus />
-            </Button>
-          </div>
-        </div>
-      </div>
+        <ol className="flex-1 overflow-auto p-2">
+          {scenes.map((scene, index) => (
+            <li key={scene.id}>
+              <Button
+                variant="ghost"
+                className="w-full justify-start gap-2"
+                onClick={() => show(scene.id)}
+              >
+                <span className="w-6 shrink-0 text-right text-muted-foreground tabular-nums">
+                  {index + 1}
+                </span>
+                <span className="truncate">{scene.name}</span>
+              </Button>
+            </li>
+          ))}
+          {scenes.length === 0 && (
+            <li className="py-4 text-center text-sm text-muted-foreground">
+              No scenes yet
+            </li>
+          )}
+        </ol>
 
-      <div className="flex-1">
-        <FlowEditor key={selectedScene?.id} scene={selectedScene} />
+        <div className="flex gap-2 border-t border-border p-4">
+          <Input
+            aria-label="Name of the new scene"
+            placeholder="New scene name"
+            value={newSceneName}
+            onChange={(e) => setNewSceneName(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && create()}
+          />
+          <Button
+            size="icon"
+            title="Add the scene at the end"
+            onClick={create}
+            disabled={!newSceneName.trim()}
+          >
+            <Plus />
+          </Button>
+        </div>
+      </nav>
+
+      <div className="min-w-0 flex-1">
+        <CueEditor closed={closed} onToggle={toggle} />
       </div>
     </div>
   )

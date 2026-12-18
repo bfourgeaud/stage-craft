@@ -2,7 +2,7 @@ import { Events } from "@/lib/constants"
 import {
   clearPlaybackPaths,
   forPlayback,
-  preloadProjectionImages,
+  preloadProjection,
   setPlaybackPaths,
 } from "@/lib/live-media"
 import { findBrokenReferences } from "@/lib/project-file"
@@ -19,7 +19,7 @@ import { useProjectStore } from "./project-store"
 /** Above this, sounds are read from the (local) disk instead of memory. */
 const AUDIO_MEMORY_BUDGET_BYTES = 512 * 1024 * 1024
 
-export type PrepStepId = "check" | "copy" | "audio" | "projection" | "images"
+export type PrepStepId = "check" | "copy" | "audio" | "projection" | "visuals"
 export type PrepStepStatus =
   "pending" | "running" | "done" | "warning" | "failed"
 
@@ -61,7 +61,7 @@ const STEPS: Pick<PrepStep, "id" | "label">[] = [
   { id: "copy", label: "Copying network media to this computer" },
   { id: "audio", label: "Loading sounds into memory" },
   { id: "projection", label: "Opening the projection window" },
-  { id: "images", label: "Preparing images" },
+  { id: "visuals", label: "Preparing images and trying videos" },
 ]
 
 export const formatBytes = (bytes: number) => {
@@ -209,10 +209,8 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
       }
       problems.push(...findBrokenReferences(project))
       for (const scene of project.scenes) {
-        if (!scene.nodes.some((node) => node.type === "start")) {
-          problems.push(
-            `Scene "${scene.name}" has no Start node and cannot be played.`,
-          )
+        if (scene.cues.length === 0) {
+          problems.push(`Scene "${scene.name}" has no cue: it plays nothing.`)
         }
       }
       problems.push(...dmxProblems())
@@ -362,37 +360,44 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
       }
       update("projection", { status: "done" })
 
-      // 5. Images decoded in the projection window
-      update("images", { status: "running" })
-      const imagePaths = available
-        .filter((asset) => asset.type === "image")
-        .map((asset) => forPlayback(asset).url)
-      const failedImages = await preloadProjectionImages(imagePaths)
+      // 5. Images decoded and videos tried in the projection window
+      update("visuals", { status: "running" })
+      const visuals = available
+        .filter((asset) => asset.type !== "audio")
+        .map((asset) => ({ asset, path: forPlayback(asset).url }))
+      const pathsOf = (type: MediaAsset["type"]) =>
+        visuals.filter((v) => v.asset.type === type).map((v) => v.path)
+      const images = pathsOf("image")
+      const videos = pathsOf("video")
+      const failed = await preloadProjection(images, videos)
       if (!alive()) return
-      if (failedImages === null) {
+      if (failed === null) {
         warn(
-          "images",
-          "The projection window did not confirm the images: they will load when shown.",
+          "visuals",
+          "The projection window did not confirm the images and the videos: they will load when shown.",
         )
-        update("images", { status: "warning", detail: "Not confirmed" })
-      } else if (failedImages.length > 0) {
-        warn(
-          "images",
-          `${plural(failedImages.length, "image")} could not be prepared: ${failedImages
-            .map((path) => path.split(/[\\/]/).pop())
-            .join(", ")}.`,
-        )
-        update("images", {
+        update("visuals", { status: "warning", detail: "Not confirmed" })
+      } else if (failed.length > 0) {
+        for (const { path, reason } of failed) {
+          const names = visuals
+            .filter((v) => v.path === path)
+            .map((v) => v.asset.name)
+          warn("visuals", `"${names.join('", "')}" will not show: ${reason}.`)
+        }
+        update("visuals", {
           status: "warning",
-          detail: `${imagePaths.length - failedImages.length} of ${imagePaths.length} ready`,
+          detail: `${visuals.length - failed.length} of ${visuals.length} ready`,
         })
       } else {
-        update("images", {
+        update("visuals", {
           status: "done",
           detail:
-            imagePaths.length > 0
-              ? `${plural(imagePaths.length, "image")} ready`
-              : "No image in this project",
+            [
+              images.length > 0 && plural(images.length, "image"),
+              videos.length > 0 && plural(videos.length, "video"),
+            ]
+              .filter(Boolean)
+              .join(", ") || "No image or video in this project",
         })
       }
 
@@ -407,7 +412,7 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
   confirm: () => {
     currentRun++
     set({ phase: "idle" })
-    usePlaybackStore.setState({ isLive: true })
+    void usePlaybackStore.getState().enterLive()
   },
 
   cancel: () => {
@@ -416,7 +421,7 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
     // Closes the screen choice if it is still waiting for an answer.
     const playback = usePlaybackStore.getState()
     playback.monitorRequest?.resolve(undefined)
-    usePlaybackStore.setState({ monitorRequest: null })
+    usePlaybackStore.setState({ monitorRequest: null, resumePoint: null })
     if (!playback.isLive) {
       invoke("close_projection_window").catch(() => {})
       releaseLiveMedia()

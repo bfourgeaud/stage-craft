@@ -110,115 +110,96 @@ export interface MediaAsset {
   duration?: number
 }
 
-// Scene Editor Types
+// Show: one list of cues, played in order from one scene to the next. A scene
+// is a heading in it: the trigger of its first cue says how it starts.
 export interface Scene {
   id: string
   name: string
-  nodes: SceneNode[]
-  edges: SceneEdge[]
+  /** Stops the sounds and the projection when its first cue plays. */
+  stopMedia: boolean
+  /** Shown to the operator while the scene plays. */
+  instructions?: string
+  cues: Cue[]
 }
 
-export interface SceneNode {
+export interface Cue {
   id: string
-  type: NodeType
-  position: { x: number; y: number }
-  data: NodeData
+  label?: string
+  trigger: CueTrigger
+  /** All started together. A cue without action only waits. */
+  actions: CueAction[]
 }
 
-export type NodeType =
-  "light-preset" | "audio" | "video" | "delay" | "trigger" | "start"
+/** What starts a cue. */
+export type CueTrigger =
+  /** The operator presses GO, on `line` if any. */
+  | { type: "go"; line?: string }
+  /**
+   * On its own, `delay` seconds after the cue before it, in the same scene or
+   * not. The first cue of the show always waits for GO.
+   */
+  | { type: "follow"; delay: number }
 
-export type NodeData =
-  LightPresetData | AudioData | VideoData | DelayData | TriggerData | StartData
+export type CueAction = LightAction | AudioAction | ProjectionAction
 
 export type EasingType = "linear" | "ease-in" | "ease-out" | "ease-in-out"
 export interface Transition {
   duration: number
   easing: EasingType
 }
-export interface WithTransition {
+
+interface ActionBase {
+  id: string
+  label?: string
   transition?: Transition
 }
 
-export interface LightPresetData extends WithTransition {
+export interface LightAction extends ActionBase {
   type: "light-preset"
-  label: string
   presetId?: string
 }
 
-export interface AudioData extends WithTransition {
+/** "resume" plays again what "pause" paused. */
+export type MediaAction = "play" | "pause" | "resume" | "stop"
+
+export interface AudioAction extends ActionBase {
   type: "audio"
-  label: string
+  /** Without a sound, "pause" and "stop" apply to every sound. */
   assetId?: string
   volume: number
   loop: boolean
-  action: "play" | "pause" | "stop"
+  action: MediaAction
 }
 
 export type ProjectionMode = "video" | "image" | "color"
 
-export interface VideoData extends WithTransition {
+export interface ProjectionAction extends ActionBase {
   type: "video"
-  label: string
   mode?: ProjectionMode
   assetId?: string
   color?: string
   volume: number
   loop: boolean
-  action: "play" | "pause" | "stop"
-}
-
-export type ProjectionData = VideoData
-
-export interface DelayData {
-  type: "delay"
-  label: string
-  duration: number
-}
-
-export interface TriggerData {
-  type: "trigger"
-  label: string
-  helpText?: string
-}
-
-export interface StartData {
-  type: "start"
-  label: string
-  autoFollow: boolean
-  stopMedia: boolean
-  instructions?: string
-}
-
-export interface SceneEdge {
-  id: string
-  source: string
-  target: string
-  sourceHandle?: string
-  targetHandle?: string
+  action: MediaAction
 }
 
 // Playback Types
-export interface PlaybackState {
-  isPlaying: boolean
-  currentSceneId: string | null
-  currentNodeId: string | null
-  startTime: number | null
-  dmxOutput: number[]
-}
-
 export interface ActiveProcess {
-  nodeId: string
+  /** The cue action that started it, or `live-<asset>` when played by hand. */
+  actionId: string
   mediaId?: string
   /**
    * This playback of the media: the id returned by `play_audio`, or the
    * `timestamp` of the projection cue. Matched by the end events.
    */
   playId?: number
+  presetId?: string
   type: "audio" | "video" | "light-preset"
   label: string
   startTime: number
   isPaused?: boolean
+  /** Paused by a cue or by hand: not played again with the whole show. */
+  isHeld?: boolean
   volume?: number
   /** A fade-out runs; the process ends with it. */
   fadingOut?: boolean

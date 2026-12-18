@@ -2,7 +2,8 @@
 // couperait le son en pleine représentation. Vérifié par clippy en CI.
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 
-use crate::dmx::lock_or_recover;
+use crate::cues::{seconds, Fade};
+use crate::dmx::{apply_easing, lock_or_recover};
 use rodio::{mixer::Mixer, source::Source, Decoder, DeviceSinkBuilder, MixerDeviceSink, Player};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -10,12 +11,18 @@ use std::fs::{self, File};
 use std::io::{BufReader, Cursor, Read, Seek};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 pub struct AudioPlayer {
     pub player: Player,
     pub base_volume: f32,
+    /// Part of the volume left by the fades, from 0 to 1.
+    gain: f32,
+    fade: Option<RunningFade>,
+    /// Paused by a cue or by hand: the end of a pause of the whole show does
+    /// not start it again.
+    held: bool,
     /// Identifies this playback of the asset in the `audio-ended` event, so a
     /// late event never ends a newer playback of the same sound.
     pub play_id: u64,
@@ -51,40 +58,112 @@ fn progress(asset_id: &str, p: &AudioPlayer) -> AudioProgress {
     }
 }
 
-/// Time between two volume steps of a fade-out.
-const FADE_STEP: Duration = Duration::from_millis(50);
+/// Time between two volume steps of a fade: short enough to be heard as a slide.
+const FADE_STEP: Duration = Duration::from_millis(20);
 
-/// Sets the volume of one step of a fade-out (`remaining` goes from 1 to 0).
-/// False when this playback is gone: stopped, ended or replaced.
-fn fade_step(
-    players: &HashMap<String, AudioPlayer>,
-    asset_id: &str,
-    play_id: u64,
-    master: f32,
-    remaining: f32,
-) -> bool {
-    match players.get(asset_id) {
-        Some(p) if p.play_id == play_id => {
-            p.player
-                .set_volume(p.base_volume * master * remaining.clamp(0.0, 1.0));
-            true
+/// What a sound does at the end of its fade.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum AfterFade {
+    Play,
+    Pause,
+    Stop,
+}
+
+struct RunningFade {
+    from: f32,
+    to: f32,
+    elapsed: Duration,
+    duration: Duration,
+    easing: String,
+    then: AfterFade,
+}
+
+impl AudioPlayer {
+    /// The only place where the volume is set, so that a fade, the volume of
+    /// the sound and the master volume never undo each other.
+    fn apply_volume(&self, master: f32) {
+        self.player
+            .set_volume(self.base_volume * master * self.gain);
+    }
+
+    /// Without `fade`, or on a paused sound (nobody hears it): at once. True
+    /// when the sound is over.
+    fn fade_to(&mut self, then: AfterFade, fade: Option<&Fade>, master: f32) -> bool {
+        let to = if then == AfterFade::Play { 1.0 } else { 0.0 };
+        let duration = fade.map_or(Duration::ZERO, |f| seconds(f.duration));
+        self.fade = Some(RunningFade {
+            from: self.gain,
+            to,
+            elapsed: Duration::ZERO,
+            duration,
+            easing: fade.map_or_else(|| "linear".into(), |f| f.easing.clone()),
+            then,
+        });
+        if duration.is_zero() || self.player.is_paused() {
+            return self.advance_fade(duration, master);
         }
-        _ => false,
+        false
+    }
+
+    /// True when the sound is over.
+    fn advance_fade(&mut self, by: Duration, master: f32) -> bool {
+        let Some(fade) = &mut self.fade else {
+            return false;
+        };
+        fade.elapsed = fade.elapsed.saturating_add(by);
+        let is_over = fade.elapsed >= fade.duration;
+        let progress = if is_over {
+            1.0
+        } else {
+            fade.elapsed.as_secs_f32() / fade.duration.as_secs_f32()
+        };
+        self.gain = fade.from + (fade.to - fade.from) * apply_easing(progress, &fade.easing);
+        let then = fade.then;
+        self.apply_volume(master);
+        if is_over {
+            self.fade = None;
+            match then {
+                AfterFade::Play => {}
+                AfterFade::Pause => self.player.pause(),
+                AfterFade::Stop => return true,
+            }
+        }
+        false
+    }
+
+    fn is_fading_out(&self) -> bool {
+        self.fade
+            .as_ref()
+            .is_some_and(|f| f.then == AfterFade::Stop)
     }
 }
 
-/// Removes this playback, if it is still the one playing the asset.
-fn take_playback(
+/// Moves every fade on. A fade waits while its sound is paused.
+fn advance_fades(
     players: &mut HashMap<String, AudioPlayer>,
-    asset_id: &str,
-    play_id: u64,
-) -> Option<AudioEnded> {
-    if players.get(asset_id)?.play_id != play_id {
-        return None;
-    }
-    let p = players.remove(asset_id)?;
-    p.player.stop();
-    Some(ended(asset_id.to_string(), &p, AudioEndReason::Stopped))
+    by: Duration,
+    master: f32,
+) -> Vec<AudioEnded> {
+    take_where(players, |p| {
+        !p.player.is_paused() && p.advance_fade(by, master)
+    })
+}
+
+/// Stops and removes the sounds for which `is_over` returns true.
+fn take_where(
+    players: &mut HashMap<String, AudioPlayer>,
+    mut is_over: impl FnMut(&mut AudioPlayer) -> bool,
+) -> Vec<AudioEnded> {
+    let mut stopped = Vec::new();
+    players.retain(|id, p| {
+        let over = is_over(p);
+        if over {
+            p.player.stop();
+            stopped.push(ended(id.clone(), p, AudioEndReason::Stopped));
+        }
+        !over
+    });
+    stopped
 }
 
 /// Payload of the `audio-ended` event: a sound left the sounds playing.
@@ -215,6 +294,8 @@ fn open_output() -> Option<AudioOutput> {
     })
 }
 
+type OnEnded = Box<dyn Fn(&AudioEnded) + Send + Sync>;
+
 pub struct AudioHandler {
     /// `None` when no sound card could be opened: the app still starts (the
     /// lights and the projection work), sounds fail with a clear message and
@@ -228,8 +309,11 @@ pub struct AudioHandler {
     /// operator stops everything must not start afterwards.
     stop_generation: AtomicU64,
     next_play_id: AtomicU64,
-    /// Set once the app runs; `audio-ended` events need it.
-    app: OnceLock<AppHandle>,
+    /// The thread that moves the fades on, asleep when there is none.
+    fader: OnceLock<std::thread::Thread>,
+    /// Sends the `audio-ended` events. Set once the app runs. Not the
+    /// `AppHandle` itself: the tests would need the whole window system.
+    on_ended: OnceLock<OnEnded>,
 }
 
 #[derive(Serialize)]
@@ -324,18 +408,16 @@ impl AudioHandler {
             preloaded: Arc::new(Mutex::new(HashMap::new())),
             stop_generation: AtomicU64::new(0),
             next_play_id: AtomicU64::new(1),
-            app: OnceLock::new(),
+            fader: OnceLock::new(),
+            on_ended: OnceLock::new(),
         }
     }
 
     /// Tells the UI which sounds are no longer playing. Called without the
     /// `players` lock: emitting must never hold back a play or a stop.
     fn report_ended(&self, ended: Vec<AudioEnded>) {
-        let Some(app) = self.app.get() else { return };
-        for event in ended {
-            if let Err(e) = app.emit(AUDIO_ENDED_EVENT, &event) {
-                log::warn!("[Audio] End of {} not reported: {}", event.asset_id, e);
-            }
+        if let Some(on_ended) = self.on_ended.get() {
+            ended.iter().for_each(on_ended);
         }
     }
 }
@@ -344,9 +426,16 @@ impl AudioHandler {
 /// them (`audio-ended`), so the UI no longer shows them as playing.
 pub fn spawn_end_watcher(app: AppHandle) {
     let handle = app.clone();
-    if app.state::<AudioHandler>().app.set(handle).is_err() {
+    let on_ended = move |event: &AudioEnded| {
+        if let Err(e) = handle.emit(AUDIO_ENDED_EVENT, event) {
+            log::warn!("[Audio] End of {} not reported: {}", event.asset_id, e);
+        }
+    };
+    let state = app.state::<AudioHandler>();
+    if state.on_ended.set(Box::new(on_ended)).is_err() {
         return; // Already started.
     }
+    spawn_fader(app.clone());
     let spawned = std::thread::Builder::new()
         .name("audio-end-watcher".into())
         .spawn(move || loop {
@@ -360,8 +449,228 @@ pub fn spawn_end_watcher(app: AppHandle) {
     }
 }
 
-/// Plays a sound and returns the id of this playback, sent back in its
-/// `audio-ended` event.
+/// Without this thread, `start_fades` applies the end of the fades at once.
+fn spawn_fader(app: AppHandle) {
+    let handle = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("audio-fader".into())
+        .spawn(move || {
+            let state = app.state::<AudioHandler>();
+            let mut last = Instant::now();
+            loop {
+                let is_fading = lock_or_recover(&state.players)
+                    .values()
+                    .any(|p| p.fade.is_some());
+                if is_fading {
+                    std::thread::sleep(FADE_STEP);
+                } else {
+                    std::thread::park();
+                    last = Instant::now();
+                }
+                let now = Instant::now();
+                state.move_fades(now - last);
+                last = now;
+            }
+        });
+    match spawned {
+        Ok(thread) => {
+            let _ = handle
+                .state::<AudioHandler>()
+                .fader
+                .set(thread.thread().clone());
+        }
+        Err(e) => log::error!("[Audio] No fades, sounds will cut: {}", e),
+    }
+}
+
+impl AudioHandler {
+    fn move_fades(&self, by: Duration) {
+        let master = *lock_or_recover(&self.master_volume);
+        let stopped = advance_fades(&mut lock_or_recover(&self.players), by, master);
+        self.report_ended(stopped);
+    }
+
+    fn start_fades(&self) {
+        match self.fader.get() {
+            Some(fader) => fader.unpark(),
+            None => self.move_fades(Duration::MAX),
+        }
+    }
+
+    /// Moves on at every `stop_all`; see `play`.
+    pub fn stop_generation(&self) -> u64 {
+        self.stop_generation.load(Ordering::SeqCst)
+    }
+
+    /// Plays a sound and returns the id of this playback, sent back in its
+    /// `audio-ended` event. Silent if `stop_all` was called since `generation`.
+    /// Opens the file: can take time on a slow share.
+    pub fn play(
+        &self,
+        asset_id: String,
+        path: &str,
+        volume: f32,
+        loop_asset: bool,
+        fade_in: Option<&Fade>,
+        generation: u64,
+    ) -> Result<u64, String> {
+        let Some(output) = &self.output else {
+            return Err(NO_OUTPUT.to_string());
+        };
+        let play_id = self.next_play_id.fetch_add(1, Ordering::Relaxed);
+        // Ordre des verrous : `master_volume` est lu (et relâché) AVANT de prendre
+        // `players`, comme dans `set_volume_audio`. `set_master_volume` les prend dans
+        // l'ordre master_volume -> players : les prendre à l'envers ici pourrait bloquer.
+        let master = *lock_or_recover(&self.master_volume);
+        let preloaded = lock_or_recover(&self.preloaded).get(path).cloned();
+        // Silent from its first sample when it fades in.
+        let gain = if fade_in.is_some() { 0.0 } else { 1.0 };
+
+        // Opened and decoded without holding `players`, so stop and pause stay instant.
+        let (player, duration) = match preloaded {
+            Some(bytes) => start_player(
+                &output.mixer,
+                memory_decoder(bytes, path)?,
+                volume * master * gain,
+                loop_asset,
+            ),
+            None => start_player(
+                &output.mixer,
+                file_decoder(path)?,
+                volume * master * gain,
+                loop_asset,
+            ),
+        };
+
+        let mut new_player = AudioPlayer {
+            player,
+            base_volume: volume,
+            gain,
+            fade: None,
+            held: false,
+            play_id,
+            duration,
+        };
+        if fade_in.is_some() {
+            new_player.fade_to(AfterFade::Play, fade_in, master);
+        }
+        let replaced = {
+            let mut players = lock_or_recover(&self.players);
+            if self.stop_generation() != generation {
+                new_player.player.stop();
+                drop(players);
+                // Never shown as playing: the UI may have listed it already.
+                self.report_ended(vec![ended(asset_id, &new_player, AudioEndReason::Stopped)]);
+                return Ok(play_id);
+            }
+            // Arrêter le son précédent avec le même ID s'il existe
+            let replaced = players.remove(&asset_id).map(|old| {
+                old.player.stop();
+                ended(asset_id.clone(), &old, AudioEndReason::Stopped)
+            });
+            players.insert(asset_id, new_player);
+            replaced
+        };
+        self.report_ended(replaced.into_iter().collect());
+        self.start_fades();
+
+        Ok(play_id)
+    }
+
+    /// Pause of the whole show. `None`: every sound.
+    pub fn pause_with_show(&self, asset_id: Option<&str>) {
+        self.change(asset_id, |p, _| {
+            p.player.pause();
+            false
+        });
+    }
+
+    /// End of the pause of the whole show: the sounds held stay paused.
+    pub fn resume_with_show(&self) {
+        self.change(None, |p, _| {
+            // A fade to a pause that was still running goes on.
+            if !p.held || p.fade.is_some() {
+                p.player.play();
+            }
+            false
+        });
+    }
+
+    /// Pauses until `release`. `None`: every sound.
+    pub fn hold(&self, asset_id: Option<&str>, fade: Option<&Fade>) {
+        self.change(asset_id, |p, master| {
+            // A sound on its way out goes on: it ends by itself.
+            if !p.is_fading_out() {
+                p.held = true;
+                p.fade_to(AfterFade::Pause, fade, master);
+            }
+            false
+        });
+    }
+
+    /// Plays again what `hold` paused. `None`: every sound.
+    pub fn release(&self, asset_id: Option<&str>, fade: Option<&Fade>) {
+        self.change(asset_id, |p, master| {
+            // First: a fade is over at once on a paused sound.
+            p.player.play();
+            if p.held {
+                p.held = false;
+                p.fade_to(AfterFade::Play, fade, master);
+            }
+            false
+        });
+    }
+
+    /// `None`: every sound.
+    pub fn stop(&self, asset_id: Option<&str>, fade: Option<&Fade>) {
+        self.change(asset_id, |p, master| {
+            p.fade_to(AfterFade::Stop, fade, master)
+        });
+    }
+
+    /// A new scene stops what still plays. The sounds already fading out
+    /// finish their fade: cutting them would ignore the cue that asked for it.
+    pub fn stop_remaining(&self) {
+        self.change(None, |p, _| !p.is_fading_out());
+    }
+
+    /// The sounds playing or paused, except those on their way out.
+    pub fn on_stage(&self) -> Vec<String> {
+        lock_or_recover(&self.players)
+            .iter()
+            .filter(|(_, p)| !p.is_fading_out() && !p.player.empty())
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    /// `act` gets the master volume, and returns true to stop the sound.
+    fn change(&self, asset_id: Option<&str>, act: impl Fn(&mut AudioPlayer, f32) -> bool) {
+        // Same lock order as everywhere: master volume, then players.
+        let master = *lock_or_recover(&self.master_volume);
+        let (stopped, is_fading) = {
+            let mut players = lock_or_recover(&self.players);
+            let mut stopped = Vec::new();
+            match asset_id {
+                None => stopped = take_where(&mut players, |p| act(p, master)),
+                Some(id) => {
+                    if players.get_mut(id).is_some_and(|p| act(p, master)) {
+                        if let Some(p) = players.remove(id) {
+                            p.player.stop();
+                            stopped.push(ended(id.to_string(), &p, AudioEndReason::Stopped));
+                        }
+                    }
+                }
+            }
+            (stopped, players.values().any(|p| p.fade.is_some()))
+        };
+        self.report_ended(stopped);
+        if is_fading {
+            self.start_fades();
+        }
+    }
+}
+
+/// Plays a sound by hand, outside the cues.
 // `async`: a synchronous command runs on the main thread, and opening a file on
 // a slow share would hold back every other command, including the stops.
 #[tauri::command(async)]
@@ -372,59 +681,8 @@ pub fn play_audio(
     loop_asset: bool,
     state: State<'_, AudioHandler>,
 ) -> Result<u64, String> {
-    let Some(output) = &state.output else {
-        return Err(NO_OUTPUT.to_string());
-    };
-    let play_id = state.next_play_id.fetch_add(1, Ordering::Relaxed);
-    let generation = state.stop_generation.load(Ordering::SeqCst);
-    // Ordre des verrous : `master_volume` est lu (et relâché) AVANT de prendre
-    // `players`, comme dans `set_volume_audio`. `set_master_volume` les prend dans
-    // l'ordre master_volume -> players : les prendre à l'envers ici pourrait bloquer.
-    let master = *lock_or_recover(&state.master_volume);
-    let preloaded = lock_or_recover(&state.preloaded).get(&path).cloned();
-
-    // Opened and decoded without holding `players`, so stop and pause stay instant.
-    let (player, duration) = match preloaded {
-        Some(bytes) => start_player(
-            &output.mixer,
-            memory_decoder(bytes, &path)?,
-            volume * master,
-            loop_asset,
-        ),
-        None => start_player(
-            &output.mixer,
-            file_decoder(&path)?,
-            volume * master,
-            loop_asset,
-        ),
-    };
-
-    let new_player = AudioPlayer {
-        player,
-        base_volume: volume,
-        play_id,
-        duration,
-    };
-    let replaced = {
-        let mut players = lock_or_recover(&state.players);
-        if state.stop_generation.load(Ordering::SeqCst) != generation {
-            new_player.player.stop();
-            drop(players);
-            // Never shown as playing: the UI may have listed it already.
-            state.report_ended(vec![ended(asset_id, &new_player, AudioEndReason::Stopped)]);
-            return Ok(play_id);
-        }
-        // Arrêter le son précédent avec le même ID s'il existe
-        let replaced = players.remove(&asset_id).map(|old| {
-            old.player.stop();
-            ended(asset_id.clone(), &old, AudioEndReason::Stopped)
-        });
-        players.insert(asset_id, new_player);
-        replaced
-    };
-    state.report_ended(replaced.into_iter().collect());
-
-    Ok(play_id)
+    let generation = state.stop_generation();
+    state.play(asset_id, &path, volume, loop_asset, None, generation)
 }
 
 /// Position of every sound playing, for the progress bars of the live view.
@@ -436,92 +694,29 @@ pub fn get_audio_progress(state: State<'_, AudioHandler>) -> Vec<AudioProgress> 
         .collect()
 }
 
-/// Lowers the sound to silence over `duration_ms`, then stops it. A new
-/// playback of the same asset in the meantime is left alone.
+/// Lowers the sound to silence over `duration_ms`, then stops it.
 #[tauri::command]
-pub fn fade_out_audio(asset_id: String, duration_ms: u64, app: AppHandle) {
-    let play_id = {
-        let state = app.state::<AudioHandler>();
-        let players = lock_or_recover(&state.players);
-        match players.get(&asset_id) {
-            Some(p) => p.play_id,
-            None => return,
-        }
+pub fn fade_out_audio(asset_id: String, duration_ms: u64, state: State<'_, AudioHandler>) {
+    let fade = Fade {
+        duration: duration_ms as f64 / 1000.0,
+        easing: "linear".into(),
     };
-    let steps = (duration_ms / FADE_STEP.as_millis() as u64).max(1);
-    let stop_now = {
-        let (app, asset_id) = (app.clone(), asset_id.clone());
-        move || {
-            let state = app.state::<AudioHandler>();
-            let stopped = take_playback(&mut lock_or_recover(&state.players), &asset_id, play_id);
-            state.report_ended(stopped.into_iter().collect());
-        }
-    };
-    // Its own thread: the sleeps must not hold a Tauri worker.
-    let spawned = std::thread::Builder::new()
-        .name("audio-fade-out".into())
-        .spawn({
-            let stop_now = stop_now.clone();
-            move || {
-                for step in 1..=steps {
-                    std::thread::sleep(FADE_STEP);
-                    let state = app.state::<AudioHandler>();
-                    // Same lock order as everywhere: master volume, then players.
-                    let master = *lock_or_recover(&state.master_volume);
-                    let remaining = 1.0 - step as f32 / steps as f32;
-                    let players = lock_or_recover(&state.players);
-                    if !fade_step(&players, &asset_id, play_id, master, remaining) {
-                        return;
-                    }
-                }
-                stop_now();
-            }
-        });
-    if let Err(e) = spawned {
-        log::error!("[Audio] Fade-out failed, stopping at once: {}", e);
-        stop_now();
-    }
+    state.stop(Some(&asset_id), Some(&fade));
 }
 
 #[tauri::command]
 pub fn stop_audio(asset_id: String, state: State<'_, AudioHandler>) {
-    let stopped = lock_or_recover(&state.players).remove(&asset_id).map(|p| {
-        p.player.stop();
-        ended(asset_id, &p, AudioEndReason::Stopped)
-    });
-    state.report_ended(stopped.into_iter().collect());
+    state.stop(Some(&asset_id), None);
 }
 
 #[tauri::command]
 pub fn pause_audio(asset_id: String, state: State<'_, AudioHandler>) {
-    let players = lock_or_recover(&state.players);
-    if let Some(p) = players.get(&asset_id) {
-        p.player.pause();
-    }
-}
-
-#[tauri::command]
-pub fn pause_all_audio(state: State<'_, AudioHandler>) {
-    let players = lock_or_recover(&state.players);
-    for p in players.values() {
-        p.player.pause();
-    }
+    state.hold(Some(&asset_id), None);
 }
 
 #[tauri::command]
 pub fn resume_audio(asset_id: String, state: State<'_, AudioHandler>) {
-    let players = lock_or_recover(&state.players);
-    if let Some(p) = players.get(&asset_id) {
-        p.player.play();
-    }
-}
-
-#[tauri::command]
-pub fn resume_all_audio(state: State<'_, AudioHandler>) {
-    let players = lock_or_recover(&state.players);
-    for p in players.values() {
-        p.player.play();
-    }
+    state.release(Some(&asset_id), None);
 }
 
 impl AudioHandler {
@@ -543,17 +738,12 @@ impl AudioHandler {
 }
 
 #[tauri::command]
-pub fn stop_all_audio(state: State<'_, AudioHandler>) {
-    state.stop_all();
-}
-
-#[tauri::command]
 pub fn set_volume_audio(asset_id: String, volume: f32, state: State<'_, AudioHandler>) {
     let master = *lock_or_recover(&state.master_volume);
     let mut players = lock_or_recover(&state.players);
     if let Some(p) = players.get_mut(&asset_id) {
         p.base_volume = volume;
-        p.player.set_volume(volume * master);
+        p.apply_volume(master);
     }
 }
 
@@ -627,7 +817,7 @@ pub fn set_master_volume(volume: f32, state: State<'_, AudioHandler>) {
     let players = lock_or_recover(&state.players);
     for p in players.values() {
         // Applique le nouveau calcul sur chaque player rodio
-        p.player.set_volume(p.base_volume * volume);
+        p.apply_volume(volume);
     }
 }
 
@@ -768,6 +958,9 @@ mod tests {
         let audio = AudioPlayer {
             player,
             base_volume: 1.0,
+            gain: 1.0,
+            fade: None,
+            held: false,
             play_id,
             duration: Some(Duration::from_millis(100)),
         };
@@ -787,25 +980,129 @@ mod tests {
         assert!(!p.paused);
     }
 
+    fn fade(duration: f64, easing: &str) -> Fade {
+        Fade {
+            duration,
+            easing: easing.into(),
+        }
+    }
+
+    const SECOND: Duration = Duration::from_secs(1);
+
+    fn volume(players: &HashMap<String, AudioPlayer>) -> f32 {
+        (players["a"].player.volume() * 1000.0).round() / 1000.0
+    }
+
     #[test]
-    fn a_fade_out_only_touches_its_own_playback() {
-        let (sound, _out) = player(1, false);
+    fn a_fade_out_follows_its_curve_and_the_volumes_then_stops_the_sound() {
+        let (mut sound, _out) = player(1, false);
+        sound.base_volume = 0.8;
+        assert!(!sound.fade_to(AfterFade::Stop, Some(&fade(2.0, "ease-in")), 0.5));
         let mut players = HashMap::from([("a".to_string(), sound)]);
 
-        assert!(fade_step(&players, "a", 1, 0.5, 0.5));
-        assert!((players["a"].player.volume() - 0.25).abs() < 1e-6);
-        // Replaced by a new playback of the same sound: the fade stops.
-        assert!(!fade_step(&players, "a", 2, 1.0, 0.0));
-        assert!(take_playback(&mut players, "a", 2).is_none());
-        assert_eq!(
-            take_playback(&mut players, "a", 1),
-            Some(AudioEnded {
-                asset_id: "a".into(),
-                play_id: 1,
-                reason: AudioEndReason::Stopped,
-            })
-        );
+        assert!(advance_fades(&mut players, SECOND, 0.5).is_empty());
+        // Half way, ease-in has gone down by a quarter: 0.8 * 0.5 * 0.75.
+        assert_eq!(volume(&players), 0.3);
+        // The master moves during the fade: the fade goes on from there.
+        players["a"].apply_volume(1.0);
+        assert_eq!(volume(&players), 0.6);
+
+        let stopped = advance_fades(&mut players, SECOND, 1.0);
+        assert_eq!(stopped.len(), 1);
+        assert_eq!(stopped[0].reason, AudioEndReason::Stopped);
         assert!(players.is_empty());
+    }
+
+    #[test]
+    fn a_fade_waits_while_its_sound_is_paused() {
+        let (mut sound, _out) = player(1, false);
+        sound.gain = 0.0;
+        sound.fade_to(AfterFade::Play, Some(&fade(2.0, "linear")), 1.0);
+        let mut players = HashMap::from([("a".to_string(), sound)]);
+        advance_fades(&mut players, SECOND, 1.0);
+        assert_eq!(volume(&players), 0.5);
+
+        players["a"].player.pause();
+        advance_fades(&mut players, 5 * SECOND, 1.0);
+        assert_eq!(volume(&players), 0.5);
+
+        players["a"].player.play();
+        advance_fades(&mut players, SECOND, 1.0);
+        assert_eq!(volume(&players), 1.0);
+        assert!(players["a"].fade.is_none());
+    }
+
+    #[test]
+    fn a_fade_out_starts_from_where_a_fade_in_was() {
+        let (mut sound, _out) = player(1, false);
+        sound.gain = 0.0;
+        sound.fade_to(AfterFade::Play, Some(&fade(4.0, "linear")), 1.0);
+        sound.advance_fade(SECOND, 1.0);
+        sound.fade_to(AfterFade::Stop, Some(&fade(1.0, "linear")), 1.0);
+        sound.advance_fade(SECOND / 2, 1.0);
+        assert!((sound.gain - 0.125).abs() < 1e-4, "{}", sound.gain);
+    }
+
+    #[test]
+    fn stopping_a_paused_sound_does_not_wait_for_its_fade() {
+        let (mut sound, _out) = player(1, false);
+        sound.player.pause();
+        assert!(sound.fade_to(AfterFade::Stop, Some(&fade(5.0, "linear")), 1.0));
+    }
+
+    /// A handler without sound card nor app, with these sounds playing. Its
+    /// fades only move with `move_fades`.
+    fn handler(sounds: [(&str, AudioPlayer); 2]) -> AudioHandler {
+        let players = sounds.map(|(id, p)| (id.to_string(), p));
+        AudioHandler {
+            output: None,
+            players: Arc::new(Mutex::new(HashMap::from(players))),
+            master_volume: Arc::new(Mutex::new(1.0)),
+            preloaded: Arc::default(),
+            stop_generation: AtomicU64::new(0),
+            next_play_id: AtomicU64::new(1),
+            fader: OnceLock::from(std::thread::current()),
+            on_ended: OnceLock::new(),
+        }
+    }
+
+    #[test]
+    fn the_end_of_a_pause_leaves_alone_the_sounds_paused_by_a_cue() {
+        let (a, _out_a) = player(1, false);
+        let (b, _out_b) = player(2, false);
+        let audio = handler([("a", a), ("b", b)]);
+        let paused = |id: &str| lock_or_recover(&audio.players)[id].player.is_paused();
+
+        audio.hold(Some("a"), Some(&fade(1.0, "linear")));
+        audio.move_fades(SECOND / 2);
+        // The show pauses in the middle of the fade, which then goes on.
+        audio.pause_with_show(None);
+        assert!(paused("a") && paused("b"));
+        audio.resume_with_show();
+        assert!(!paused("a") && !paused("b"));
+        audio.move_fades(SECOND);
+        assert!(paused("a"));
+
+        audio.pause_with_show(None);
+        audio.resume_with_show();
+        assert!(paused("a") && !paused("b"));
+
+        audio.release(Some("a"), None);
+        assert!(!paused("a"));
+        assert_eq!(lock_or_recover(&audio.players)["a"].player.volume(), 1.0);
+    }
+
+    #[test]
+    fn a_new_scene_lets_the_fade_outs_finish() {
+        let (a, _out_a) = player(1, false);
+        let (b, _out_b) = player(2, false);
+        let audio = handler([("a", a), ("b", b)]);
+        audio.stop(Some("a"), Some(&fade(2.0, "linear")));
+        audio.stop_remaining();
+        let left: Vec<String> = lock_or_recover(&audio.players).keys().cloned().collect();
+        assert_eq!(left, ["a"]);
+        audio.move_fades(2 * SECOND);
+        assert!(lock_or_recover(&audio.players).is_empty());
     }
 
     /// Plays well past the 800 samples of the test sound.

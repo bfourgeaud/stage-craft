@@ -26,16 +26,15 @@ const project = vi.hoisted(() => ({ current: null as Project | null }))
 vi.mock("./project-store", () => ({
   useProjectStore: { getState: () => ({ project: project.current }) },
 }))
+const enterLive = vi.hoisted(() => vi.fn(async () => {}))
 vi.mock("./playback-store", () => ({
   usePlaybackStore: {
-    getState: () => ({ init: async () => true, isLive: false }),
-    setState: vi.fn(),
+    getState: () => ({ init: async () => true, isLive: false, enterLive }),
   },
 }))
 
 const { useLivePrepStore } = await import("./live-prep-store")
 const { useDMXStore } = await import("./dmx-store")
-const { usePlaybackStore } = await import("./playback-store")
 type DMXInterfaceInfo = import("./dmx-store").DMXInterfaceInfo
 
 beforeEach(() => {
@@ -51,20 +50,8 @@ beforeEach(() => {
       {
         id: "s",
         name: "Opening",
-        nodes: [
-          {
-            id: "start",
-            type: "start",
-            position: { x: 0, y: 0 },
-            data: {
-              type: "start",
-              label: "Start",
-              autoFollow: false,
-              stopMedia: false,
-            },
-          },
-        ],
-        edges: [],
+        stopMedia: false,
+        cues: [{ id: "c", trigger: { type: "go" }, actions: [] }],
       },
     ],
     mediaAssets: [
@@ -120,7 +107,7 @@ describe("pre-show check of the outputs", () => {
 
   beforeEach(() => {
     useLivePrepStore.setState({ phase: "idle" })
-    vi.mocked(usePlaybackStore.setState).mockClear()
+    enterLive.mockClear()
     useDMXStore.setState({
       isConnected: true,
       linkStatus: "ok",
@@ -153,7 +140,7 @@ describe("pre-show check of the outputs", () => {
       status: "done",
       detail: "On Speakers, 1 sound ready (2 KB)",
     })
-    expect(usePlaybackStore.setState).toHaveBeenCalledWith({ isLive: true })
+    expect(enterLive).toHaveBeenCalledOnce()
   })
 
   it("says when the DMX interface does not answer", async () => {

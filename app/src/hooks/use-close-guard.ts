@@ -1,8 +1,9 @@
-import { clearRecovery, whenRecoveryIdle } from "@/lib/recovery"
-import { confirmDialog, showDialog } from "@/lib/stores/dialog-store"
+import { whenRecoveryIdle } from "@/lib/recovery"
+import { confirmDialog } from "@/lib/stores/dialog-store"
 import { useDMXStore } from "@/lib/stores/dmx-store"
 import { usePlaybackStore } from "@/lib/stores/playback-store"
 import { useProjectStore } from "@/lib/stores/project-store"
+import { settleUnsavedChanges } from "@/lib/unsaved-changes"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import { useEffect } from "react"
 
@@ -44,26 +45,8 @@ export function useCloseGuard() {
           return
         }
 
-        if (unsaved) {
-          const choice = await showDialog({
-            title: "Save changes before closing?",
-            description: `"${project.name}" has unsaved changes.`,
-            severity: "warning",
-            cancelLabel: "Cancel",
-            actions: [
-              { id: "discard", label: "Don't save", variant: "outline" },
-              { id: "save", label: "Save" },
-            ],
-          })
-          if (choice === null) return
-          if (choice === "save") {
-            await useProjectStore.getState().save()
-            // Save failed, or the "Save as" dialog was cancelled.
-            if (useProjectStore.getState().isDirty) return
-          } else {
-            // Discarded on purpose: nothing to offer at the next launch.
-            await clearRecovery()
-          }
+        if (!(await settleUnsavedChanges("Save changes before closing?"))) {
+          return
         }
 
         if (usePlaybackStore.getState().isLive) {

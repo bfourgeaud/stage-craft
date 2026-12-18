@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 // ---------------------------------------------------------------------------
 // Règles de verrouillage (à respecter pour éviter tout deadlock)
@@ -327,7 +327,12 @@ impl DmxManager {
     }
 
     /// Démarre une transition depuis l'univers courant vers `target_universe`.
-    fn begin_transition(&self, target_universe: Vec<u8>, duration_ms: u64, easing: String) {
+    pub(crate) fn begin_transition(
+        &self,
+        target_universe: Vec<u8>,
+        duration_ms: u64,
+        easing: String,
+    ) {
         // Copie de l'univers courant : le verrou est relâché à la fin de l'instruction,
         // avant de prendre `current_transition`.
         let current_u = lock_or_recover(&self.universe).clone();
@@ -344,7 +349,7 @@ impl DmxManager {
     }
 
     /// Remplace immédiatement l'univers et annule toute transition en cours.
-    fn set_universe(&self, new_universe: Vec<u8>) {
+    pub(crate) fn set_universe(&self, new_universe: Vec<u8>) {
         // On s'assure de toujours avoir 512 canaux
         let mut sanitized = new_universe;
         sanitized.resize(512, 0);
@@ -914,7 +919,7 @@ pub fn start_dmx_transition(
 }
 
 // Fonction d'easing mathématique
-fn apply_easing(t: f32, easing: &str) -> f32 {
+pub(crate) fn apply_easing(t: f32, easing: &str) -> f32 {
     match easing {
         "ease-in" => t * t,
         "ease-out" => t * (2.0 - t),
@@ -1065,6 +1070,15 @@ pub fn emergency_stop(
     // Écouté par la fenêtre de projection, comme l'événement envoyé par le front.
     if let Err(e) = app.emit("stop-media", ()) {
         log::error!("[Emergency stop] Projection not reached: {}", e);
+    }
+    // En dernier, la scène : aucune cue ne part plus, et ce qu'elle aurait lancé
+    // entre-temps s'arrête. Dans son propre thread : cette commande tourne sur le
+    // thread principal, qui ne doit jamais attendre le moteur de lecture.
+    let spawned = std::thread::Builder::new()
+        .name("emergency-stop".into())
+        .spawn(move || app.state::<crate::playback::PlaybackEngine>().abort());
+    if let Err(e) = spawned {
+        log::error!("[Emergency stop] Scene not stopped: {}", e);
     }
 }
 

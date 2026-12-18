@@ -37,10 +37,16 @@ export enum Events {
   STOP_MEDIA = "stop-media",
   /** Projection → main window: a video played to its end. */
   MEDIA_ENDED = "media-ended",
+  /** Projection → main window: a media that cannot be shown. */
+  MEDIA_FAILED = "media-failed",
   /** Projection → main window: where the video is (`MediaProgressEvent`). */
   MEDIA_PROGRESS = "media-progress",
   /** Rust → main window: a sound ended (`audio.rs`, `AudioEnded`). */
   AUDIO_ENDED = "audio-ended",
+  /** Rust → main window: where the show is (`cues.rs`, `Snapshot`). */
+  PLAYBACK_STATE = "playback-state",
+  /** Rust → main window: what a cue did (`playback.rs`, `ActionEvent`). */
+  PLAYBACK_ACTION = "playback-action",
   PROJECTION_READY = "projection-ready",
   SET_MEDIA_VOLUME = "set-media-volume",
   APP_NOTIFICATION = "app-notification",
@@ -49,8 +55,10 @@ export enum Events {
   DMX_FIRMWARE_PROGRESS = "dmx-firmware-progress",
   PROJECT_PACK_PROGRESS = "project-pack-progress",
   LIVE_MEDIA_PROGRESS = "live-media-progress",
-  PRELOAD_IMAGES = "preload-images",
-  IMAGES_PRELOADED = "images-preloaded",
+  /** Rust → main window: download of an update (`app_update.rs`). */
+  APP_UPDATE_PROGRESS = "app-update-progress",
+  PRELOAD_PROJECTION = "preload-projection",
+  PROJECTION_PRELOADED = "projection-preloaded",
 }
 
 export const DEFAULT_TRANSITION: Transition = {

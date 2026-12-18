@@ -11,6 +11,8 @@ interface KeyboardShortcutsOptions {
 export const LIVE_KEYS = {
   go: "Space",
   goAlt: "→",
+  back: "←",
+  skipWait: "S",
   pause: "P",
   blackout: "B",
   emergencyStop: "Esc",
@@ -31,7 +33,7 @@ const inDialog = (target: EventTarget | null) =>
   target instanceof Element &&
   !!target.closest('[role="dialog"], [role="alertdialog"]')
 
-/** Controls that move with the arrow keys: → must not also GO. */
+/** Controls that move with the arrow keys: → must not also GO, nor ← go back. */
 const ARROW_ROLES = new Set(["slider", "tab", "radio", "menuitem", "option"])
 const usesArrows = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
@@ -81,9 +83,9 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
         switch (key) {
           case "escape":
             event.preventDefault()
-            // Esc in the "change scene?" dialog only closes it.
-            if (playback.sceneJumpRequest) {
-              playback.cancelSceneJump()
+            // Esc in the "jump?" dialog only closes it.
+            if (playback.jumpRequest) {
+              playback.cancelJump()
               return
             }
             playback.emergencyStop()
@@ -104,22 +106,34 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
           if (key === "arrowright" && usesArrows(event.target)) return
           // GO. preventDefault also keeps Space from clicking a focused button.
           event.preventDefault()
-          if (!event.repeat && !playback.sceneJumpRequest) playback.goNext()
+          if (!event.repeat && !playback.jumpRequest) void playback.goNext()
+          return
+
+        // Always confirmed.
+        case "arrowleft":
+          if (usesArrows(event.target)) return
+          event.preventDefault()
+          if (!event.repeat) playback.requestBack()
+          return
+
+        case "s":
+          event.preventDefault()
+          if (!event.repeat) void playback.skipWait()
           return
 
         case "p":
           event.preventDefault()
           if (event.repeat) return
-          if (playback.isPaused) playback.resume()
-          else playback.pause()
+          if (playback.isPaused) void playback.resume()
+          else void playback.pause()
           return
       }
 
-      // 1-9: jump to a scene, confirmed when another scene is running.
+      // 1-9: jump to a scene, confirmed when cues are left out.
       if (event.key >= "1" && event.key <= "9" && !event.repeat) {
         event.preventDefault()
         const scene = projectStore.project?.scenes[parseInt(event.key, 10) - 1]
-        if (scene) playback.requestScene(scene.id)
+        if (scene?.cues.length) playback.requestScene(scene.id)
       }
     }
 

@@ -20,46 +20,52 @@ export const forPlayback = (asset: MediaAsset): MediaAsset => {
   return url ? { ...asset, url } : asset
 }
 
-export interface PreloadImagesRequest {
+export interface PreloadProjectionRequest {
   requestId: string
-  paths: string[]
+  images: string[]
+  videos: string[]
 }
 
-export interface ImagesPreloaded {
+export interface ProjectionPreloaded {
   requestId: string
-  failed: string[]
+  failed: { path: string; reason: string }[]
 }
 
-const IMAGE_PRELOAD_BASE_TIMEOUT_MS = 10_000
-const IMAGE_PRELOAD_TIMEOUT_PER_IMAGE_MS = 3_000
+const PRELOAD_BASE_TIMEOUT_MS = 10_000
+const PRELOAD_TIMEOUT_PER_IMAGE_MS = 3_000
+/** Longer than `PROBE_LIMIT_MS` in `projection-media.ts`. */
+const PRELOAD_TIMEOUT_PER_VIDEO_MS = 6_000
 
 /**
  * Asks the projection window to load and decode the images, so that showing
- * one is instant. Resolves with the paths that failed, or null on timeout.
+ * one is instant, and to try the videos. Resolves with those that failed, or
+ * null on timeout.
  */
-export async function preloadProjectionImages(paths: string[]) {
-  if (paths.length === 0) return []
+export async function preloadProjection(images: string[], videos: string[]) {
+  if (images.length + videos.length === 0) return []
 
   const requestId = crypto.randomUUID()
   let unlisten: (() => void) | undefined
-  const reply = new Promise<string[]>((resolve) => {
-    listen<ImagesPreloaded>(Events.IMAGES_PRELOADED, ({ payload }) => {
+  const reply = new Promise<ProjectionPreloaded["failed"]>((resolve) => {
+    listen<ProjectionPreloaded>(Events.PROJECTION_PRELOADED, ({ payload }) => {
       if (payload.requestId === requestId) resolve(payload.failed)
     }).then((stop) => (unlisten = stop))
   })
   const timeout = new Promise<null>((resolve) =>
     setTimeout(
       () => resolve(null),
-      IMAGE_PRELOAD_BASE_TIMEOUT_MS +
-        paths.length * IMAGE_PRELOAD_TIMEOUT_PER_IMAGE_MS,
+      PRELOAD_BASE_TIMEOUT_MS +
+        images.length * PRELOAD_TIMEOUT_PER_IMAGE_MS +
+        videos.length * PRELOAD_TIMEOUT_PER_VIDEO_MS,
     ),
   )
 
   try {
-    await emit(Events.PRELOAD_IMAGES, {
+    await emit(Events.PRELOAD_PROJECTION, {
       requestId,
-      paths,
-    } satisfies PreloadImagesRequest)
+      images,
+      videos,
+    } satisfies PreloadProjectionRequest)
     return await Promise.race([reply, timeout])
   } finally {
     unlisten?.()

@@ -59,6 +59,9 @@ Found in a code review of `src-tauri/src/dmx.rs` and the live view.
 - [x] `[app]` Global panic hook: write a crash report (Rust backtrace and frontend error) to the log folder; add a React error boundary so a UI crash never takes the live screen down. Done in `diagnostics.rs` and `error-boundary.tsx` (the fallback keeps blackout and emergency stop; the projection falls back to black and retries).
 - [x] `[app]` Persistent log file with rotation (`tauri-plugin-log` targets), including interface messages with timestamps. Add a "Open logs folder" menu item for support. Local time, 5 files of 10 MB kept; button in the sidebar.
 - [x] `[app]` Preload and decode audio when going live, so the first GO has no delay. Done in the live preparation dialog: network media copied to a local cache, sounds loaded in memory, images decoded in the projection window.
+- [x] `[app]` **Leaving the course of the show safely**: Back (←) and "Go to" on every cue, always confirmed, put the lights, the looping sounds and the projection as they are just before the cue, which then waits for GO. A delay can be skipped (S). A GO within 500 ms of another is ignored.
+- [x] `[app]` **Resume the show after a crash**: the position of the live is written to the disk at every cue, and offered at the next launch (`live_resume.rs`, `live-resume.ts`). Not kept: the light and sound masters, and the sounds played by hand.
+- [x] `[app]` **Unreadable projection media**: the videos are tried before the live, and a media that fails during the show is reported to the operator (`media-failed`).
 - [x] `[app]` Measure and display output health: real DMX frame rate, dropped frames, last message from the interface.
 - [ ] `[app]` Test with a long show (100+ scenes, 50+ media, several fixtures) and fix any UI slowdown.
 
@@ -140,11 +143,11 @@ All jobs are in [.github/workflows/ci.yml](.github/workflows/ci.yml). Require on
 
 ### Release (P1)
 
-- [x] `[ci]` **Continuous pre-releases**: every push to `main` that changes the app, once the app checks pass, builds the Windows NSIS installer and publishes it as a GitHub pre-release `app-v<version>-build.<n>` (`release` job in [ci.yml](.github/workflows/ci.yml)). Not signed, and the installed app still reports the version from `tauri.conf.json`.
+- [x] `[ci]` **Continuous pre-releases**: every push to `main` that changes the app, once the app checks pass, builds the Windows NSIS installer and publishes it as a GitHub pre-release `app-v<version>-build.<n>` (`release` job in [ci.yml](.github/workflows/ci.yml)). Each one has its own version (`0.2.0-build.98`).
 
 - [ ] `[ci]` Release workflow triggered by a `v*` tag: build Windows (and macOS if targeted) installers with `tauri-action`, bundle the firmware `.hex`, attach the hardware fabrication files, publish a GitHub release with the changelog.
 - [ ] `[ci]` **Code signing**: Windows Authenticode certificate (without it, SmartScreen warns every user); Apple Developer ID and notarization for macOS.
-- [ ] `[app][ci]` **Auto-update** with `tauri-plugin-updater` (signed update manifest published with each release). **Never** update during a show: check at startup, install only on demand and never while live. Offer a stable / beta channel.
+- [x] `[app][ci]` **Auto-update** with `tauri-plugin-updater`: check at startup, install only on demand and never while live, stable and pre-release channels ([app_update.rs](app/src-tauri/src/app_update.rs), [release.mjs](scripts/release.mjs)).
 - [x] `[ci]` Firmware update included in the app update (see section 4).
 
 ---
@@ -154,7 +157,7 @@ All jobs are in [.github/workflows/ci.yml](.github/workflows/ci.yml). Require on
 Start with the parts where a bug shows on stage.
 
 - [x] `[app]` **P0 – Rust unit tests**: easing and interpolation, frame building (start byte, label, length, 512 bytes, end byte), lock behaviour under concurrent calls (regression test for the deadlock). Easing and interpolation are tested in `dmx.rs` (bounds, monotony, rounding, end on target, zero duration, short universes).
-- [x] `[app]` **P0 – Playback engine tests** (Vitest): scene graph traversal, auto-follow, delays, manual triggers, stop, blackout, with Tauri `invoke` mocked. Done in `scene-run.test.ts` and `playback-store.test.ts` (with a real scene of `demo-v2.theatre`); the blackout itself is tested in Rust.
+- [x] `[app]` **P0 – Playback engine tests** (Vitest): scene graph traversal, auto-follow, delays, manual triggers, stop, blackout, with Tauri `invoke` mocked. Done in `scene-run.test.ts` and `playback-store.test.ts` (with a real scene of `demo-v2.theatre`), then moved to Rust with the engine (`cues.rs`, `playback.rs`); the blackout itself is tested in Rust.
 - [x] `[app]` **P0 – Project file tests**: load, migrate and save the real `.theatre` files; save → load must give back the same project. Done in `project-file.test.ts`, with relative media paths, backups and damaged files.
 - [ ] `[app]` P1 – End-to-end tests of the main user flows with WebdriverIO and `tauri-driver`.
 - [ ] `[fw][ci]` P1 – **Hardware-in-the-loop bench**: a self-hosted runner with an interface board connected to a second Nano running `DMX_receive`; CI sends known universes and checks what comes out on the DMX line.
@@ -193,25 +196,23 @@ Start with the parts where a bug shows on stage.
 
 ### Existing backlog
 
-- [ ] `[app]` Rename scenes and reorder them with drag and drop.
-- [ ] `[app]` Auto-follow across scenes: add a _sequence_ object that groups auto-follow scenes, then `play(scene | sequence)`.
-- [ ] `[app]` Handle the end of a video or music track: a wait node that waits for the previous media to finish.
+- [ ] `[app]` Reorder scenes with drag and drop (done with buttons).
+- [ ] `[app]` Handle the end of a video or music track: a cue that starts when the previous media finishes.
 - [ ] `[app]` Don't open the projection screen if the sequence has no video to play.
 - [ ] `[app]` Only ask the user to pick a projection screen when the project actually contains video.
-- [ ] `[app]` Apply the `transition` field of audio and video nodes (fade-in / fade-out). It exists in the data model but playback ignores it for now.
+- [x] `[app]` Apply every fade of the sounds and of the projection (fade-in, fade-out, curve), and a "resume" action for what a cue paused.
 - [ ] `[app]` Allow editing fixture presets (fixture library definitions).
 - [ ] `[app]` Clean up console logs and `println!` calls.
 - [ ] `[app]` Collapse the app sidebar to an icon rail on smaller windows, to give every view more room (the project info and DMX status blocks need a compact version).
 
-### Exploration: a cue-based system
+### Cue lists and the Rust migration
 
-Consider replacing the node-wiring system with a **cue list**, closer to what lighting and sound operators already use:
-
-- Create light scenes.
-- Add media (images, sounds).
-- Create cues: each line is either **auto-follow** or **wait for GO** (with a hint for the operator). Every scene or media added to a cue can have its own fade-in.
-
-This is a change to the data model: plan a migration of existing `.theatre` files (section 3).
+- [x] `[app]` **Cue lists** replace the node graphs: a scene is a list of cues, each played on GO (with the operator's line) or on its own after a delay. Older projects are converted when opened, with a report of what to check; the original file is kept.
+- [x] `[app]` **One list of cues for the whole show**: a scene is a heading, and the trigger of its first cue says how it starts. No more empty GO at the end of a scene, nor "starts after the scene before it" (format 4).
+- [x] `[app]` **Playback engine in Rust** (`cues.rs`, `playback.rs`): the show no longer depends on the timers of the interface.
+- [ ] `[app]` Prototype of the projection without a webview (GPUI or libmpv), one week at most, to decide on the next step.
+- [ ] `[app]` Interface in Rust (GPUI Kit), if the prototype is conclusive.
+- [ ] `[app]` Reorder cues with drag and drop, and duplicate a cue.
 
 ### Market reach (P2)
 

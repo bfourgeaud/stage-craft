@@ -142,9 +142,71 @@ fn write_backup(project: &Path, content: &str, stamp: &str) -> io::Result<PathBu
     Ok(backup)
 }
 
+// --- Files of an older format -------------------------------------------------
+
+/// The format version of a project (files without one are version 1), or
+/// `None` if this is not a project.
+fn schema_version(content: &[u8]) -> Option<u64> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Versioned {
+        #[serde(default = "first_version")]
+        schema_version: u64,
+    }
+    fn first_version() -> u64 {
+        1
+    }
+    let content = content.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(content);
+    serde_json::from_slice::<Versioned>(content)
+        .ok()
+        .map(|v| v.schema_version)
+}
+
+/// Before a project is saved over a file of an older format, keeps that file as
+/// `<name> (format 2).theatre`: older versions of StageCraft can still open it,
+/// and it is never rotated out like the backups. Returns the copy, if one was
+/// needed.
+fn keep_older_format(path: &Path, content: &str) -> io::Result<Option<PathBuf>> {
+    let current = match fs::read(path) {
+        Ok(current) => current,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let (Some(old), Some(new)) = (schema_version(&current), schema_version(content.as_bytes()))
+    else {
+        return Ok(None);
+    };
+    if old >= new {
+        return Ok(None);
+    }
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let mut n = 1;
+    loop {
+        let suffix = if n == 1 {
+            String::new()
+        } else {
+            format!(" {n}")
+        };
+        let copy =
+            parent_dir(path).join(format!("{stem} (format {old}{suffix}){PROJECT_EXTENSION}"));
+        match fs::read(&copy) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                write_atomic(&copy, &current)?;
+                return Ok(Some(copy));
+            }
+            Err(e) => return Err(e),
+            // Kept by an earlier save.
+            Ok(kept) if kept == current => return Ok(Some(copy)),
+            Ok(_) => n += 1,
+        }
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveOutcome {
+    /// Copy of the file as it was before its conversion to a newer format.
+    original_kept: Option<String>,
     /// The project was saved, but its backup could not be written.
     backup_error: Option<String>,
 }
@@ -159,6 +221,11 @@ pub fn save_project_file(
     backup_content: Option<String>,
 ) -> Result<SaveOutcome, String> {
     let path = PathBuf::from(path);
+    // Never over the only copy of the original: without it, nothing is saved.
+    let original_kept = keep_older_format(&path, &content).map_err(|e| {
+        log::error!("[Project] Original of {} not kept: {}", path.display(), e);
+        format!("The original file could not be copied before its conversion: {e}")
+    })?;
     write_atomic(&path, content.as_bytes()).map_err(|e| {
         log::error!("[Project] Save failed for {}: {}", path.display(), e);
         e.to_string()
@@ -173,7 +240,10 @@ pub fn save_project_file(
             })
             .err()
     });
-    Ok(SaveOutcome { backup_error })
+    Ok(SaveOutcome {
+        original_kept: original_kept.map(|copy| copy.to_string_lossy().into_owned()),
+        backup_error,
+    })
 }
 
 // --- Recovery copy --------------------------------------------------------------
@@ -307,6 +377,42 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn the_original_is_kept_before_a_conversion() {
+        let dir = TempDir::new();
+        let path = dir.0.join("Show.theatre");
+        let old = "\u{feff}{\"schemaVersion\": 2, \"name\": \"Show\"}";
+        let new = r#"{"schemaVersion": 3, "name": "Show"}"#;
+        // A new project has nothing to keep.
+        assert!(keep_older_format(&path, new).unwrap().is_none());
+
+        fs::write(&path, old).unwrap();
+        for _ in 0..2 {
+            let copy = keep_older_format(&path, new).unwrap().unwrap();
+            assert_eq!(fs::read_to_string(copy).unwrap(), old);
+        }
+        assert_eq!(dir.names(""), ["Show (format 2).theatre", "Show.theatre"]);
+
+        // Another old file with the same name never replaces the first copy.
+        fs::write(&path, r#"{"name": "Other"}"#).unwrap();
+        keep_older_format(&path, new).unwrap();
+        fs::write(&path, r#"{"schemaVersion": 2, "name": "Other"}"#).unwrap();
+        keep_older_format(&path, new).unwrap();
+        assert_eq!(
+            dir.names(""),
+            [
+                "Show (format 1).theatre",
+                "Show (format 2 2).theatre",
+                "Show (format 2).theatre",
+                "Show.theatre"
+            ]
+        );
+
+        // Already converted: nothing more to keep.
+        fs::write(&path, new).unwrap();
+        assert!(keep_older_format(&path, new).unwrap().is_none());
     }
 
     #[test]

@@ -8,6 +8,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { cueNumber } from "@/lib/cue-nav"
 import { usePlaybackStore } from "@/lib/stores/playback-store"
 import { useProjectStore } from "@/lib/stores/project-store"
 import { GoLiveScreen } from "./live/go-live-screen"
@@ -51,38 +52,57 @@ function LiveConsole() {
         </div>
       </div>
 
-      <SceneJumpDialog />
+      <JumpDialog />
     </div>
   )
 }
 
-/** Changing scene in the middle of one is never done by accident. */
-function SceneJumpDialog() {
-  const request = usePlaybackStore((s) => s.sceneJumpRequest)
+/** Leaving the course of the show is never done by accident. */
+function JumpDialog() {
+  const request = usePlaybackStore((s) => s.jumpRequest)
   const currentSceneId = usePlaybackStore((s) => s.currentSceneId)
   const scenes = useProjectStore((s) => s.project?.scenes)
-  const { confirmSceneJump, cancelSceneJump } = usePlaybackStore.getState()
+  const { confirmJump, cancelJump } = usePlaybackStore.getState()
 
-  const target = scenes?.find((s) => s.id === request)
+  const targetIndex = scenes?.findIndex((s) => s.id === request?.sceneId) ?? -1
+  const target = scenes?.[targetIndex]
   const current = scenes?.find((s) => s.id === currentSceneId)
+  const cue = request?.cueIndex
+  const name =
+    cue === undefined
+      ? `“${target?.name}”`
+      : `cue ${cueNumber(targetIndex, cue)}`
 
   return (
     <AlertDialog
       open={!!request}
-      onOpenChange={(open) => !open && cancelSceneJump()}
+      onOpenChange={(open) => !open && cancelJump()}
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Jump to “{target?.name}”?</AlertDialogTitle>
+          <AlertDialogTitle>
+            {cue === undefined
+              ? `Jump to ${name}?`
+              : `Go to ${name} of “${target?.name}”?`}
+          </AlertDialogTitle>
           <AlertDialogDescription>
-            “{current?.name}” is still running: its next cues will not play.
-            Sounds and projection keep going until the new scene changes them.
+            {cue === undefined
+              ? `Its first cue plays now, and the cues left before it do not play.${
+                  target?.stopMedia
+                    ? ""
+                    : " Sounds and projection keep going until a cue changes them."
+                }`
+              : "The lights, the looping sounds and the projection go to what they are just before this cue, which then waits for GO. A sound or a video that plays once does not start again."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Stay on “{current?.name}”</AlertDialogCancel>
-          <AlertDialogAction onClick={confirmSceneJump}>
-            Jump to “{target?.name}”
+          <AlertDialogCancel>
+            {cue === undefined && current
+              ? `Stay on “${current.name}”`
+              : "Stay here"}
+          </AlertDialogCancel>
+          <AlertDialogAction onClick={confirmJump}>
+            {cue === undefined ? "Jump" : "Go"} to {name}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
