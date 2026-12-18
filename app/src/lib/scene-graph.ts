@@ -2,7 +2,8 @@
 // Only used to convert them to cues when such a file is opened.
 
 import { transition } from "@/lib/project-schema"
-import type { Cue, CueAction, Scene } from "@/lib/types"
+import type { SeparateScene } from "@/lib/scene-chain"
+import type { Cue, CueAction } from "@/lib/types"
 import { v4 as uuid } from "uuid"
 import { z } from "zod"
 
@@ -106,7 +107,7 @@ const round = (seconds: number) => Math.round(seconds * 1000) / 1000
  * branch counts down. Such a scene is converted in sequence, with a note.
  */
 export function convertSceneGraph(graph: SceneGraph): {
-  scene: Scene
+  scene: SeparateScene
   notes: string[]
 } {
   const { nodes, edges, ...kept } = graph

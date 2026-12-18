@@ -13,7 +13,7 @@ import { invoke } from "@tauri-apps/api/core"
 import { emit } from "@tauri-apps/api/event"
 import { create } from "zustand"
 import { Events } from "../constants"
-import { previousGo } from "../cue-nav"
+import { previousGo, type CuePosition } from "../cue-nav"
 import { decompressUniverse } from "../dmx-utils"
 import { forPlayback } from "../live-media"
 import { openProjectionWindow, selectPlaybackScreen } from "../screen-utils"
@@ -34,7 +34,6 @@ import { useProjectStore } from "./project-store"
 /** What GO (Space, →) does now. `GoAction` in `cues.rs`. */
 export type GoAction =
   | { kind: "cue" }
-  | { kind: "scene"; sceneId: string }
   | { kind: "none"; reason: "not-live" | "paused" | "running" | "end-of-show" }
 
 /** What the next cue waits for. `Waiting` in `cues.rs`. */
@@ -44,15 +43,15 @@ export type Waiting =
 /** Where the show is. `Snapshot` in `cues.rs`. */
 export interface PlaybackSnapshot {
   isLive: boolean
+  /** Started, and not stopped since. Still true once every cue has played. */
   isPlaying: boolean
   isPaused: boolean
-  /** The current scene went to its end and waits for the operator. */
-  sceneEnded: boolean
+  /** Every cue has played: those of the show, or of the scene tried out. */
+  hasEnded: boolean
+  /** The scene on stage: that of the last cue played. */
   currentSceneId: string | null
-  /** The scene after this one, or the interrupted scene after a Stop. */
-  nextSceneId: string | null
-  /** The cue that plays next in the current scene. */
-  cueIndex: number | null
+  /** The cue that plays next, maybe in another scene. */
+  next: CuePosition | null
   waiting: Waiting | null
   go: GoAction
 }
@@ -111,7 +110,7 @@ interface PlaybackState extends PlaybackSnapshot {
   jumpRequest: { sceneId: string; cueIndex?: number } | null
 
   /** Where the live starts, after a crash (`live-resume.ts`). */
-  resumePoint: { sceneId: string; cueIndex: number } | null
+  resumePoint: CuePosition | null
 
   // Actions
   init: () => Promise<boolean>
@@ -119,7 +118,7 @@ interface PlaybackState extends PlaybackSnapshot {
   /** The preparation is over: hands the show to the engine. */
   enterLive: () => Promise<void>
   quit: () => Promise<void>
-  /** Plays a scene from its first cue; the scene playing is cancelled. */
+  /** Plays the first cue of a scene now; the cues left before it do not play. */
   play: (sceneId: string) => Promise<void>
   pause: () => Promise<void>
   resume: () => Promise<void>
@@ -128,11 +127,11 @@ interface PlaybackState extends PlaybackSnapshot {
   goNext: () => Promise<void>
   applySnapshot: (snapshot: PlaybackSnapshot) => void
   applyAction: (event: PlaybackActionEvent) => void
-  /** Plays a scene, after a confirmation if another scene is running. */
+  /** Plays a scene, after a confirmation if that leaves cues out. */
   requestScene: (sceneId: string) => void
   /** Gets ready for a cue, after a confirmation. */
   requestCue: (sceneId: string, cueIndex: number) => void
-  /** Same, for the last GO of the scene. */
+  /** Same, for the last GO, also in a scene before. */
   requestBack: () => void
   confirmJump: () => void
   cancelJump: () => void
@@ -171,10 +170,9 @@ const IDLE: PlaybackSnapshot = {
   isLive: false,
   isPlaying: false,
   isPaused: false,
-  sceneEnded: false,
+  hasEnded: false,
   currentSceneId: null,
-  nextSceneId: null,
-  cueIndex: null,
+  next: null,
   waiting: null,
   go: { kind: "none", reason: "not-live" },
 }
@@ -360,11 +358,9 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
       void (await engine("playback_go_to", { sceneId, cueIndex })),
 
     skipWait: async () => {
-      const { currentSceneId: sceneId, cueIndex, waiting } = get()
-      if (sceneId === null || cueIndex === null || waiting?.type !== "time") {
-        return
-      }
-      await engine("playback_skip_wait", { sceneId, cueIndex })
+      const { next, waiting } = get()
+      if (!next || waiting?.type !== "time") return
+      await engine("playback_skip_wait", { ...next })
     },
 
     applySnapshot: (snapshot) =>
@@ -449,7 +445,7 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
             severity: "error",
             source: SOURCES[event.type],
             key: `cue-failed:${event.actionId}`,
-            title: `Cue ${event.cueIndex + 1} of "${scene?.name ?? "?"}" failed, the scene goes on`,
+            title: `Cue ${event.cueIndex + 1} of "${scene?.name ?? "?"}" failed, the show goes on`,
             detail: event.message,
           })
         }
@@ -457,8 +453,9 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
     },
 
     requestScene: (sceneId) => {
-      const { isPlaying, sceneEnded } = get()
-      if (isPlaying && !sceneEnded) set({ jumpRequest: { sceneId } })
+      const { isPlaying, hasEnded, next } = get()
+      const isNext = next?.sceneId === sceneId && next.cueIndex === 0
+      if (isPlaying && !hasEnded && !isNext) set({ jumpRequest: { sceneId } })
       else void get().play(sceneId)
     },
 
@@ -466,14 +463,11 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
       set({ jumpRequest: { sceneId, cueIndex } }),
 
     requestBack: () => {
-      const { currentSceneId, cueIndex, sceneEnded } = get()
-      const cues = useProjectStore
-        .getState()
-        .project?.scenes.find((s) => s.id === currentSceneId)?.cues
-      if (!cues || currentSceneId === null) return
-      const next = sceneEnded ? cues.length : (cueIndex ?? 0)
-      const target = previousGo(cues, next)
-      if (target !== null) get().requestCue(currentSceneId, target)
+      const { isPlaying, next } = get()
+      const scenes = useProjectStore.getState().project?.scenes
+      if (!scenes || !isPlaying) return
+      const target = previousGo(scenes, next)
+      if (target) get().requestCue(target.sceneId, target.cueIndex)
     },
 
     confirmJump: () => {

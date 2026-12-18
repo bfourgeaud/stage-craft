@@ -9,6 +9,11 @@ import { DelayCountdown } from "@/components/blocks/delay-countdown"
 import { CueActionDialog } from "@/components/forms/cue-action-dialog"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
 import { EditableText } from "@/components/ui/editable-text"
 import {
   Empty,
@@ -33,6 +38,12 @@ import {
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { DEFAULT_TRANSITION } from "@/lib/constants"
+import {
+  cueNumber,
+  isShowStart,
+  sceneElementId,
+  triggerOf,
+} from "@/lib/cue-nav"
 import { usePlaybackStore } from "@/lib/stores/playback-store"
 import { useProjectStore } from "@/lib/stores/project-store"
 import type { NewCueAction } from "@/lib/stores/project-store/slices/cue-slice"
@@ -41,6 +52,7 @@ import { cn } from "@/lib/utils"
 import {
   ArrowDown,
   ArrowUp,
+  ChevronRight,
   Clock,
   Hand,
   Lightbulb,
@@ -84,135 +96,243 @@ const NEW_ACTIONS: {
   },
 ]
 
-/** The cues of a scene, in the order they play. */
-export function CueEditor({ scene }: { scene: Scene | null }) {
-  const addCue = useProjectStore((s) => s.addCue)
+/**
+ * The show: every cue in the order it plays, under the name of its scene.
+ * `closed`: the scenes whose cues are hidden.
+ */
+export function CueEditor({
+  closed,
+  onToggle,
+}: {
+  closed: ReadonlySet<string>
+  onToggle: (sceneId: string, open: boolean) => void
+}) {
+  const scenes = useProjectStore((s) => s.project?.scenes) ?? []
+  const isPlaying = usePlaybackStore((s) => s.isPlaying)
 
-  if (!scene) {
+  if (scenes.length === 0) {
     return (
       <Empty>
         <EmptyHeader>
-          <EmptyTitle>No scene selected</EmptyTitle>
+          <EmptyTitle>No scene yet</EmptyTitle>
           <EmptyDescription>
-            Create or select a scene to start editing
+            Create a scene, then add its cues. A cue changes the light, the
+            sound or the projection, when the operator presses GO or on its own.
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
     )
   }
 
-  const add = (trigger: CueTrigger) =>
-    addCue(scene.id, { trigger, actions: [] })
-
   return (
     <div className="flex h-full flex-col">
-      <SceneHeader scene={scene} />
       <ScrollArea className="min-h-0 flex-1">
-        <div className="mx-auto max-w-4xl space-y-3 p-4">
-          {scene.cues.length === 0 && (
-            <p className="py-8 text-center text-sm text-muted-foreground">
-              This scene has no cue yet. A cue changes the light, the sound or
-              the projection, when the operator presses GO or on its own.
-            </p>
-          )}
-          <ol className="space-y-3">
-            {scene.cues.map((cue, index) => (
-              <CueRow key={cue.id} scene={scene} cue={cue} index={index} />
-            ))}
-          </ol>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => add({ type: "go" })}>
-              <Plus />
-              Cue on GO
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => add({ type: "follow", delay: 0 })}
-            >
-              <Plus />
-              Cue on its own
-            </Button>
-          </div>
+        <div className="mx-auto max-w-4xl space-y-6 p-4">
+          {scenes.map((scene, index) => (
+            <SceneSection
+              key={scene.id}
+              scenes={scenes}
+              index={index}
+              isOpen={!closed.has(scene.id)}
+              onToggle={onToggle}
+            />
+          ))}
         </div>
       </ScrollArea>
-      <Player scene={scene} />
+      {isPlaying && <Player />}
     </div>
   )
 }
 
-function SceneHeader({ scene }: { scene: Scene }) {
-  const updateScene = useProjectStore((s) => s.updateScene)
-  const isFirst = useProjectStore((s) => s.project?.scenes[0]?.id === scene.id)
-  const followId = useId()
+function SceneSection({
+  scenes,
+  index,
+  isOpen,
+  onToggle,
+}: {
+  scenes: Scene[]
+  index: number
+  isOpen: boolean
+  onToggle: (sceneId: string, open: boolean) => void
+}) {
+  const scene = scenes[index]
+  const { addCue, updateScene, moveScene, removeScene } =
+    useProjectStore.getState()
+  const isPlaying = usePlaybackStore((s) => s.isPlaying)
   const stopId = useId()
   const instructionsId = useId()
 
+  /** On the real stage, outside a live. */
+  const tryOut = async () => {
+    const { init, play } = usePlaybackStore.getState()
+    if (await init()) await play(scene.id)
+  }
+
   return (
-    <header className="space-y-3 border-b border-border bg-card px-4 py-3">
-      <div className="flex items-center gap-1 text-lg font-semibold">
-        <EditableText
-          value={scene.name}
-          onSave={(name) => {
-            if (name.trim()) updateScene(scene.id, { name: name.trim() })
-          }}
-        />
-        <Pencil className="size-3 text-muted-foreground" />
-      </div>
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-        {/* Nothing comes before the first scene. */}
-        {!isFirst && (
-          <div className="flex items-center gap-2">
-            <Switch
-              id={followId}
-              checked={scene.autoFollow}
-              onCheckedChange={(autoFollow) =>
-                updateScene(scene.id, { autoFollow })
-              }
+    <Collapsible
+      asChild
+      open={isOpen}
+      onOpenChange={(open) => onToggle(scene.id, open)}
+    >
+      <section id={sceneElementId(scene.id)} aria-label={scene.name}>
+        <header className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-background py-2">
+          <CollapsibleTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              title={isOpen ? "Hide the cues" : "Show the cues"}
+            >
+              <ChevronRight
+                className={cn("transition-transform", isOpen && "rotate-90")}
+              />
+            </Button>
+          </CollapsibleTrigger>
+          <h3 className="flex min-w-0 items-center gap-1 text-lg font-semibold">
+            <span className="tabular-nums">{index + 1}.</span>
+            <EditableText
+              className="truncate"
+              value={scene.name}
+              onSave={(name) => {
+                if (name.trim()) updateScene(scene.id, { name: name.trim() })
+              }}
             />
-            <Label htmlFor={followId}>Starts after the scene before it</Label>
+            <Pencil className="size-3 shrink-0 text-muted-foreground" />
+          </h3>
+          {!isOpen && (
+            <span className="text-sm text-muted-foreground">
+              {scene.cues.length} cue{scene.cues.length === 1 ? "" : "s"}
+            </span>
+          )}
+          <div className="ml-auto flex shrink-0 items-center">
+            <Button
+              variant="outline"
+              size="sm"
+              className="mr-2"
+              disabled={isPlaying || scene.cues.length === 0}
+              title="Play this scene on the real stage"
+              onClick={() => void tryOut()}
+            >
+              <Play />
+              Try
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              title="Move this scene earlier, with its cues"
+              disabled={index === 0}
+              onClick={() => moveScene(scene.id, -1)}
+            >
+              <ArrowUp />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              title="Move this scene later, with its cues"
+              disabled={index === scenes.length - 1}
+              onClick={() => moveScene(scene.id, 1)}
+            >
+              <ArrowDown />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              title="Delete this scene and its cues"
+              className="text-destructive hover:text-destructive"
+              onClick={() => removeScene(scene.id)}
+            >
+              <Trash2 />
+            </Button>
           </div>
-        )}
-        <div className="flex items-center gap-2">
-          <Switch
-            id={stopId}
-            checked={scene.stopMedia}
-            onCheckedChange={(stopMedia) =>
-              updateScene(scene.id, { stopMedia })
+        </header>
+
+        <CollapsibleContent className="space-y-3 pt-3">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <div className="flex items-center gap-2">
+              <Switch
+                id={stopId}
+                checked={scene.stopMedia}
+                onCheckedChange={(stopMedia) =>
+                  updateScene(scene.id, { stopMedia })
+                }
+              />
+              <Label htmlFor={stopId}>
+                First cue stops the sounds and projection before it
+              </Label>
+            </div>
+            <div className="flex min-w-64 flex-1 items-center gap-2">
+              <Label htmlFor={instructionsId}>Instructions</Label>
+              <CommitInput
+                id={instructionsId}
+                value={scene.instructions ?? ""}
+                onCommit={(text) =>
+                  updateScene(scene.id, {
+                    instructions: text.trim() || undefined,
+                  })
+                }
+                placeholder="Shown to the operator during the scene"
+              />
+            </div>
+          </div>
+          <ol className="space-y-3">
+            {scene.cues.map((cue, cueIndex) => (
+              <CueRow
+                key={cue.id}
+                scenes={scenes}
+                sceneIndex={index}
+                cue={cue}
+                index={cueIndex}
+                onOpen={(sceneId) => onToggle(sceneId, true)}
+              />
+            ))}
+          </ol>
+          <Button
+            variant="outline"
+            onClick={() =>
+              addCue(scene.id, { trigger: { type: "go" }, actions: [] })
             }
-          />
-          <Label htmlFor={stopId}>Stops sounds and projection first</Label>
-        </div>
-        <div className="flex min-w-64 flex-1 items-center gap-2">
-          <Label htmlFor={instructionsId}>Instructions</Label>
-          <CommitInput
-            id={instructionsId}
-            value={scene.instructions ?? ""}
-            onCommit={(text) =>
-              updateScene(scene.id, { instructions: text.trim() || undefined })
-            }
-            placeholder="Shown to the operator during the scene"
-          />
-        </div>
-      </div>
-    </header>
+          >
+            <Plus />
+            Add a cue
+          </Button>
+        </CollapsibleContent>
+      </section>
+    </Collapsible>
   )
 }
 
 function CueRow({
-  scene,
+  scenes,
+  sceneIndex,
   cue,
   index,
+  onOpen,
 }: {
-  scene: Scene
+  scenes: Scene[]
+  sceneIndex: number
   cue: Cue
   index: number
+  /** Shows the cues of a scene, when this one moves into it. */
+  onOpen: (sceneId: string) => void
 }) {
+  const scene = scenes[sceneIndex]
+  const at = { sceneId: scene.id, cueIndex: index }
+  const number = cueNumber(sceneIndex, index)
+  const before = index > 0 ? scene : scenes[sceneIndex - 1]
+  const after = index < scene.cues.length - 1 ? scene : scenes[sceneIndex + 1]
+
   const project = useProjectStore((s) => s.project)
-  const { updateCue, removeCue, moveCue, addAction, setAction, removeAction } =
-    useProjectStore.getState()
+  const {
+    addCue,
+    updateCue,
+    removeCue,
+    moveCue,
+    addAction,
+    setAction,
+    removeAction,
+  } = useProjectStore.getState()
   const [editing, setEditing] = useState<CueAction | null>(null)
   const isNext = usePlaybackStore(
-    (s) => s.currentSceneId === scene.id && s.cueIndex === index,
+    (s) => s.next?.sceneId === scene.id && s.next.cueIndex === index,
   )
 
   const create = (action: NewCueAction) => {
@@ -220,23 +340,28 @@ function CueRow({
     setEditing({ ...action, id } as CueAction)
   }
 
+  const move = (offset: -1 | 1, into: Scene) => {
+    moveCue(scene.id, cue.id, offset)
+    onOpen(into.id)
+  }
+
   return (
     <li>
       <Card
         className={cn("gap-3 px-4 py-3", isNext && "ring-2 ring-primary")}
-        aria-label={`Cue ${index + 1}`}
+        aria-label={`Cue ${number}`}
       >
         <div className="flex flex-wrap items-center gap-3">
-          <span className="w-6 text-right text-lg font-semibold tabular-nums">
-            {index + 1}
+          <span className="min-w-8 text-right text-lg font-semibold tabular-nums">
+            {number}
           </span>
           <TriggerFields
-            trigger={cue.trigger}
-            isFirst={index === 0}
+            trigger={triggerOf(scenes, at)}
+            isShowStart={isShowStart(scenes, at)}
             onChange={(trigger) => updateCue(scene.id, cue.id, { trigger })}
           />
           <CommitInput
-            className="w-36"
+            className="w-28"
             aria-label="Name of the cue"
             placeholder="Name"
             value={cue.label ?? ""}
@@ -248,18 +373,40 @@ function CueRow({
             <Button
               variant="ghost"
               size="icon"
-              title="Play earlier"
-              disabled={index === 0}
-              onClick={() => moveCue(scene.id, cue.id, -1)}
+              title="Add a cue after this one"
+              onClick={() =>
+                addCue(
+                  scene.id,
+                  { trigger: { type: "go" }, actions: [] },
+                  cue.id,
+                )
+              }
+            >
+              <Plus />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              title={
+                before && before !== scene
+                  ? `Play earlier, in “${before.name}”`
+                  : "Play earlier"
+              }
+              disabled={!before}
+              onClick={() => before && move(-1, before)}
             >
               <ArrowUp />
             </Button>
             <Button
               variant="ghost"
               size="icon"
-              title="Play later"
-              disabled={index === scene.cues.length - 1}
-              onClick={() => moveCue(scene.id, cue.id, 1)}
+              title={
+                after && after !== scene
+                  ? `Play later, in “${after.name}”`
+                  : "Play later"
+              }
+              disabled={!after}
+              onClick={() => after && move(1, after)}
             >
               <ArrowDown />
             </Button>
@@ -306,7 +453,7 @@ function CueRow({
           <div className="flex flex-wrap items-center gap-1">
             {isEmptyCue(cue) && (
               <span className="mr-2 text-sm text-muted-foreground">
-                {describeEmptyCue(scene.cues, index)}
+                {describeEmptyCue(scene, index)}
               </span>
             )}
             {NEW_ACTIONS.map(({ label, icon: Icon, create: newAction }) => (
@@ -358,42 +505,50 @@ function ActionDetails({ action }: { action: CueAction }) {
 
 function TriggerFields({
   trigger,
-  isFirst,
+  isShowStart,
   onChange,
 }: {
   trigger: CueTrigger
-  isFirst: boolean
+  /** The operator starts the show: nothing to choose. */
+  isShowStart: boolean
   onChange: (trigger: CueTrigger) => void
 }) {
   return (
     <>
-      <Select
-        value={trigger.type}
-        onValueChange={(type) => {
-          if (type === trigger.type) return
-          onChange(
-            type === "go" ? { type: "go" } : { type: "follow", delay: 0 },
-          )
-        }}
-      >
-        <SelectTrigger className="w-56" aria-label="What starts this cue">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="go">
-            <Hand className="text-node-trigger" />
-            On GO
-          </SelectItem>
-          <SelectItem value="follow">
-            <Clock className="text-node-delay" />
-            {isFirst ? "When the scene starts" : "After the cue before"}
-          </SelectItem>
-        </SelectContent>
-      </Select>
+      {isShowStart ? (
+        <span className="flex items-center gap-2 text-sm">
+          <Hand className="size-4 text-node-trigger" />
+          On GO, to start the show
+        </span>
+      ) : (
+        <Select
+          value={trigger.type}
+          onValueChange={(type) => {
+            if (type === trigger.type) return
+            onChange(
+              type === "go" ? { type: "go" } : { type: "follow", delay: 0 },
+            )
+          }}
+        >
+          <SelectTrigger className="w-48" aria-label="What starts this cue">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="go">
+              <Hand className="text-node-trigger" />
+              On GO
+            </SelectItem>
+            <SelectItem value="follow">
+              <Clock className="text-node-delay" />
+              After the cue before
+            </SelectItem>
+          </SelectContent>
+        </Select>
+      )}
 
       {trigger.type === "go" ? (
         <CommitInput
-          className="min-w-48 flex-1"
+          className="min-w-40 flex-1"
           aria-label="Line the operator waits for"
           placeholder="Line or moment the operator waits for"
           value={trigger.line ?? ""}
@@ -421,51 +576,36 @@ function TriggerFields({
   )
 }
 
-/** Tries the scene out, on the real stage, outside a live. */
-function Player({ scene }: { scene: Scene }) {
-  const isPlaying = usePlaybackStore((s) => s.isPlaying)
+/** Drives the scene tried out, on the real stage, outside a live. */
+function Player() {
   const isPaused = usePlaybackStore((s) => s.isPaused)
-  const sceneEnded = usePlaybackStore((s) => s.sceneEnded)
+  const hasEnded = usePlaybackStore((s) => s.hasEnded)
   const canGo = usePlaybackStore((s) => s.go.kind === "cue")
-  const { init, play, pause, resume, quit, goNext } =
-    usePlaybackStore.getState()
-
-  const start = async () => {
-    if (await init()) await play(scene.id)
-  }
+  const { pause, resume, quit, goNext } = usePlaybackStore.getState()
 
   return (
     <footer className="flex flex-wrap items-center gap-2 border-t border-border bg-card px-4 py-2">
-      {isPlaying ? (
-        <>
-          <Button disabled={!canGo} onClick={() => void goNext()}>
-            <SkipForward />
-            GO
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => void (isPaused ? resume() : pause())}
-          >
-            {isPaused ? <Play /> : <Pause />}
-            {isPaused ? "Resume" : "Pause"}
-          </Button>
-          <Button variant="outline" onClick={() => void quit()}>
-            <Square />
-            Stop
-          </Button>
-          <span className="text-sm text-muted-foreground">
-            {sceneEnded ? "End of the scene" : canGo ? "Waiting for GO" : null}
-          </span>
-          <div className="min-w-48 flex-1">
-            <DelayCountdown />
-          </div>
-        </>
-      ) : (
-        <Button variant="outline" onClick={() => void start()}>
-          <Play />
-          Try this scene
-        </Button>
-      )}
+      <Button disabled={!canGo} onClick={() => void goNext()}>
+        <SkipForward />
+        GO
+      </Button>
+      <Button
+        variant="outline"
+        onClick={() => void (isPaused ? resume() : pause())}
+      >
+        {isPaused ? <Play /> : <Pause />}
+        {isPaused ? "Resume" : "Pause"}
+      </Button>
+      <Button variant="outline" onClick={() => void quit()}>
+        <Square />
+        Stop
+      </Button>
+      <span className="text-sm text-muted-foreground">
+        {hasEnded ? "End of the scene" : canGo ? "Waiting for GO" : null}
+      </span>
+      <div className="min-w-48 flex-1">
+        <DelayCountdown />
+      </div>
     </footer>
   )
 }

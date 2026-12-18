@@ -228,7 +228,7 @@ function App() {
                     </div>
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">
-                        GO (next cue or next scene)
+                        GO (next cue)
                       </span>
                       <kbd className="rounded bg-muted px-1.5 py-0.5 text-[10px]">
                         Space / &rarr;

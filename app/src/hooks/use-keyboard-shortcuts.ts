@@ -129,11 +129,11 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions = {}) {
           return
       }
 
-      // 1-9: jump to a scene, confirmed when another scene is running.
+      // 1-9: jump to a scene, confirmed when cues are left out.
       if (event.key >= "1" && event.key <= "9" && !event.repeat) {
         event.preventDefault()
         const scene = projectStore.project?.scenes[parseInt(event.key, 10) - 1]
-        if (scene) playback.requestScene(scene.id)
+        if (scene?.cues.length) playback.requestScene(scene.id)
       }
     }
 

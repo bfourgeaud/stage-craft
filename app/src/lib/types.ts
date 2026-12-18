@@ -110,13 +110,12 @@ export interface MediaAsset {
   duration?: number
 }
 
-// Show: a scene is a list of cues, played in order.
+// Show: one list of cues, played in order from one scene to the next. A scene
+// is a heading in it: the trigger of its first cue says how it starts.
 export interface Scene {
   id: string
   name: string
-  /** Starts on its own when the scene before it is over. */
-  autoFollow: boolean
-  /** Stops the sounds and the projection when the scene starts. */
+  /** Stops the sounds and the projection when its first cue plays. */
   stopMedia: boolean
   /** Shown to the operator while the scene plays. */
   instructions?: string
@@ -135,7 +134,10 @@ export interface Cue {
 export type CueTrigger =
   /** The operator presses GO, on `line` if any. */
   | { type: "go"; line?: string }
-  /** On its own, `delay` seconds after the cue before it (or the scene start). */
+  /**
+   * On its own, `delay` seconds after the cue before it, in the same scene or
+   * not. The first cue of the show always waits for GO.
+   */
   | { type: "follow"; delay: number }
 
 export type CueAction = LightAction | AudioAction | ProjectionAction

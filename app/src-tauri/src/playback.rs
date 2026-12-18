@@ -16,7 +16,7 @@
 
 use crate::audio::AudioHandler;
 use crate::cues::{
-    seconds, CueAction, Fade, MediaAction, Played, ProjectionMode, Runner, Show, Snapshot, Step,
+    seconds, CueAction, Fade, MediaAction, Played, Position, ProjectionMode, Runner, Show, Snapshot,
 };
 use crate::dmx::{lock_or_recover, DmxManager};
 use crate::live_resume::{self, LivePosition, LiveSession};
@@ -290,7 +290,7 @@ impl Shared {
 
     /// After a Stop, the last position stays: where the show was interrupted.
     fn keep_position(&self, runner: &Runner) {
-        let Some((scene, cue)) = runner.position() else {
+        let Some(Position { scene, cue }) = runner.position() else {
             return;
         };
         let mut last = lock_or_recover(&self.last_position);
@@ -351,36 +351,26 @@ impl Shared {
 
     // --- Steps of the engine thread ---
 
-    fn perform(&self, runner: &Runner, step: Step) {
-        match step {
-            Step::SceneStart { scene } => {
-                let Some(scene) = runner.show().scenes.get(scene) else {
-                    return;
-                };
-                log::info!("[Playback] Scene {} starts", scene.id);
-                if scene.stop_media {
-                    self.sound(SoundJob::StopRemaining);
-                    self.send(STOP_MEDIA, json!({ "keepFades": true }));
-                    self.set_projected(None);
-                    self.report(&ActionEvent::Stopped {
-                        source: Source::Video,
-                        media_id: None,
-                    });
-                }
-            }
-            Step::Cue { scene, cue } => {
-                let Some(scene) = runner.show().scenes.get(scene) else {
-                    return;
-                };
-                let Some(actions) = scene.cues.get(cue).map(|c| &c.actions) else {
-                    return;
-                };
-                log::info!("[Playback] Scene {}, cue {}", scene.id, cue + 1);
-                for action in actions {
-                    if let Err(failure) = self.act(runner.show(), action, &scene.id, cue) {
-                        self.fail(action_id(action), failure, &scene.id, cue);
-                    }
-                }
+    fn perform(&self, runner: &Runner, at: Position) {
+        let Some(scene) = runner.show().scenes.get(at.scene) else {
+            return;
+        };
+        let Some(actions) = scene.cues.get(at.cue).map(|c| &c.actions) else {
+            return;
+        };
+        log::info!("[Playback] Scene {}, cue {}", scene.id, at.cue + 1);
+        if at.cue == 0 && scene.stop_media {
+            self.sound(SoundJob::StopRemaining);
+            self.send(STOP_MEDIA, json!({ "keepFades": true }));
+            self.set_projected(None);
+            self.report(&ActionEvent::Stopped {
+                source: Source::Video,
+                media_id: None,
+            });
+        }
+        for action in actions {
+            if let Err(failure) = self.act(runner.show(), action, &scene.id, at.cue) {
+                self.fail(action_id(action), failure, &scene.id, at.cue);
             }
         }
     }
@@ -572,12 +562,12 @@ impl Shared {
     }
 
     /// Puts the stage as the cues before this one leave it. Never waits.
-    fn restore_stage(&self, show: &Show, scene: usize, cue: usize) {
+    fn restore_stage(&self, show: &Show, at: Position) {
         let fade = Fade {
             duration: JUMP_FADE,
             easing: "linear".into(),
         };
-        let state = show.stage_before(scene, cue);
+        let state = show.stage_before(at.scene, at.cue);
         let scene_id = |p: &Played| {
             show.scenes
                 .get(p.scene)
@@ -941,19 +931,19 @@ impl PlaybackEngine {
     fn go_to(&self, scene_id: &str, cue: usize) -> Result<(), String> {
         self.change(|runner| {
             let was_paused = runner.is_paused();
-            let scene = runner.go_to(scene_id, cue)?;
+            let at = runner.go_to(scene_id, cue)?;
             runner.guard_go(Instant::now());
             if was_paused {
                 self.resume_stage();
             }
-            self.shared.restore_stage(runner.show(), scene, cue);
+            self.shared.restore_stage(runner.show(), at);
             log::info!("[Playback] Ready at scene {}, cue {}", scene_id, cue + 1);
             Ok(())
         })
     }
 
     fn skip_wait(&self, scene_id: &str, cue: usize) {
-        self.change(|runner| runner.skip_wait(scene_id, cue, Instant::now()));
+        self.change(|runner| runner.skip_wait(scene_id, cue));
     }
 
     fn pause(&self) {
@@ -1040,7 +1030,7 @@ impl PlaybackEngine {
 // `async`: a synchronous command runs on the main thread, which must never wait
 // for the engine.
 
-/// The live starts: GO plays the first scene.
+/// The live starts: GO plays the first cue.
 #[tauri::command(async)]
 pub fn playback_go_live(
     show: Show,
@@ -1290,7 +1280,7 @@ mod tests {
     fn show(stop_media: bool, cues: &[Value]) -> Show {
         let media = |id: &str, kind: &str, url: &str| json!({ "id": id, "name": id, "type": kind, "source": "local", "url": url });
         serde_json::from_value(json!({
-            "scenes": [{ "id": "s", "name": "Scene", "autoFollow": false, "stopMedia": stop_media, "cues": cues }],
+            "scenes": [{ "id": "s", "name": "Scene", "stopMedia": stop_media, "cues": cues }],
             "presets": [{ "id": "full", "universe": { "0": 255 } }],
             "mediaAssets": [
                 media("rain", "audio", "rain.wav"),
@@ -1308,16 +1298,15 @@ mod tests {
             &engine,
             show(true, &[go(&[light(), sound("rain", "play"), image()])]),
         );
-        press_go(&engine);
-        wait_for(&log, "stop remaining");
         settle();
-        assert!(!has(&log, "lights 255 in 2s"));
+        assert!(!has(&log, "stop remaining"));
 
         press_go(&engine);
+        wait_for(&log, "stop remaining");
         wait_for(&log, "lights 255 in 2s");
         wait_for(&log, "play rain");
         wait_for(&log, "show-media");
-        assert!(engine.snapshot().scene_ended);
+        assert!(engine.snapshot().has_ended);
     }
 
     #[test]
@@ -1450,9 +1439,13 @@ mod tests {
         assert!(!engine.snapshot().is_playing);
     }
 
+    fn next_cue(engine: &PlaybackEngine) -> Option<usize> {
+        engine.snapshot().next.map(|next| next.cue_index)
+    }
+
     fn settle_until_waiting(engine: &PlaybackEngine) {
         for _ in 0..500 {
-            if engine.snapshot().cue_index == Some(1) {
+            if next_cue(engine) == Some(1) {
                 return;
             }
             std::thread::sleep(Duration::from_millis(1));
@@ -1478,10 +1471,10 @@ mod tests {
         wait_for(&log, "lights 255 in 1s");
         wait_for(&log, "play rain in 1s");
         wait_for(&log, "show-media");
-        assert_eq!(engine.snapshot().cue_index, Some(1));
+        assert_eq!(next_cue(&engine), Some(1));
         // The cue itself waits for GO, and not the GO that confirmed the jump.
         engine.go();
-        assert_eq!(engine.snapshot().cue_index, Some(1));
+        assert_eq!(next_cue(&engine), Some(1));
         assert!(engine.go_to("s", 9).is_err());
 
         // Back before everything: dark and silent.
@@ -1500,7 +1493,6 @@ mod tests {
         video["mode"] = "video".into();
         let cues = [go(&[sound("rain", "play"), video]), go(&[]), go(&[])];
         go_live(&engine, show(false, &cues));
-        press_go(&engine);
         press_go(&engine);
         wait_for(&log, "play rain");
         wait_for(&log, "show-media");
@@ -1546,7 +1538,6 @@ mod tests {
     fn the_position_is_kept_until_the_live_ends() {
         let (engine, log) = engine();
         go_live(&engine, show(false, &[go(&[]), go(&[])]));
-        press_go(&engine);
         press_go(&engine);
         settle();
         let last = || log.positions.lock().unwrap().last().cloned();

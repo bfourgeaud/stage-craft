@@ -50,7 +50,6 @@ beforeEach(() => {
       {
         id: "s",
         name: "Opening",
-        autoFollow: false,
         stopMedia: false,
         cues: [{ id: "c", trigger: { type: "go" }, actions: [] }],
       },

@@ -116,7 +116,7 @@ const cueTrigger = z.discriminatedUnion("type", [
   z.looseObject({ type: z.literal("follow"), delay: z.number().min(0) }),
 ])
 
-const cue = z.looseObject({
+export const cue = z.looseObject({
   id: z.string(),
   label: z.string().optional(),
   trigger: cueTrigger,
@@ -126,7 +126,6 @@ const cue = z.looseObject({
 const scene = z.looseObject({
   id: z.string(),
   name: z.string(),
-  autoFollow: z.boolean(),
   stopMedia: z.boolean(),
   instructions: z.string().optional(),
   cues: z.array(cue),

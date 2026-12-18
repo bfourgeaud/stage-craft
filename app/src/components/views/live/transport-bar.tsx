@@ -12,8 +12,10 @@ import {
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { LIVE_KEYS } from "@/hooks/use-keyboard-shortcuts"
+import { isShowStart } from "@/lib/cue-nav"
 import { useDMXStore } from "@/lib/stores/dmx-store"
 import { usePlaybackStore } from "@/lib/stores/playback-store"
+import { useProjectStore } from "@/lib/stores/project-store"
 import { cn } from "@/lib/utils"
 import {
   CircleStop,
@@ -28,15 +30,16 @@ import {
 import type { LiveInfo } from "./use-live-status"
 
 /** What the GO button says, so the operator knows what it will do. */
-function goLabel({ status }: LiveInfo): { title: string; detail?: string } {
-  switch (status.kind) {
-    case "cue":
-      return { title: "GO", detail: "Next cue" }
+function goLabel({ status, next }: LiveInfo) {
+  switch (status) {
     case "ready":
+    case "cue":
+      return {
+        title: "GO",
+        detail: next?.startsScene ? `Start "${next.scene.name}"` : "Next cue",
+      }
     case "ended":
-      return status.next
-        ? { title: "GO", detail: `Start "${status.next.name}"` }
-        : { title: "End of show" }
+      return { title: "End of show" }
     case "paused":
       return { title: "Paused", detail: `Resume first (${LIVE_KEYS.pause})` }
     case "auto":
@@ -48,9 +51,10 @@ export function TransportBar({ info }: { info: LiveInfo }) {
   const isPaused = usePlaybackStore((s) => s.isPaused)
   const isPlaying = usePlaybackStore((s) => s.isPlaying)
   const isBlackout = useDMXStore((s) => s.isBlackout)
-  // Something of the scene has already played.
+  const scenes = useProjectStore((s) => s.project?.scenes)
+  // Something has already played.
   const canGoBack = usePlaybackStore(
-    (s) => s.isPlaying && (s.sceneEnded || (s.cueIndex ?? 0) > 0),
+    (s) => s.isPlaying && !(s.next && isShowStart(scenes ?? [], s.next)),
   )
   const { goNext, requestBack, pause, resume, stop, emergencyStop, quit } =
     usePlaybackStore.getState()
@@ -66,7 +70,7 @@ export function TransportBar({ info }: { info: LiveInfo }) {
         disabled={!canGo}
         className={cn(
           "h-auto min-w-48 justify-start gap-3 px-5 py-3 text-left",
-          canGo && info.status.kind === "cue" && "animate-pulse",
+          canGo && info.status === "cue" && "animate-pulse",
         )}
         title={`GO (${LIVE_KEYS.go} or ${LIVE_KEYS.goAlt})`}
       >
@@ -93,7 +97,7 @@ export function TransportBar({ info }: { info: LiveInfo }) {
         variant="outline"
         onClick={requestBack}
         disabled={!canGoBack}
-        title="Back to the last GO of this scene"
+        title="Back to the last GO"
       >
         <Undo2 />
         Back

@@ -25,11 +25,23 @@ const FIXTURES = [
     name: "Passeport.theatre",
     version: 2,
     counts: { fixtures: 3, presets: 11, scenes: 9, mediaAssets: 32 },
+    cueList: [
+      "go:1",
+      "line:2",
+      "line:2 line:3 line:0",
+      "line:1",
+      "line:2",
+      "line:3",
+      "line:1",
+      "line:3",
+      "line:3",
+    ],
   },
   {
     name: "PTLHQM.theatre",
     version: 1,
     counts: { fixtures: 3, presets: 2, scenes: 4, mediaAssets: 4 },
+    cueList: ["go:2 line:2", "line:0 +5:1", "line:2", "+0:1 go:1"],
   },
 ]
 
@@ -77,108 +89,129 @@ const localUrls = (project: Project) =>
     .filter((asset) => asset.source === "local")
     .map((asset) => asset.url)
 
-describe.each(FIXTURES)("real project $name", ({ name, version, counts }) => {
-  const text = readFixture(name)
-  const raw = JSON.parse(text) as Record<string, unknown>
+describe.each(FIXTURES)(
+  "real project $name",
+  ({ name, version, counts, cueList }) => {
+    const text = readFixture(name)
+    const raw = JSON.parse(text) as Record<string, unknown>
 
-  it("is stored with the expected format version", () => {
-    expect(raw.schemaVersion ?? 1).toBe(version)
-  })
-
-  it("loads without error or broken reference", () => {
-    const { project, warnings } = parseProjectFile(text, OTHER_DRIVE)
-    expect(warnings).toEqual([])
-    expect(project.name).toBe(raw.name)
-    expect(project.fixtures).toHaveLength(counts.fixtures)
-    expect(project.presets).toHaveLength(counts.presets)
-    expect(project.scenes).toHaveLength(counts.scenes)
-    expect(project.mediaAssets).toHaveLength(counts.mediaAssets)
-  })
-
-  it("keeps the format version out of the project in memory", () => {
-    const { project } = parseProjectFile(text, OTHER_DRIVE)
-    expect(project).not.toHaveProperty("schemaVersion")
-  })
-
-  it("is saved in the current format version", () => {
-    const { project } = parseProjectFile(text, OTHER_DRIVE)
-    const saved = JSON.parse(serializeProject(project, OTHER_DRIVE))
-    expect(saved.schemaVersion).toBe(CURRENT_SCHEMA_VERSION)
-  })
-
-  it("keeps everything but its scenes, now made of cues", () => {
-    const { project } = parseProjectFile(text, OTHER_DRIVE)
-    const saved = JSON.parse(serializeProject(project, OTHER_DRIVE))
-    // The only change allowed: older channel groups get the id they lacked.
-    const expected = withGroupIdsFrom(saved, structuredClone(raw))
-    expect(saved).toEqual({
-      ...expected,
-      schemaVersion: CURRENT_SCHEMA_VERSION,
-      scenes: project.scenes,
+    it("is stored with the expected format version", () => {
+      expect(raw.schemaVersion ?? 1).toBe(version)
     })
-  })
 
-  it("converts every node that does something to an action", () => {
-    const { project, conversion } = parseProjectFile(text, OTHER_DRIVE)
-    // Nothing to check but the fades of the sounds, which had no effect.
-    for (const note of conversion!.notes) {
-      expect(note).toMatch(/the fades set on its sounds .* are now applied/)
-    }
-    const graphs = raw.scenes as SceneGraph[]
-    project.scenes.forEach((scene, i) => {
-      const { id, name, nodes } = graphs[i]
-      expect(scene).toMatchObject({ id, name })
-      const actions = scene.cues.flatMap((cue) => cue.actions)
-      const played = nodes.filter(
-        ({ data }) => !["start", "delay", "trigger"].includes(data.type),
-      )
-      expect(new Set(actions.map((a) => a.id))).toEqual(
-        new Set(played.map((n) => n.id)),
-      )
-      for (const action of actions) {
-        const { label: _, ...settings } = played.find(
-          (n) => n.id === action.id,
-        )!.data
-        expect(action).toMatchObject(settings)
+    it("loads without error or broken reference", () => {
+      const { project, warnings } = parseProjectFile(text, OTHER_DRIVE)
+      expect(warnings).toEqual([])
+      expect(project.name).toBe(raw.name)
+      expect(project.fixtures).toHaveLength(counts.fixtures)
+      expect(project.presets).toHaveLength(counts.presets)
+      expect(project.scenes).toHaveLength(counts.scenes)
+      expect(project.mediaAssets).toHaveLength(counts.mediaAssets)
+    })
+
+    it("keeps the format version out of the project in memory", () => {
+      const { project } = parseProjectFile(text, OTHER_DRIVE)
+      expect(project).not.toHaveProperty("schemaVersion")
+    })
+
+    it("is saved in the current format version", () => {
+      const { project } = parseProjectFile(text, OTHER_DRIVE)
+      const saved = JSON.parse(serializeProject(project, OTHER_DRIVE))
+      expect(saved.schemaVersion).toBe(CURRENT_SCHEMA_VERSION)
+    })
+
+    it("keeps everything but its scenes, now made of cues", () => {
+      const { project } = parseProjectFile(text, OTHER_DRIVE)
+      const saved = JSON.parse(serializeProject(project, OTHER_DRIVE))
+      // The only change allowed: older channel groups get the id they lacked.
+      const expected = withGroupIdsFrom(saved, structuredClone(raw))
+      expect(saved).toEqual({
+        ...expected,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        scenes: project.scenes,
+      })
+    })
+
+    it("converts every node that does something to an action", () => {
+      const { project, conversion } = parseProjectFile(text, OTHER_DRIVE)
+      // Nothing to check but the fades of the sounds, which had no effect.
+      for (const note of conversion!.notes) {
+        expect(note).toMatch(/the fades set on its sounds .* are now applied/)
       }
+      const graphs = raw.scenes as SceneGraph[]
+      project.scenes.forEach((scene, i) => {
+        const { id, name, nodes } = graphs[i]
+        expect(scene).toMatchObject({ id, name })
+        const actions = scene.cues.flatMap((cue) => cue.actions)
+        const played = nodes.filter(
+          ({ data }) => !["start", "delay", "trigger"].includes(data.type),
+        )
+        expect(new Set(actions.map((a) => a.id))).toEqual(
+          new Set(played.map((n) => n.id)),
+        )
+        for (const action of actions) {
+          const { label: _, ...settings } = played.find(
+            (n) => n.id === action.id,
+          )!.data
+          expect(action).toMatchObject(settings)
+        }
+      })
     })
-  })
 
-  it("gives back the same project after save → load", () => {
-    const { project } = parseProjectFile(text, OTHER_DRIVE)
-    const reloaded = parseProjectFile(
-      serializeProject(project, OTHER_DRIVE),
-      OTHER_DRIVE,
-    )
-    expect(reloaded.project).toEqual(project)
-    expect(reloaded.warnings).toEqual([])
-    // Converted once: a file with cues is opened as it is.
-    expect(reloaded.conversion).toBeUndefined()
-  })
+    it("makes one list of cues, without the GO that only ended a scene", () => {
+      const { project } = parseProjectFile(text, OTHER_DRIVE)
+      const summary = project.scenes.map(({ cues }) =>
+        cues
+          .map(({ trigger, actions }) => {
+            const when =
+              trigger.type === "follow"
+                ? `+${trigger.delay}`
+                : trigger.line
+                  ? "line"
+                  : "go"
+            return `${when}:${actions.length}`
+          })
+          .join(" "),
+      )
+      expect(summary).toEqual(cueList)
+    })
 
-  it("is stable over several save → load cycles", () => {
-    const once = serializeProject(
-      parseProjectFile(text, OTHER_DRIVE).project,
-      OTHER_DRIVE,
-    )
-    let content = once
-    for (let cycle = 0; cycle < 3; cycle++) {
-      const { project } = parseProjectFile(content, OTHER_DRIVE)
-      content = serializeProject(project, OTHER_DRIVE)
-    }
-    expect(content).toBe(once)
-  })
+    it("gives back the same project after save → load", () => {
+      const { project } = parseProjectFile(text, OTHER_DRIVE)
+      const reloaded = parseProjectFile(
+        serializeProject(project, OTHER_DRIVE),
+        OTHER_DRIVE,
+      )
+      expect(reloaded.project).toEqual(project)
+      expect(reloaded.warnings).toEqual([])
+      // Converted once: a file with cues is opened as it is.
+      expect(reloaded.conversion).toBeUndefined()
+    })
 
-  it("opens a backup with the same media paths", () => {
-    const { project } = parseProjectFile(text, OTHER_DRIVE)
-    const backup = serializeBackup(project, OTHER_DRIVE)
-    const reloaded = parseProjectFile(
-      backup,
-      "D:\\Shows\\Backups\\show.theatre",
-    )
-    expect(reloaded.project).toEqual(project)
-  })
-})
+    it("is stable over several save → load cycles", () => {
+      const once = serializeProject(
+        parseProjectFile(text, OTHER_DRIVE).project,
+        OTHER_DRIVE,
+      )
+      let content = once
+      for (let cycle = 0; cycle < 3; cycle++) {
+        const { project } = parseProjectFile(content, OTHER_DRIVE)
+        content = serializeProject(project, OTHER_DRIVE)
+      }
+      expect(content).toBe(once)
+    })
+
+    it("opens a backup with the same media paths", () => {
+      const { project } = parseProjectFile(text, OTHER_DRIVE)
+      const backup = serializeBackup(project, OTHER_DRIVE)
+      const reloaded = parseProjectFile(
+        backup,
+        "D:\\Shows\\Backups\\show.theatre",
+      )
+      expect(reloaded.project).toEqual(project)
+    })
+  },
+)
 
 describe("media paths of a real project", () => {
   // PTLHQM's media are under C:\Users\Benjamin (Music, Videos, Pictures).
