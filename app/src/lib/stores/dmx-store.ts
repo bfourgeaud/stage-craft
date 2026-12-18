@@ -157,7 +157,10 @@ export const useDMXStore = create<DMXState>()((set, get) => {
       // On récupère l'état complet (connexion + dernier univers)
       // en une seule fois pour éviter les sauts d'interface
       const snapshot = await invoke<DMXSnapshot>("get_dmx_state")
-      set({ isBlackout: snapshot.blackout })
+      set({
+        isBlackout: snapshot.blackout,
+        universe: new Uint8Array(snapshot.universe),
+      })
 
       if (snapshot.port) {
         set({
@@ -199,17 +202,15 @@ export const useDMXStore = create<DMXState>()((set, get) => {
 
     setChannel: (channel, value) => {
       if (channel < 1 || channel > 512) return
-      const { universe, isConnected } = get()
+      const { universe } = get()
       const newUniverse = new Uint8Array(universe)
       newUniverse[channel - 1] = Math.max(0, Math.min(255, value))
       set({ universe: newUniverse })
-
-      if (!isConnected) return
       syncWithRust(newUniverse)
     },
 
     setChannels: (channels) => {
-      const { universe, isConnected } = get()
+      const { universe } = get()
       const newUniverse = new Uint8Array(universe)
       channels.forEach(({ channel, value }) => {
         if (channel >= 1 && channel <= 512) {
@@ -217,18 +218,13 @@ export const useDMXStore = create<DMXState>()((set, get) => {
         }
       })
       set({ universe: newUniverse })
-
-      if (!isConnected) return
       syncWithRust(newUniverse)
     },
 
     setUniverse: async (universe, transition) => {
-      const { isConnected } = get()
       const sanitized = universe.slice(0, 512)
 
       set({ universe: sanitized })
-
-      if (!isConnected) return
       await syncWithRust(sanitized, transition)
     },
 
@@ -360,8 +356,9 @@ export const useDMXStore = create<DMXState>()((set, get) => {
 })
 
 // Fonction utilitaire interne pour éviter la répétition
+// Also without an interface: the stage view shows the output of the engine, and
+// an interface connected later sends what the screen shows.
 const syncWithRust = async (universe: Uint8Array, transition?: Transition) => {
-  console.log(`[DMX Sync] ${transition ? "Transition" : "Universe"} update`)
   try {
     if (transition) {
       await invoke("start_dmx_transition", {

@@ -240,8 +240,31 @@ pub struct Diagnostics {
 /// Master d'intensité, appliqué à chaque trame juste avant l'envoi.
 pub struct Master {
     pub percent: u8,
-    /// Index (base 0) des canaux concernés.
-    pub channels: Vec<usize>,
+    pub channels: Vec<MasterChannel>,
+}
+
+/// Canal soumis au master, sur les seules valeurs qui règlent une intensité :
+/// au-delà, un canal « dimmer puis strobe » garde sa valeur.
+#[derive(Clone, Copy, Deserialize)]
+pub struct MasterChannel {
+    /// Numéro du canal DMX, 1 à 512.
+    channel: u16,
+    /// Valeurs éteinte et à fond (`zero` > `full` pour un canal inversé).
+    zero: u8,
+    full: u8,
+}
+
+impl MasterChannel {
+    fn scale(self, value: u8, percent: u8) -> u8 {
+        if value < self.zero.min(self.full) || value > self.zero.max(self.full) {
+            return value;
+        }
+        let zero = i32::from(self.zero);
+        let level = (i32::from(value) - zero) * i32::from(percent);
+        // Arrondi au plus proche, dans les deux sens.
+        let rounded = (level + 50 * level.signum()) / 100;
+        u8::try_from(zero + rounded).unwrap_or(value)
+    }
 }
 
 /// Nombre de canaux envoyés : moins il y en a, plus la sortie est rapide.
@@ -301,6 +324,9 @@ pub struct DmxManager {
     /// comme les fondus continuent dessous sans être modifiés.
     pub blackout: Arc<AtomicBool>,
     pub output_size: Arc<Mutex<OutputSize>>,
+    /// Dernière trame, telle qu'envoyée : fondu, master et blackout compris.
+    /// Calculée même sans interface, pour l'aperçu de la scène.
+    pub output: Arc<Mutex<Vec<u8>>>,
     pub diagnostics: Arc<Mutex<Diagnostics>>,
 }
 
@@ -322,6 +348,7 @@ impl DmxManager {
             })),
             blackout: Arc::new(AtomicBool::new(false)),
             output_size: Arc::new(Mutex::new(OutputSize::new())),
+            output: Arc::new(Mutex::new(vec![0; 512])),
             diagnostics: Arc::new(Mutex::new(Diagnostics::default())),
         }
     }
@@ -366,14 +393,10 @@ impl DmxManager {
     }
 
     /// Règle le master sans toucher à l'univers ni aux transitions en cours.
-    fn set_master(&self, percent: u8, channels: Vec<u16>) {
+    fn set_master(&self, percent: u8, channels: Vec<MasterChannel>) {
         *lock_or_recover(&self.master) = Master {
             percent: percent.min(100),
-            channels: channels
-                .into_iter()
-                .filter(|channel| (1..=512).contains(channel))
-                .map(|channel| usize::from(channel) - 1)
-                .collect(),
+            channels,
         };
     }
 
@@ -1043,10 +1066,16 @@ pub fn set_dmx_output_channels(state: State<'_, DmxManager>, channels: u16) {
     lock_or_recover(&state.output_size).set(usize::from(channels), Instant::now());
 }
 
-/// `channels` : numéros de canaux DMX (1 à 512) soumis au master.
 #[tauri::command]
-pub fn set_dmx_master(state: State<'_, DmxManager>, percent: u8, channels: Vec<u16>) {
+pub fn set_dmx_master(state: State<'_, DmxManager>, percent: u8, channels: Vec<MasterChannel>) {
     state.set_master(percent, channels);
+}
+
+/// Les 512 valeurs de la dernière trame, en octets bruts : l'aperçu de la scène
+/// les lit plusieurs dizaines de fois par seconde.
+#[tauri::command(async)]
+pub fn get_dmx_output(state: State<'_, DmxManager>) -> tauri::ipc::Response {
+    tauri::ipc::Response::new(lock_or_recover(&state.output).clone())
 }
 
 /// `active` : `None` inverse l'état. Retourne l'état du blackout après l'appel.
@@ -1115,10 +1144,10 @@ fn apply_master(frame_universe: &mut [u8], master: &Master) {
     if master.percent >= 100 {
         return;
     }
-    let percent = u16::from(master.percent);
-    for &channel in &master.channels {
-        if let Some(value) = frame_universe.get_mut(channel) {
-            *value = ((u16::from(*value) * percent + 50) / 100) as u8;
+    for channel in &master.channels {
+        let index = usize::from(channel.channel).wrapping_sub(1);
+        if let Some(value) = frame_universe.get_mut(index) {
+            *value = channel.scale(*value, master.percent);
         }
     }
 }
@@ -1256,6 +1285,7 @@ fn output_tick(manager: &DmxManager, health: &mut WriteHealth, emit: &dyn Fn(Dmx
     if let Some(removed) = frame_universe.get_mut(zero_from..length) {
         removed.fill(0);
     }
+    lock_or_recover(&manager.output).copy_from_slice(&frame_universe);
     frame_universe.truncate(length);
     let kind = lock_or_recover(&manager.link)
         .interface
@@ -1704,6 +1734,14 @@ mod tests {
     }
 
     fn silent(_: DmxEvent) {}
+
+    fn plain_dimmer(channel: u16) -> MasterChannel {
+        MasterChannel {
+            channel,
+            zero: 0,
+            full: 255,
+        }
+    }
 
     fn tick(manager: &DmxManager) {
         output_tick(manager, &mut WriteHealth::default(), &silent);
@@ -2162,7 +2200,7 @@ mod tests {
         let manager = new_manager();
         let (written, _) = open_session(&manager);
         manager.set_universe(vec![200; 512]);
-        manager.set_master(50, vec![1, 512, 0, 513]);
+        manager.set_master(50, [1, 512, 0, 513].map(plain_dimmer).to_vec());
         tick(&manager);
 
         let wire = written.lock().unwrap();
@@ -2217,7 +2255,7 @@ mod tests {
         let manager = new_manager();
         let (written, _) = open_session(&manager);
         manager.begin_transition(vec![255; 512], 10_000, "linear".into());
-        manager.set_master(50, vec![1]);
+        manager.set_master(50, vec![plain_dimmer(1)]);
         assert!(lock_or_recover(&manager.current_transition).is_some());
 
         manager.set_universe(vec![100; 512]);
@@ -2232,10 +2270,45 @@ mod tests {
             &mut universe,
             &Master {
                 percent: 33,
-                channels: vec![0, 1],
+                channels: vec![plain_dimmer(1), plain_dimmer(2)],
             },
         );
         assert_eq!(universe, vec![84, 0]);
+    }
+
+    #[test]
+    fn master_leaves_the_values_that_are_not_a_level() {
+        // Dimmer de 8 à 134, puis strobe, puis ouvert.
+        let channel = MasterChannel {
+            channel: 1,
+            zero: 8,
+            full: 134,
+        };
+        assert_eq!(channel.scale(134, 50), 71);
+        assert_eq!(channel.scale(134, 0), 8);
+        assert_eq!(channel.scale(3, 50), 3, "fermé");
+        assert_eq!(channel.scale(240, 50), 240, "strobe");
+        // Canal inversé : 255 est éteint.
+        let inverted = MasterChannel {
+            channel: 1,
+            zero: 255,
+            full: 0,
+        };
+        assert_eq!(inverted.scale(0, 0), 255);
+        assert_eq!(inverted.scale(55, 50), 155);
+    }
+
+    #[test]
+    fn output_is_what_goes_on_the_wire_even_without_interface() {
+        let manager = new_manager();
+        manager.set_universe(vec![200; 512]);
+        manager.set_master(50, vec![plain_dimmer(1)]);
+        tick(&manager);
+        assert_eq!(lock_or_recover(&manager.output)[..2], [100, 200]);
+
+        manager.set_blackout(Some(true));
+        tick(&manager);
+        assert!(lock_or_recover(&manager.output).iter().all(|&v| v == 0));
     }
 
     #[test]

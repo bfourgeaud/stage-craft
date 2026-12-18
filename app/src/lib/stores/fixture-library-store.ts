@@ -1,8 +1,11 @@
 // stores/fixture-library-store.ts
-import { FixtureDefinition } from "@/lib/types"
+import type { FixtureDefinition } from "@/lib/types"
 import { v4 as uuid } from "uuid"
 import { create } from "zustand"
 import { FIXTURE_TEMPLATES } from "../constants"
+import { upgradeFixture } from "../fixture-upgrade"
+import { fixtureDefinitionSchema } from "../project-schema"
+import { errorMessage, notify } from "./notification-store"
 
 import { appConfigDir, join } from "@tauri-apps/api/path"
 import {
@@ -12,112 +15,111 @@ import {
   writeTextFile,
 } from "@tauri-apps/plugin-fs"
 
-// 1. On prépare les templates d'usine avec le tag isBuiltIn
-const BUILT_IN_LIBRARY: Record<string, FixtureDefinition> = Object.entries(
-  FIXTURE_TEMPLATES,
-).reduce(
-  (acc, [key, def]) => {
-    acc[key] = {
-      ...def,
-      isBuiltIn: true,
-      manufacturer: "Generic",
-    }
-    return acc
-  },
-  {} as Record<string, FixtureDefinition>,
+type Definitions = Record<string, FixtureDefinition>
+
+const LIBRARY_FILE = "fixture-presets.json"
+/** A library that cannot be read is kept there, rather than overwritten. */
+const DAMAGED_FILE = "fixture-presets.damaged.json"
+
+const BUILT_IN_LIBRARY: Definitions = Object.fromEntries(
+  Object.entries(FIXTURE_TEMPLATES).map(([key, definition]) => [
+    key,
+    { ...definition, isBuiltIn: true, manufacturer: "Generic" },
+  ]),
 )
 
 interface FixtureLibraryState {
-  lib: Record<string, FixtureDefinition>
-  isLoading: boolean
+  /** The built-in definitions, then those saved by the user. */
+  lib: Definitions
   initLibrary: () => Promise<void>
   addDefinition: (def: FixtureDefinition) => Promise<void>
   removeDefinition: (id: string) => Promise<void>
 }
 
+/** The definitions of the user in the content of the library file. */
+export function readDefinitions(text: string): {
+  definitions: Definitions
+  /** Entries this version cannot use, saved back as they are. */
+  unreadable: Record<string, unknown>
+} {
+  const content: unknown = JSON.parse(text)
+  if (typeof content !== "object" || content === null) {
+    throw new Error("The fixture library is not a list of fixtures.")
+  }
+  const definitions: Definitions = {}
+  const unreadable: Record<string, unknown> = {}
+  for (const [id, saved] of Object.entries(content)) {
+    const result = fixtureDefinitionSchema.safeParse(upgradeFixture(saved))
+    if (!result.success) unreadable[id] = saved
+    // Older versions also saved the built-in ones, which now follow the app.
+    else if (!result.data.isBuiltIn) definitions[id] = result.data
+  }
+  return { definitions, unreadable }
+}
+
 export const useFixtureLibraryStore = create<FixtureLibraryState>(
   (set, get) => {
-    const initLibrary = async () => {
+    let unreadable: Record<string, unknown> = {}
+
+    const save = async () => {
+      const own = Object.entries(get().lib).filter(([, def]) => !def.isBuiltIn)
       try {
-        const configDir = await appConfigDir()
-        const filePath = await join(configDir, "fixture-presets.json")
-
-        // 1. S'assurer que le dossier existe
-        if (!(await exists(configDir))) {
-          await mkdir(configDir, { recursive: true })
-        }
-
-        // 2. Vérifier si le fichier existe
-        const fileExists = await exists(filePath)
-
-        if (fileExists) {
-          // Charger le contenu existant
-          const content = await readTextFile(filePath)
-          try {
-            const parsed = JSON.parse(content)
-            set({ lib: parsed, isLoading: false })
-          } catch (jsonErr) {
-            console.error(
-              "Fichier config corrompu, initialisation à vide",
-              jsonErr,
-            )
-            set({ lib: { ...BUILT_IN_LIBRARY }, isLoading: false })
-          }
-        } else {
-          // 3. Créer le fichier par défaut s'il n'existe pas
-          const initialData = { ...BUILT_IN_LIBRARY }
-          await writeTextFile(filePath, JSON.stringify(initialData, null, 2))
-          set({ lib: initialData, isLoading: false })
-        }
-      } catch (e) {
-        console.error("Échec de l'initialisation de la librairie", e)
-        set({ isLoading: false })
+        const folder = await appConfigDir()
+        if (!(await exists(folder))) await mkdir(folder, { recursive: true })
+        await writeTextFile(
+          await join(folder, LIBRARY_FILE),
+          JSON.stringify(
+            { ...unreadable, ...Object.fromEntries(own) },
+            null,
+            2,
+          ),
+        )
+      } catch (error) {
+        notify({
+          severity: "error",
+          source: "project",
+          title: "Your fixture models could not be saved",
+          detail: errorMessage(error),
+        })
       }
     }
 
-    initLibrary()
+    const initLibrary = async () => {
+      try {
+        const folder = await appConfigDir()
+        const path = await join(folder, LIBRARY_FILE)
+        if (!(await exists(path))) return
+        const text = await readTextFile(path)
+        try {
+          const saved = readDefinitions(text)
+          unreadable = saved.unreadable
+          set({ lib: { ...BUILT_IN_LIBRARY, ...saved.definitions } })
+        } catch (error) {
+          console.error("Fixture library damaged, starting a new one:", error)
+          await writeTextFile(await join(folder, DAMAGED_FILE), text)
+        }
+      } catch (error) {
+        console.error("Could not read the fixture library:", error)
+      }
+    }
+
+    void initLibrary()
 
     return {
-      lib: {},
-      isLoading: true,
-
+      lib: BUILT_IN_LIBRARY,
       initLibrary,
 
       addDefinition: async (def) => {
-        const newState = {
-          ...get().lib,
-          [uuid()]: { ...def, isBuiltIn: false },
-        }
-
-        set({ lib: newState })
-        await saveToFile(newState)
+        set({ lib: { ...get().lib, [uuid()]: { ...def, isBuiltIn: false } } })
+        await save()
       },
 
       removeDefinition: async (id) => {
-        const newState = { ...get().lib }
-        delete newState[id]
-        set({ lib: newState })
-        await saveToFile(newState)
+        const { [id]: removed, ...lib } = get().lib
+        if (!removed || removed.isBuiltIn) return
+        set({ lib })
+        await save()
       },
     }
   },
 )
-
-// --- Helpers de gestion de fichiers ---
-
-async function getFilePath() {
-  const appConfig = await appConfigDir()
-  return await join(appConfig, "fixture-presets.json")
-}
-
-async function saveToFile(data: Record<string, FixtureDefinition>) {
-  const path = await getFilePath()
-  const appConfig = await appConfigDir()
-
-  // S'assurer que le dossier parent existe
-  if (!(await exists(appConfig))) {
-    await mkdir(appConfig, { recursive: true })
-  }
-
-  await writeTextFile(path, JSON.stringify(data, null, 2))
-}

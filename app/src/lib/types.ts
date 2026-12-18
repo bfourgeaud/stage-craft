@@ -8,15 +8,11 @@ export interface DMXChannel {
 export type FixtureLayoutType = "line" | "grid" | "circle"
 export const LAYOUT_TYPES: FixtureLayoutType[] = ["line", "grid", "circle"]
 
-export type RenderPoint = {
-  id: string
-  sourceId: string
-  label: string
-}
-
 export interface FixtureLayout {
   type: FixtureLayoutType
   spacing: number
+  /** Lamps per row of a grid, 3 without it. */
+  columns?: number
 }
 
 export interface DMXFixture {
@@ -31,45 +27,145 @@ export interface DMXFixture {
     x: number
     y: number
   }
+  /**
+   * Where the fixture points, in % of the stage like `stagePosition`. For a
+   * moving head: the direction it faces with pan and tilt centred. The centre
+   * of the stage without it.
+   */
+  aim?: { x: number; y: number }
+  physical?: FixturePhysical
+  /** Where the definition comes from. Without it, made by hand. */
+  source?: FixtureSource
+}
+
+export interface FixturePhysical {
+  /** Opening of the beam in degrees, when no channel controls it. */
+  beamAngle?: number
+  /** Colour temperature of a lamp without colour channels, in kelvin. */
+  lampKelvin?: number
+}
+
+export interface FixtureSource {
+  library: "open-fixture-library"
+  /** "manufacturer/fixture" */
+  key: string
+  mode: string
 }
 
 export type FixtureDefinition = Omit<
   DMXFixture,
-  "id" | "startChannel" | "stagePosition"
+  "id" | "startChannel" | "stagePosition" | "aim"
 > & {
   isBuiltIn?: boolean
   manufacturer?: string
 }
 
-export enum ChannelType {
-  INTENSITY = "intensity",
-  RED = "red",
-  GREEN = "green",
-  BLUE = "blue",
-  WHITE = "white",
-  PAN = "pan",
-  TILT = "tilt",
-  STROBE = "strobe",
-  MODE = "mode",
-  CUSTOM = "custom",
-  EMPTY = "empty",
+/** Colours a lamp can mix, each with its own channel. */
+export const EMITTER_COLORS = [
+  "red",
+  "green",
+  "blue",
+  "white",
+  "warm-white",
+  "cold-white",
+  "amber",
+  "uv",
+  "lime",
+  "indigo",
+  "cyan",
+  "magenta",
+  "yellow",
+] as const
+export type EmitterColor = (typeof EMITTER_COLORS)[number]
+
+/** What a channel is mostly for. What each value does is in its `ranges`. */
+export const CHANNEL_TYPE_VALUES = [
+  "intensity",
+  ...EMITTER_COLORS,
+  "color",
+  "color-temperature",
+  "strobe",
+  "pan",
+  "pan-fine",
+  "tilt",
+  "tilt-fine",
+  "zoom",
+  "iris",
+  "frost",
+  "focus",
+  "gobo",
+  "gobo-rotation",
+  "prism",
+  "speed",
+  "fog",
+  "fine",
+  "mode",
+  "custom",
+  "empty",
+] as const
+export type ChannelType = (typeof CHANNEL_TYPE_VALUES)[number]
+
+export type StrobeShape =
+  "strobe" | "pulse" | "ramp-up" | "ramp-down" | "ramp" | "random"
+
+/** Values at the start and at the end of a range; in between, it is linear. */
+export type Span = [from: number, to: number]
+
+/** What a range of DMX values does to the light. */
+export type ChannelEffect =
+  /** 0 to 1 */
+  | { kind: "dimmer"; level: Span }
+  | { kind: "emitter"; color: EmitterColor; level: Span }
+  | { kind: "shutter"; open: boolean }
+  /** Without `hz`, another channel sets the speed. */
+  | { kind: "strobe"; shape: StrobeShape; hz?: Span }
+  | { kind: "strobe-speed"; hz: Span }
+  /**
+   * Hex colours shown together. `filter`: a colour wheel in front of the lamp;
+   * otherwise it replaces the mix of the colour channels.
+   */
+  | { kind: "color"; colors: string[]; colorsEnd?: string[]; filter?: boolean }
+  | { kind: "color-cycle"; colors: string[]; rpm: Span }
+  | { kind: "color-temperature"; kelvin: Span }
+  /** Degrees */
+  | { kind: "pan" | "tilt"; angle: Span }
+  /** Turns without end. Negative is counter-clockwise. */
+  | { kind: "pan-spin" | "tilt-spin"; rpm: Span }
+  /** Opening of the beam in degrees */
+  | { kind: "zoom"; angle: Span }
+  | { kind: "iris"; open: Span }
+  | { kind: "frost"; amount: Span }
+  | { kind: "gobo"; rpm?: Span }
+  | { kind: "gobo-spin"; rpm: Span }
+  | { kind: "prism" }
+  /** The fixture plays on its own: what it shows cannot be known. */
+  | { kind: "program" }
+
+/** True while another channel of the fixture is between two values. */
+export interface ChannelCondition {
+  offset: number
+  from: number
+  to: number
+}
+
+export interface ChannelRange {
+  /** DMX values, both included. */
+  from: number
+  to: number
+  label: string
+  effect?: ChannelEffect
+  /** For a channel whose use depends on others: all of them must be true. */
+  when?: ChannelCondition[]
 }
 
 export interface FixtureChannel {
   offset: number
   label: string
-  type:
-    | "intensity"
-    | "red"
-    | "green"
-    | "blue"
-    | "white"
-    | "pan"
-    | "tilt"
-    | "strobe"
-    | "mode"
-    | "custom"
-    | "empty"
+  type: ChannelType
+  /** Without it, the usual behaviour of the type (see `fixture-channels.ts`). */
+  ranges?: ChannelRange[]
+  /** Value for normal use, when it is not 0. */
+  defaultValue?: number
 }
 
 export interface FixtureChannelGroup {
@@ -78,6 +174,8 @@ export interface FixtureChannelGroup {
   type: "group"
   instances: number
   channels: FixtureChannel[]
+  /** Place of each lamp in a matrix of lamps, instead of the layout. */
+  positions?: { x: number; y: number }[]
 }
 
 export interface DMXUniversePreset {

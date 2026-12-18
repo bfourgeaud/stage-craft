@@ -1,6 +1,14 @@
+import { CHANNEL_TYPES } from "@/lib/constants"
+import {
+  flatChannels,
+  isConditionMet,
+  isPosition,
+  lightUpValues,
+  rangesOf,
+} from "@/lib/fixture-channels"
 import { useDMXStore } from "@/lib/stores/dmx-store"
 import { useProjectStore } from "@/lib/stores/project-store"
-import { DMXFixture, FixtureChannel } from "@/lib/types"
+import type { ChannelRange, DMXFixture, FixtureChannel } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { throttle } from "@tanstack/pacer"
 import { Lightbulb, Trash2 } from "lucide-react"
@@ -8,30 +16,18 @@ import { useMemo, useOptimistic, useRef } from "react"
 import { FixtureEditDialog } from "../forms/fixture-forms"
 import { Button } from "../ui/button"
 import { Input } from "../ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../ui/select"
 import { Slider } from "../ui/slider"
 
-const getChannelColor = (type: FixtureChannel["type"]) => {
-  switch (type) {
-    case "red":
-      return "bg-red-500"
-    case "green":
-      return "bg-green-500"
-    case "blue":
-      return "bg-blue-500"
-    case "white":
-      return "bg-white border border-muted"
-    case "intensity":
-      return "bg-node-light"
-    case "pan":
-      return "bg-purple-500"
-    case "tilt":
-      return "bg-violet-500"
-    case "strobe":
-      return "bg-yellow-500"
-    default:
-      return "bg-muted-foreground"
-  }
-}
+const CHANNEL_COLORS = Object.fromEntries(
+  CHANNEL_TYPES.map(({ value, color }) => [value, color]),
+)
 
 export function FixtureControls({
   fixture,
@@ -64,13 +60,23 @@ export function FixtureControls({
     setChannel(absoluteChannel, value)
   }
 
-  const handleSetAllChannels = (fixture: DMXFixture, value: number) => {
-    const channels = Array.from({ length: fixture.channelCount }, (_, i) => ({
-      channel: fixture.startChannel + i,
-      value,
-    }))
-    setChannels(channels)
-  }
+  const valueAt = (offset: number) => getChannelValue(fixture, offset)
+
+  const setValues = (values: { offset: number; value: number }[]) =>
+    setChannels(
+      values.map(({ offset, value }) => ({
+        channel: fixture.startChannel + offset,
+        value,
+      })),
+    )
+
+  // Switching a moving head off leaves it where it looks.
+  const switchOff = () =>
+    setValues(
+      flatChannels(fixture.channels)
+        .filter((channel) => !isPosition(channel))
+        .map(({ offset }) => ({ offset, value: 0 })),
+    )
 
   return (
     <section
@@ -87,6 +93,7 @@ export function FixtureControls({
             <p className="text-[10px] text-muted-foreground">
               Ch {fixture.startChannel}-
               {fixture.startChannel + fixture.channelCount - 1}
+              {fixture.source && ` · ${fixture.source.mode}`}
             </p>
           </div>
           <div className="flex items-center gap-1">
@@ -111,15 +118,16 @@ export function FixtureControls({
             variant="outline"
             size="sm"
             className="flex-1"
-            onClick={() => handleSetAllChannels(fixture, 255)}
+            title="Full light, without strobe, wheel or program"
+            onClick={() => setValues(lightUpValues(fixture))}
           >
-            Full
+            On
           </Button>
           <Button
             variant="outline"
             size="sm"
             className="flex-1"
-            onClick={() => handleSetAllChannels(fixture, 0)}
+            onClick={switchOff}
           >
             Off
           </Button>
@@ -130,27 +138,32 @@ export function FixtureControls({
       <div className="flex custom-scrollbar min-h-0 flex-1 flex-col gap-1.5 overflow-auto px-3 pb-3">
         {fixture.channels.map((item, idx) =>
           item.type === "group" ? (
-            <div key={`slider-group-${idx}`} className="flex flex-col gap-1.5">
-              <p className="truncate text-xs text-muted-foreground">
-                {item.label}
-              </p>
-              {item.channels.map((ch) => (
-                <ChannelSlider
-                  key={ch.offset}
-                  channel={ch}
-                  value={getChannelValue(fixture, ch.offset)}
-                  onChange={(value) =>
-                    handleChannelChange(fixture, ch.offset, value)
-                  }
-                  absoluteChannel={fixture.startChannel + ch.offset}
-                />
-              ))}
-            </div>
+            item.channels.length > 0 && (
+              <div
+                key={`slider-group-${idx}`}
+                className="flex flex-col gap-1.5"
+              >
+                <p className="truncate text-xs text-muted-foreground">
+                  {item.label}
+                </p>
+                {item.channels.map((ch) => (
+                  <ChannelSlider
+                    key={ch.offset}
+                    channel={ch}
+                    valueAt={valueAt}
+                    onChange={(value) =>
+                      handleChannelChange(fixture, ch.offset, value)
+                    }
+                    absoluteChannel={fixture.startChannel + ch.offset}
+                  />
+                ))}
+              </div>
+            )
           ) : (
             <ChannelSlider
               key={item.offset}
               channel={item}
-              value={getChannelValue(fixture, item.offset)}
+              valueAt={valueAt}
               onChange={(value) =>
                 handleChannelChange(fixture, item.offset, value)
               }
@@ -165,15 +178,17 @@ export function FixtureControls({
 
 export function ChannelSlider({
   channel,
-  value,
+  valueAt,
   onChange,
   absoluteChannel,
 }: {
   channel: FixtureChannel
-  value: number
+  /** Value of any channel of the fixture: one may change what another does. */
+  valueAt: (offset: number) => number
   onChange: (value: number) => void
   absoluteChannel: number
 }) {
+  const value = valueAt(channel.offset)
   const [optimisticValue, setOptimisticValue] = useOptimistic(value)
 
   const onChangeRef = useRef(onChange)
@@ -198,42 +213,82 @@ export function ChannelSlider({
   }
 
   if (channel.type === "empty") return null
+
+  const choices = rangesOf(channel).filter(({ when }) =>
+    isConditionMet(when, valueAt),
+  )
+  const current = choices.findIndex(
+    ({ from, to }) => value >= from && value <= to,
+  )
+
   return (
-    <div className="flex items-center gap-2">
-      <div
-        className={cn(
-          "h-2.5 w-2.5 shrink-0 rounded-full",
-          getChannelColor(channel.type),
-        )}
-      />
-      <div className="w-16 shrink-0 leading-none">
-        <p className="truncate text-xs font-medium" title={channel.label}>
-          {channel.label}
-        </p>
-        <p className="mt-0.5 text-[10px] text-muted-foreground">
-          Ch {absoluteChannel}
-        </p>
+    <div className="space-y-1">
+      <div className="flex items-center gap-2">
+        <div
+          className={cn(
+            "h-2.5 w-2.5 shrink-0 rounded-full",
+            CHANNEL_COLORS[channel.type],
+          )}
+        />
+        <div className="w-16 shrink-0 leading-none">
+          <p className="truncate text-xs font-medium" title={channel.label}>
+            {channel.label}
+          </p>
+          <p className="mt-0.5 text-[10px] text-muted-foreground">
+            Ch {absoluteChannel}
+          </p>
+        </div>
+        <Slider
+          value={[optimisticValue]}
+          onValueChange={([v]) => handleChange(v)}
+          min={0}
+          max={255}
+          step={1}
+          className="min-w-0 flex-1"
+        />
+        <Input
+          type="number"
+          min={0}
+          max={255}
+          value={optimisticValue}
+          onChange={(e) => {
+            const val = parseInt(e.target.value)
+            handleChange(isNaN(val) ? 0 : clamp(val))
+          }}
+          aria-label={`${channel.label} value`}
+          className="h-7 w-12 shrink-0 [appearance:textfield] px-1 text-center text-xs [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        />
       </div>
-      <Slider
-        value={[optimisticValue]}
-        onValueChange={([v]) => handleChange(v)}
-        min={0}
-        max={255}
-        step={1}
-        className="min-w-0 flex-1"
-      />
-      <Input
-        type="number"
-        min={0}
-        max={255}
-        value={optimisticValue}
-        onChange={(e) => {
-          const val = parseInt(e.target.value)
-          handleChange(isNaN(val) ? 0 : clamp(val))
-        }}
-        aria-label={`${channel.label} value`}
-        className="h-7 w-12 shrink-0 [appearance:textfield] px-1 text-center text-xs [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-      />
+      {choices.length > 1 && (
+        <Select
+          value={String(current)}
+          onValueChange={(index) =>
+            handleChange(valueIn(choices[Number(index)]))
+          }
+        >
+          <SelectTrigger
+            size="sm"
+            aria-label={`${channel.label} function`}
+            className="ml-auto h-6! w-[calc(100%-5.125rem)] px-2 py-0 text-[11px] text-muted-foreground"
+          >
+            <SelectValue placeholder="Not described" />
+          </SelectTrigger>
+          <SelectContent>
+            {choices.map(({ from, to, label }, index) => (
+              <SelectItem key={index} value={String(index)} className="text-xs">
+                {label}
+                <span className="text-muted-foreground tabular-nums">
+                  {from}-{to}
+                </span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
     </div>
   )
 }
+
+/** Away from the edges of the range: not all fixtures agree on them. */
+const valueIn = ({ from, to }: ChannelRange) =>
+  from === 0 ? 0 : Math.floor((from + to) / 2)
