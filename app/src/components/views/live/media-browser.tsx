@@ -47,17 +47,12 @@ function mediaOfScene(scene: Scene | undefined, assets: MediaAsset[]) {
  */
 // Same empty list at every render, so the lists below are not rebuilt for nothing.
 const NO_ASSETS: MediaAsset[] = []
-const NO_SCENES: Scene[] = []
 
 export function MediaBrowser({ info }: { info: LiveInfo }) {
   const assets = useProjectStore((s) => s.project?.mediaAssets) ?? NO_ASSETS
-  const scenes = useProjectStore((s) => s.project?.scenes) ?? NO_SCENES
   const [query, setQuery] = useState("")
 
-  const { go } = info
-  const sceneOfInterest =
-    info.scene ??
-    (go.kind === "scene" ? scenes.find((s) => s.id === go.sceneId) : undefined)
+  const sceneOfInterest = info.scene ?? info.next?.scene
 
   const lists = useMemo(() => {
     const words = query.trim().toLowerCase()

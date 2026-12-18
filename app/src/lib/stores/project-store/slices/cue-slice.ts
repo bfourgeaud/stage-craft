@@ -9,16 +9,19 @@ type WithoutId<T> = T extends { id: string } ? Omit<T, "id"> : never
 export type NewCueAction = WithoutId<CueAction>
 
 export interface CueSlice {
-  /** Added at the end. Returns its id. */
-  addCue: (sceneId: string, cue: Omit<Cue, "id">) => string
+  /** Added after `afterId`, or at the end of the scene. Returns its id. */
+  addCue: (sceneId: string, cue: Omit<Cue, "id">, afterId?: string) => string
   updateCue: (
     sceneId: string,
     cueId: string,
     updates: Partial<Omit<Cue, "id" | "actions">>,
   ) => void
   removeCue: (sceneId: string, cueId: string) => void
-  /** `offset`: -1 to play it earlier, 1 later. */
-  moveCue: (sceneId: string, cueId: string, offset: number) => void
+  /**
+   * Plays it one step earlier (-1) or later (1). At the edge of its scene, it
+   * goes into the scene before or after.
+   */
+  moveCue: (sceneId: string, cueId: string, offset: -1 | 1) => void
   addAction: (sceneId: string, cueId: string, action: NewCueAction) => string
   /** Replaces the action that has the same id. */
   setAction: (sceneId: string, cueId: string, action: CueAction) => void
@@ -32,10 +35,13 @@ const findCue = (project: Draft<Project>, sceneId: string, cueId: string) =>
   findScene(project, sceneId)?.cues.find((cue) => cue.id === cueId)
 
 export const createCueSlice: ProjectStateCreator<CueSlice> = (set) => ({
-  addCue: (sceneId, cue) => {
+  addCue: (sceneId, cue, afterId) => {
     const id = uuid()
     applyProjectChange(set, (p) => {
-      findScene(p, sceneId)?.cues.push({ ...cue, id })
+      const cues = findScene(p, sceneId)?.cues
+      if (!cues) return
+      const after = cues.findIndex((c) => c.id === afterId)
+      cues.splice(after >= 0 ? after + 1 : cues.length, 0, { ...cue, id })
     })
     return id
   },
@@ -54,11 +60,22 @@ export const createCueSlice: ProjectStateCreator<CueSlice> = (set) => ({
 
   moveCue: (sceneId, cueId, offset) =>
     applyProjectChange(set, (p) => {
-      const cues = findScene(p, sceneId)?.cues
+      const scene = p.scenes.findIndex((s) => s.id === sceneId)
+      const cues = p.scenes[scene]?.cues
       const from = cues?.findIndex((cue) => cue.id === cueId) ?? -1
+      if (from < 0) return
       const to = from + offset
-      if (!cues || from < 0 || to < 0 || to >= cues.length) return
-      cues.splice(to, 0, ...cues.splice(from, 1))
+      if (to >= 0 && to < cues.length) {
+        cues.splice(to, 0, ...cues.splice(from, 1))
+        return
+      }
+      const neighbour = p.scenes[scene + offset]?.cues
+      if (!neighbour) return
+      neighbour.splice(
+        offset < 0 ? neighbour.length : 0,
+        0,
+        ...cues.splice(from, 1),
+      )
     }),
 
   addAction: (sceneId, cueId, action) => {

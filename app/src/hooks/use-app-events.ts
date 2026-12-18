@@ -98,10 +98,9 @@ const playbackStateSchema: z.ZodType<PlaybackSnapshot> = z.object({
   isLive: z.boolean(),
   isPlaying: z.boolean(),
   isPaused: z.boolean(),
-  sceneEnded: z.boolean(),
+  hasEnded: z.boolean(),
   currentSceneId: z.string().nullable(),
-  nextSceneId: z.string().nullable(),
-  cueIndex: z.number().nullable(),
+  next: z.object({ sceneId: z.string(), cueIndex: z.number() }).nullable(),
   waiting: z
     .discriminatedUnion("type", [
       z.object({ type: z.literal("go") }),
@@ -114,7 +113,6 @@ const playbackStateSchema: z.ZodType<PlaybackSnapshot> = z.object({
     .nullable(),
   go: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("cue") }),
-    z.object({ kind: z.literal("scene"), sceneId: z.string() }),
     z.object({
       kind: z.literal("none"),
       reason: z.enum(["not-live", "paused", "running", "end-of-show"]),

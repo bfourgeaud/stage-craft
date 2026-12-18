@@ -1,31 +1,37 @@
+import { triggerOf } from "@/lib/cue-nav"
 import { usePlaybackStore, type GoAction } from "@/lib/stores/playback-store"
 import { useProjectStore } from "@/lib/stores/project-store"
 import type { Cue, Scene } from "@/lib/types"
 import { useShallow } from "zustand/react/shallow"
 
 /**
- * What the operator must know, in one value:
- * - `cue`: `cue` waits for GO: the operator acts, on its line if any;
- * - `auto`: the scene runs on its own: nothing to do;
+ * What the operator must know:
+ * - `ready`: nothing playing (not started yet, or stopped): GO plays the next
+ *   cue;
+ * - `cue`: the next cue waits for GO: the operator acts, on its line if any;
+ * - `auto`: the next cue plays on its own: nothing to do;
  * - `paused`: the show is paused: resume it;
- * - `ready`: nothing playing (not started yet, or stopped): GO starts `next`;
- * - `ended`: the scene is over: GO starts `next`, or it was the last one.
+ * - `ended`: every cue has played, or there is none.
  */
-export type LiveStatus =
-  | { kind: "cue"; scene: Scene; cue: Cue }
-  /** `cue` plays next, on its own. */
-  | { kind: "auto"; scene: Scene; cue?: Cue }
-  | { kind: "paused"; scene?: Scene }
-  | { kind: "ready"; next?: Scene }
-  | { kind: "ended"; scene?: Scene; next?: Scene }
+export type LiveStatus = "ready" | "cue" | "auto" | "paused" | "ended"
+
+/** The cue that plays next. */
+export interface NextCue {
+  scene: Scene
+  cue: Cue
+  index: number
+  /** What the operator waits for, if GO plays it. */
+  line?: string
+  /** The scene on stage changes with it. */
+  startsScene: boolean
+}
 
 export interface LiveInfo {
   status: LiveStatus
   go: GoAction
-  /** The scene playing, or the last one played. */
+  /** The scene on stage. */
   scene?: Scene
-  /** Instructions written for that scene. */
-  instructions?: string
+  next?: NextCue
 }
 
 export function useLiveStatus(): LiveInfo {
@@ -34,34 +40,37 @@ export function useLiveStatus(): LiveInfo {
     useShallow((s) => ({
       isPlaying: s.isPlaying,
       isPaused: s.isPaused,
-      sceneEnded: s.sceneEnded,
       currentSceneId: s.currentSceneId,
-      cueIndex: s.cueIndex,
+      nextSceneId: s.next?.sceneId,
+      nextIndex: s.next?.cueIndex,
       go: s.go,
     })),
   )
 
-  const findScene = (id: string | null | undefined) =>
-    id ? project?.scenes.find((s) => s.id === id) : undefined
+  const scenes = project?.scenes ?? []
+  const { go, nextSceneId, nextIndex } = state
+  const scene = scenes.find((s) => s.id === state.currentSceneId)
 
-  const { go } = state
-  const scene = findScene(state.currentSceneId)
-  const next = go.kind === "scene" ? findScene(go.sceneId) : undefined
-  const instructions = scene?.instructions?.trim() || undefined
-  const cue = state.cueIndex !== null ? scene?.cues[state.cueIndex] : undefined
-
-  let status: LiveStatus
-  if (state.isPaused) {
-    status = { kind: "paused", scene }
-  } else if (scene && cue && go.kind === "cue") {
-    status = { kind: "cue", scene, cue }
-  } else if (scene && state.isPlaying && !state.sceneEnded) {
-    status = { kind: "auto", scene, cue }
-  } else if (state.sceneEnded) {
-    status = { kind: "ended", scene, next }
-  } else {
-    status = { kind: "ready", next }
+  let next: NextCue | undefined
+  const nextScene = scenes.find((s) => s.id === nextSceneId)
+  const cue = nextIndex !== undefined ? nextScene?.cues[nextIndex] : undefined
+  if (nextScene && cue && nextIndex !== undefined) {
+    const at = { sceneId: nextScene.id, cueIndex: nextIndex }
+    const trigger = triggerOf(scenes, at)
+    next = {
+      scene: nextScene,
+      cue,
+      index: nextIndex,
+      line: trigger.type === "go" ? trigger.line?.trim() : undefined,
+      startsScene: nextIndex === 0,
+    }
   }
 
-  return { status, go, scene, instructions }
+  let status: LiveStatus
+  if (state.isPaused) status = "paused"
+  else if (!next) status = "ended"
+  else if (!state.isPlaying) status = "ready"
+  else status = go.kind === "cue" ? "cue" : "auto"
+
+  return { status, go, scene, next }
 }

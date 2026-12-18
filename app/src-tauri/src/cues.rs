@@ -1,4 +1,8 @@
-//! The show as a list of cues, and the rules that play it.
+//! The show as one list of cues, and the rules that play it.
+//!
+//! The cues play in order, from one scene to the next: GO always plays the next
+//! cue. A scene is a heading in that list. The trigger of its first cue says
+//! how it starts, like for any other cue.
 //!
 //! No I/O, no thread and no clock here: the time is given by the caller, so
 //! every rule is tested without waiting. `playback.rs` runs it for real.
@@ -25,7 +29,7 @@ pub struct Scene {
     pub id: String,
     #[serde(default)]
     pub name: String,
-    pub auto_follow: bool,
+    /// Stops the sounds and the projection when its first cue plays.
     pub stop_media: bool,
     pub cues: Vec<Cue>,
 }
@@ -168,11 +172,12 @@ impl Show {
         let mut stage = StageState::default();
 
         for (s, played) in self.scenes.iter().enumerate().take(scene + 1) {
-            if played.stop_media {
+            let cues = if s == scene { cue } else { played.cues.len() };
+            // With its first cue: a scene without cue does nothing.
+            if played.stop_media && cues.min(played.cues.len()) > 0 {
                 stage.sounds.clear();
                 stage.projection = None;
             }
-            let cues = if s == scene { cue } else { played.cues.len() };
             for (c, cue) in played.cues.iter().enumerate().take(cues) {
                 for action in &cue.actions {
                     let this = Played {
@@ -236,6 +241,32 @@ impl Show {
         }
         stage
     }
+
+    fn cue(&self, at: Position) -> Option<&Cue> {
+        self.scenes.get(at.scene)?.cues.get(at.cue)
+    }
+
+    /// The cue there, or the first one after it, whatever its scene.
+    fn cue_from(&self, at: Position) -> Option<Position> {
+        (at.scene..self.scenes.len())
+            .map(|scene| Position {
+                scene,
+                cue: if scene == at.scene { at.cue } else { 0 },
+            })
+            .find(|&position| self.cue(position).is_some())
+    }
+
+    /// The scene of the cue just before.
+    fn scene_before(&self, at: Position) -> Option<usize> {
+        if at.cue > 0 {
+            return Some(at.scene);
+        }
+        (0..at.scene).rev().find(|&scene| {
+            self.scenes
+                .get(scene)
+                .is_some_and(|scene| !scene.cues.is_empty())
+        })
+    }
 }
 
 impl Played<'_> {
@@ -251,9 +282,12 @@ impl Played<'_> {
 
 // --- Playing it ---------------------------------------------------------------
 
-/// Between the end of a scene and the one that follows it on its own, so that
-/// the end shows.
-const AUTO_FOLLOW_DELAY: Duration = Duration::from_millis(50);
+/// A cue of the show, by its place in the list.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Position {
+    pub scene: usize,
+    pub cue: usize,
+}
 
 /// A GO this soon after another is a finger that bounced, not the next cue.
 pub const GO_GUARD: Duration = Duration::from_millis(500);
@@ -289,46 +323,23 @@ impl Countdown {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+/// What the next cue waits for.
+#[derive(Clone, Copy, Debug, Default)]
 enum Wait {
-    /// The scene has not started yet.
-    Start,
-    /// The next cue plays at the end of the countdown.
-    Timer(Countdown),
-    /// The next cue waits for GO.
+    #[default]
     Go,
-    /// Every cue played. With a countdown, the next scene follows.
-    Ended(Option<Countdown>),
-}
-
-#[derive(Clone, Copy, Debug)]
-struct Run {
-    scene: usize,
-    /// The cue that plays next.
-    next: usize,
-    wait: Wait,
-}
-
-/// What to do now on stage.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Step {
-    SceneStart { scene: usize },
-    Cue { scene: usize, cue: usize },
+    /// Plays at the end of the countdown.
+    Timer(Countdown),
+    /// Nothing: the operator asked for it.
+    Now,
 }
 
 /// What GO does now.
 #[derive(Serialize, Clone, Debug, PartialEq)]
-#[serde(
-    tag = "kind",
-    rename_all = "kebab-case",
-    rename_all_fields = "camelCase"
-)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum GoAction {
-    /// Plays the cue waiting.
+    /// Plays the next cue.
     Cue,
-    Scene {
-        scene_id: String,
-    },
     None {
         reason: NoGo,
     },
@@ -354,33 +365,46 @@ pub enum Waiting {
     Time { remaining_ms: u64, total_ms: u64 },
 }
 
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NextCue {
+    pub scene_id: String,
+    pub cue_index: usize,
+}
+
 /// Where the show is (`PlaybackSnapshot` in `playback-store.ts`).
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     pub is_live: bool,
+    /// Started, and not stopped since. Still true once every cue has played.
     pub is_playing: bool,
     pub is_paused: bool,
-    /// The scene went to its end and waits for the operator.
-    pub scene_ended: bool,
+    /// Every cue has played: those of the show, or of the scene tried out.
+    pub has_ended: bool,
+    /// The scene on stage: that of the last cue played.
     pub current_scene_id: Option<String>,
-    /// The scene GO starts once the current one is over.
-    pub next_scene_id: Option<String>,
-    /// The cue that plays next in the current scene.
-    pub cue_index: Option<usize>,
+    /// The cue that plays next, maybe in another scene.
+    pub next: Option<NextCue>,
     pub waiting: Option<Waiting>,
     pub go: GoAction,
 }
 
-/// Plays a show: one scene at a time, its cues in order.
+/// Plays a show: its cues in order, through all its scenes. Outside a live,
+/// only the cues of one scene, to try it out.
 #[derive(Default)]
 pub struct Runner {
     show: Show,
     live: bool,
     paused: bool,
-    run: Option<Run>,
-    /// The scene to play next, by position. Kept after a stop.
-    next_scene: Option<usize>,
+    /// Between the first cue and a stop. Before, the next cue waits for GO
+    /// whatever its trigger: the operator starts the show.
+    playing: bool,
+    /// The scene on stage.
+    current: Option<usize>,
+    /// `None`: every cue has played, or there is nothing to play.
+    next: Option<Position>,
+    wait: Wait,
     /// The last GO, or what must not be followed at once by one.
     last_go: Option<Instant>,
 }
@@ -395,15 +419,16 @@ impl Runner {
     }
 
     pub fn is_playing(&self) -> bool {
-        self.run.is_some()
+        self.playing
     }
 
     /// Replaces the show. Nothing plays any more.
     pub fn load(&mut self, show: Show, live: bool) {
+        let first = Position { scene: 0, cue: 0 };
         *self = Self {
+            next: show.cue_from(first).filter(|_| live),
             show,
             live,
-            next_scene: None,
             ..Self::default()
         };
     }
@@ -411,13 +436,23 @@ impl Runner {
     pub fn end_live(&mut self) {
         self.stop();
         self.live = false;
-        self.next_scene = None;
+        self.next = None;
     }
 
-    /// Plays a scene from its first cue. The one playing is dropped.
+    /// Plays the first cue of a scene now, whatever its trigger. The cues of
+    /// the scene playing that are left do not play.
     pub fn play(&mut self, scene_id: &str) -> Result<(), String> {
-        let scene = self.position_of(scene_id)?;
-        self.start(scene);
+        let first = Position {
+            scene: self.position_of(scene_id)?,
+            cue: 0,
+        };
+        if self.show.cue(first).is_none() {
+            return Err("This scene has no cue.".into());
+        }
+        self.paused = false;
+        self.playing = true;
+        self.next = Some(first);
+        self.wait = Wait::Now;
         Ok(())
     }
 
@@ -429,39 +464,19 @@ impl Runner {
             .ok_or_else(|| "This scene is not in the show.".into())
     }
 
-    fn start(&mut self, scene: usize) {
-        self.paused = false;
-        self.run = Some(Run {
-            scene,
-            next: 0,
-            wait: Wait::Start,
-        });
-        self.next_scene = Some(scene + 1).filter(|&next| next < self.show.scenes.len());
-    }
-
     /// Returns false when GO has nothing to do, or comes too soon after
     /// another one (`GO_GUARD`).
     pub fn go(&mut self, now: Instant) -> bool {
         let bounced = self
             .last_go
             .is_some_and(|last| now.saturating_duration_since(last) < GO_GUARD);
-        if bounced {
+        if bounced || self.go_action() != GoAction::Cue {
             return false;
         }
-        let done = match self.go_action() {
-            GoAction::Cue => {
-                if let Some(run) = &mut self.run {
-                    run.wait = Wait::Timer(Countdown::new(Duration::ZERO, now));
-                }
-                true
-            }
-            GoAction::Scene { scene_id } => self.play(&scene_id).is_ok(),
-            GoAction::None { .. } => false,
-        };
-        if done {
-            self.guard_go(now);
-        }
-        done
+        self.playing = true;
+        self.wait = Wait::Now;
+        self.guard_go(now);
+        true
     }
 
     /// No GO for a moment: the key that confirmed a jump, pressed twice, must
@@ -471,54 +486,53 @@ impl Runner {
     }
 
     /// Gets ready for a cue, whatever its trigger: it waits for GO. After the
-    /// last one (`cue` is their number), the scene is over. Returns the
-    /// position of the scene.
-    pub fn go_to(&mut self, scene_id: &str, cue: usize) -> Result<usize, String> {
+    /// last one of a scene (`cue` is their number), that is the first cue of
+    /// the next scene. Returns the position asked for.
+    pub fn go_to(&mut self, scene_id: &str, cue: usize) -> Result<Position, String> {
         if !self.live {
             return Err("The show is not live.".into());
         }
         let scene = self.position_of(scene_id)?;
-        let cues = self.show.scenes.get(scene).map_or(0, |s| s.cues.len());
-        if cue > cues {
+        if cue > self.show.scenes.get(scene).map_or(0, |s| s.cues.len()) {
             return Err("This cue is not in the scene.".into());
         }
-        self.start(scene);
-        self.run = Some(Run {
-            scene,
-            next: cue,
-            wait: if cue == cues {
-                Wait::Ended(None)
-            } else {
-                Wait::Go
-            },
-        });
-        Ok(scene)
+        let position = Position { scene, cue };
+        self.paused = false;
+        self.playing = true;
+        self.current = self.show.scene_before(position);
+        self.next = self.show.cue_from(position);
+        self.wait = Wait::Go;
+        Ok(position)
     }
 
     /// Plays now the cue that was counting down. It is named: a click that
     /// comes late never skips the delay of the cue after it.
-    pub fn skip_wait(&mut self, scene_id: &str, cue: usize, now: Instant) -> bool {
+    pub fn skip_wait(&mut self, scene_id: &str, cue: usize) -> bool {
         let Ok(scene) = self.position_of(scene_id) else {
             return false;
         };
-        match &mut self.run {
-            Some(run)
-                if !self.paused
-                    && run.scene == scene
-                    && run.next == cue
-                    && matches!(run.wait, Wait::Timer(_)) =>
-            {
-                run.wait = Wait::Timer(Countdown::new(Duration::ZERO, now));
-                true
-            }
-            _ => false,
+        let counts_down = !self.paused
+            && self.next == Some(Position { scene, cue })
+            && matches!(self.wait, Wait::Timer(_));
+        if counts_down {
+            self.wait = Wait::Now;
         }
+        counts_down
     }
 
-    /// Where the live is: the scene, and the cue that plays next (the number of
-    /// cues once the scene is over).
-    pub fn position(&self) -> Option<(usize, usize)> {
-        self.run.filter(|_| self.live).map(|r| (r.scene, r.next))
+    /// Where the live is: the cue that plays next. Once the show is over, the
+    /// end of its last scene.
+    pub fn position(&self) -> Option<Position> {
+        if !self.live || !self.playing {
+            return None;
+        }
+        self.next.or_else(|| {
+            let last = self.show.scenes.last()?;
+            Some(Position {
+                scene: self.show.scenes.len() - 1,
+                cue: last.cues.len(),
+            })
+        })
     }
 
     /// Also without a scene playing: the media played by hand pause too.
@@ -527,7 +541,7 @@ impl Runner {
             return false;
         }
         self.paused = true;
-        if let Some(countdown) = self.countdown() {
+        if let Wait::Timer(countdown) = &mut self.wait {
             countdown.freeze(now);
         }
         true
@@ -538,133 +552,88 @@ impl Runner {
             return false;
         }
         self.paused = false;
-        if let Some(countdown) = self.countdown() {
+        if let Wait::Timer(countdown) = &mut self.wait {
             countdown.since = Some(now);
         }
         true
     }
 
-    /// GO then plays again a scene that was interrupted.
+    /// GO then plays again, from its first cue, the scene that was interrupted:
+    /// the stage is dark, and the cues in the middle of a scene count on those
+    /// before them.
     pub fn stop(&mut self) {
         self.paused = false;
-        if let Some(run) = self.run.take() {
-            if !matches!(run.wait, Wait::Ended(_)) {
-                self.next_scene = Some(run.scene);
-            }
-        }
+        self.playing = false;
+        self.current = None;
+        self.wait = Wait::Go;
+        self.next = self
+            .next
+            .filter(|_| self.live)
+            .map(|next| Position { cue: 0, ..next });
     }
 
-    fn countdown(&mut self) -> Option<&mut Countdown> {
-        match &mut self.run.as_mut()?.wait {
-            Wait::Timer(countdown) | Wait::Ended(Some(countdown)) => Some(countdown),
-            _ => None,
-        }
-    }
-
-    /// What is due now, one step at a time: call it until it returns `None`.
-    pub fn next_step(&mut self, now: Instant) -> Option<Step> {
-        if self.paused {
+    /// The cue due now. Call it until it returns `None`.
+    pub fn next_step(&mut self, now: Instant) -> Option<Position> {
+        if !self.due_in(now)?.is_zero() {
             return None;
         }
-        loop {
-            let run = self.run?;
-            match run.wait {
-                Wait::Start => {
-                    self.wait_for(run.scene, 0, now);
-                    return Some(Step::SceneStart { scene: run.scene });
-                }
-                Wait::Timer(countdown) if countdown.left(now).is_zero() => {
-                    self.wait_for(run.scene, run.next + 1, now);
-                    return Some(Step::Cue {
-                        scene: run.scene,
-                        cue: run.next,
-                    });
-                }
-                Wait::Ended(Some(countdown)) if countdown.left(now).is_zero() => {
-                    self.start(run.scene + 1);
-                }
-                _ => return None,
-            }
-        }
+        let played = self.next?;
+        self.current = Some(played.scene);
+        let after = Position {
+            cue: played.cue + 1,
+            ..played
+        };
+        self.next = if self.live {
+            self.show.cue_from(after)
+        } else {
+            self.show.cue(after).map(|_| after)
+        };
+        self.wait = match self.next.and_then(|next| self.show.cue(next)) {
+            Some(Cue {
+                trigger: CueTrigger::Follow { delay },
+                ..
+            }) => Wait::Timer(Countdown::new(seconds(*delay), now)),
+            _ => Wait::Go,
+        };
+        Some(played)
     }
 
     /// How long until `next_step` has something, if nothing else happens.
     pub fn due_in(&self, now: Instant) -> Option<Duration> {
-        if self.paused {
+        if self.paused || !self.playing {
             return None;
         }
-        match self.run?.wait {
-            Wait::Start => Some(Duration::ZERO),
-            Wait::Timer(countdown) | Wait::Ended(Some(countdown)) => Some(countdown.left(now)),
-            Wait::Go | Wait::Ended(None) => None,
+        self.next?;
+        match self.wait {
+            Wait::Now => Some(Duration::ZERO),
+            Wait::Timer(countdown) => Some(countdown.left(now)),
+            Wait::Go => None,
         }
-    }
-
-    fn wait_for(&mut self, scene: usize, cue: usize, now: Instant) {
-        let Some(current) = self.show.scenes.get(scene) else {
-            self.run = None;
-            return;
-        };
-        let wait = match current.cues.get(cue).map(|c| c.trigger) {
-            Some(CueTrigger::Go) => Wait::Go,
-            Some(CueTrigger::Follow { delay }) => Wait::Timer(Countdown::new(seconds(delay), now)),
-            None => {
-                let follows = self.live
-                    && self
-                        .show
-                        .scenes
-                        .get(scene + 1)
-                        .is_some_and(|next| next.auto_follow);
-                Wait::Ended(follows.then(|| Countdown::new(AUTO_FOLLOW_DELAY, now)))
-            }
-        };
-        self.run = Some(Run {
-            scene,
-            next: cue,
-            wait,
-        });
     }
 
     pub fn go_action(&self) -> GoAction {
+        let none = |reason| GoAction::None { reason };
         if self.paused {
-            return GoAction::None {
-                reason: NoGo::Paused,
-            };
-        }
-        match self.run.map(|run| run.wait) {
-            Some(Wait::Go) => return GoAction::Cue,
-            Some(Wait::Start | Wait::Timer(_)) => {
-                return GoAction::None {
-                    reason: NoGo::Running,
-                }
-            }
-            Some(Wait::Ended(_)) | None => {}
-        }
-        if !self.live {
-            return GoAction::None {
-                reason: NoGo::NotLive,
-            };
-        }
-        let next = match self.run {
-            Some(_) => self.next_scene,
-            None => Some(self.next_scene.unwrap_or(0)),
-        };
-        match next.and_then(|i| self.show.scenes.get(i)) {
-            Some(scene) => GoAction::Scene {
-                scene_id: scene.id.clone(),
-            },
-            None => GoAction::None {
-                reason: NoGo::EndOfShow,
-            },
+            none(NoGo::Paused)
+        } else if self.next.is_none() {
+            none(if self.live {
+                NoGo::EndOfShow
+            } else {
+                NoGo::NotLive
+            })
+        } else if matches!(self.wait, Wait::Go) {
+            GoAction::Cue
+        } else {
+            none(NoGo::Running)
         }
     }
 
     pub fn snapshot(&self, now: Instant) -> Snapshot {
         let scene_id = |i: usize| self.show.scenes.get(i).map(|s| s.id.clone());
-        let ended = matches!(self.run.map(|r| r.wait), Some(Wait::Ended(_)));
-        let waiting = match self.run.map(|r| r.wait) {
-            Some(Wait::Go) => Some(Waiting::Go),
-            Some(Wait::Timer(countdown)) if !countdown.total.is_zero() => Some(Waiting::Time {
+        let waiting = match self.wait {
+            _ if !self.playing || self.next.is_none() => None,
+            Wait::Go => Some(Waiting::Go),
+            Wait::Timer(countdown) if !countdown.total.is_zero() => Some(Waiting::Time {
                 remaining_ms: countdown.left(now).as_millis() as u64,
                 total_ms: countdown.total.as_millis() as u64,
             }),
@@ -672,12 +641,16 @@ impl Runner {
         };
         Snapshot {
             is_live: self.live,
-            is_playing: self.run.is_some(),
+            is_playing: self.playing,
             is_paused: self.paused,
-            scene_ended: ended,
-            current_scene_id: self.run.and_then(|r| scene_id(r.scene)),
-            next_scene_id: self.next_scene.and_then(scene_id),
-            cue_index: self.run.filter(|_| !ended).map(|r| r.next),
+            has_ended: self.playing && self.next.is_none(),
+            current_scene_id: self.current.and_then(scene_id),
+            next: self.next.and_then(|next| {
+                Some(NextCue {
+                    scene_id: scene_id(next.scene)?,
+                    cue_index: next.cue,
+                })
+            }),
             waiting,
             go: self.go_action(),
         }
@@ -693,11 +666,10 @@ mod tests {
     const GO: f64 = -1.0;
 
     /// A scene whose cues have these triggers: `GO`, or a delay in seconds.
-    fn scene(id: &str, auto_follow: bool, triggers: &[f64]) -> Scene {
+    fn scene(id: &str, triggers: &[f64]) -> Scene {
         Scene {
             id: id.into(),
             name: id.to_uppercase(),
-            auto_follow,
             stop_media: false,
             cues: triggers
                 .iter()
@@ -729,86 +701,136 @@ mod tests {
     /// The cues played now, as (scene, cue).
     fn played(runner: &mut Runner, now: Instant) -> Vec<(usize, usize)> {
         std::iter::from_fn(|| runner.next_step(now))
-            .filter_map(|step| match step {
-                Step::Cue { scene, cue } => Some((scene, cue)),
-                Step::SceneStart { .. } => None,
-            })
+            .map(|at| (at.scene, at.cue))
             .collect()
+    }
+
+    /// The cue that plays next, as (scene id, cue).
+    fn next(runner: &Runner) -> Option<(String, usize)> {
+        let next = runner.snapshot(Instant::now()).next?;
+        Some((next.scene_id, next.cue_index))
+    }
+
+    fn at(scene: &str, cue: usize) -> Option<(String, usize)> {
+        Some((scene.into(), cue))
     }
 
     fn none(reason: NoGo) -> GoAction {
         GoAction::None { reason }
     }
 
-    fn start(id: &str) -> GoAction {
-        GoAction::Scene {
-            scene_id: id.into(),
+    const SECOND: Duration = Duration::from_secs(1);
+
+    #[test]
+    fn each_go_plays_one_cue_through_all_the_scenes() {
+        let t = Instant::now();
+        let mut r = runner(
+            true,
+            vec![
+                scene("a", &[GO, 0.0, GO]),
+                scene("empty", &[]),
+                scene("b", &[GO, 0.0]),
+            ],
+        );
+        assert_eq!(r.go_action(), GoAction::Cue);
+        assert!(!r.is_playing());
+        for (i, expected) in [vec![(0, 0), (0, 1)], vec![(0, 2)], vec![(2, 0), (2, 1)]]
+            .into_iter()
+            .enumerate()
+        {
+            let now = t + SECOND * i as u32;
+            assert!(r.go(now));
+            assert_eq!(played(&mut r, now), expected);
+        }
+        assert!(r.snapshot(t).has_ended);
+        assert_eq!(r.snapshot(t).current_scene_id.as_deref(), Some("b"));
+        assert_eq!(r.go_action(), none(NoGo::EndOfShow));
+        r.end_live();
+        assert_eq!(r.go_action(), none(NoGo::NotLive));
+    }
+
+    #[test]
+    fn the_next_cue_is_known_before_its_scene_starts() {
+        let t = Instant::now();
+        let mut r = runner(true, vec![scene("a", &[GO]), scene("b", &[GO])]);
+        r.go(t);
+        played(&mut r, t);
+        let snapshot = r.snapshot(t);
+        assert_eq!(snapshot.current_scene_id.as_deref(), Some("a"));
+        assert_eq!(snapshot.waiting, Some(Waiting::Go));
+        assert!(!snapshot.has_ended);
+        assert_eq!(next(&r), at("b", 0));
+    }
+
+    #[test]
+    fn the_first_cue_of_the_show_waits_for_go_whatever_its_trigger() {
+        let t = Instant::now();
+        let mut r = runner(true, vec![scene("a", &[3.0, 0.0])]);
+        assert_eq!(played(&mut r, t + SECOND * 60), []);
+        assert!(r.go(t));
+        assert_eq!(played(&mut r, t), [(0, 0), (0, 1)]);
+    }
+
+    #[test]
+    fn a_show_without_cue_is_over() {
+        for scenes in [vec![], vec![scene("a", &[])]] {
+            let mut r = runner(true, scenes);
+            assert_eq!(r.go_action(), none(NoGo::EndOfShow));
+            assert!(!r.go(Instant::now()));
+            assert!(r.play("a").is_err());
+            assert!(!r.is_playing());
         }
     }
 
     #[test]
-    fn go_plays_the_waiting_cue_and_those_that_follow_at_once() {
+    fn a_delay_counts_from_the_cue_before_it_also_in_the_scene_before() {
         let t = Instant::now();
-        let mut r = runner(true, vec![scene("a", false, &[0.0, GO, 0.0, GO])]);
-        r.play("a").unwrap();
-        assert_eq!(r.next_step(t), Some(Step::SceneStart { scene: 0 }));
-        assert_eq!(played(&mut r, t), [(0, 0)]);
-        assert_eq!(r.snapshot(t).waiting, Some(Waiting::Go));
-        assert_eq!(r.snapshot(t).cue_index, Some(1));
-        assert_eq!(r.due_in(t), None);
+        for scenes in [
+            vec![scene("a", &[0.0, 5.0])],
+            vec![scene("a", &[0.0]), scene("b", &[5.0])],
+        ] {
+            let mut r = runner(true, scenes);
+            r.play("a").unwrap();
+            assert_eq!(played(&mut r, t), [(0, 0)]);
+            assert_eq!(r.due_in(t), Some(SECOND * 5));
+            assert_eq!(r.go_action(), none(NoGo::Running));
+            assert!(!r.go(t));
 
-        assert!(r.go(t));
-        assert_eq!(played(&mut r, t), [(0, 1), (0, 2)]);
-        assert!(r.go(t + GO_GUARD));
-        assert_eq!(played(&mut r, t + GO_GUARD), [(0, 3)]);
-        assert!(r.snapshot(t).scene_ended);
-    }
-
-    #[test]
-    fn a_delay_counts_from_the_cue_before_it() {
-        let t = Instant::now();
-        let mut r = runner(true, vec![scene("a", false, &[0.0, 5.0])]);
-        r.play("a").unwrap();
-        assert_eq!(played(&mut r, t), [(0, 0)]);
-        assert_eq!(r.due_in(t), Some(Duration::from_secs(5)));
-        assert_eq!(r.go_action(), none(NoGo::Running));
-        assert!(!r.go(t));
-
-        let later = t + Duration::from_secs(4);
-        assert_eq!(played(&mut r, later), []);
-        assert_eq!(
-            r.snapshot(later).waiting,
-            Some(Waiting::Time {
-                remaining_ms: 1000,
-                total_ms: 5000
-            })
-        );
-        assert_eq!(played(&mut r, t + Duration::from_secs(5)), [(0, 1)]);
+            let later = t + SECOND * 4;
+            assert_eq!(played(&mut r, later), []);
+            assert_eq!(
+                r.snapshot(later).waiting,
+                Some(Waiting::Time {
+                    remaining_ms: 1000,
+                    total_ms: 5000
+                })
+            );
+            assert_eq!(played(&mut r, t + SECOND * 5).len(), 1);
+            assert!(r.snapshot(t).has_ended);
+        }
     }
 
     #[test]
     fn a_pause_freezes_the_delay() {
         let t = Instant::now();
-        let mut r = runner(true, vec![scene("a", false, &[2.0])]);
-        r.play("a").unwrap();
+        let mut r = runner(true, vec![scene("a", &[GO]), scene("b", &[2.0])]);
+        r.go(t);
         played(&mut r, t);
-        assert!(r.pause(t + Duration::from_secs(1)));
-        assert_eq!(played(&mut r, t + Duration::from_secs(60)), []);
+        assert!(r.pause(t + SECOND));
+        assert_eq!(played(&mut r, t + SECOND * 60), []);
         assert_eq!(r.due_in(t), None);
         assert_eq!(r.go_action(), none(NoGo::Paused));
 
-        let resumed = t + Duration::from_secs(60);
+        let resumed = t + SECOND * 60;
         assert!(r.resume(resumed));
-        assert_eq!(r.due_in(resumed), Some(Duration::from_secs(1)));
-        assert_eq!(played(&mut r, resumed + Duration::from_secs(1)), [(0, 0)]);
+        assert_eq!(r.due_in(resumed), Some(SECOND));
+        assert_eq!(played(&mut r, resumed + SECOND), [(1, 0)]);
     }
 
     #[test]
     fn go_does_nothing_while_paused() {
         let t = Instant::now();
-        let mut r = runner(true, vec![scene("a", false, &[GO])]);
-        r.play("a").unwrap();
-        played(&mut r, t);
+        let mut r = runner(true, vec![scene("a", &[GO])]);
         r.pause(t);
         assert!(!r.go(t));
         r.resume(t);
@@ -817,152 +839,98 @@ mod tests {
     }
 
     #[test]
-    fn the_next_scene_follows_only_when_it_asks_for_it_and_live() {
+    fn a_scene_tried_out_stops_at_its_end() {
         let t = Instant::now();
-        let later = t + AUTO_FOLLOW_DELAY;
-        let scenes = |follow| vec![scene("a", true, &[0.0]), scene("b", follow, &[0.0])];
-
-        let mut r = runner(true, scenes(true));
-        r.play("a").unwrap();
-        assert_eq!(played(&mut r, t), [(0, 0)]);
-        assert!(r.snapshot(t).scene_ended);
-        assert_eq!(played(&mut r, later), [(1, 0)]);
-        assert_eq!(r.snapshot(later).current_scene_id.as_deref(), Some("b"));
-
-        for (live, follow) in [(true, false), (false, true)] {
-            let mut r = runner(live, scenes(follow));
-            r.play("a").unwrap();
-            played(&mut r, t);
-            assert_eq!(played(&mut r, later), []);
-            assert_eq!(r.snapshot(later).current_scene_id.as_deref(), Some("a"));
-        }
-    }
-
-    #[test]
-    fn a_stop_cancels_the_scene_about_to_follow() {
-        let t = Instant::now();
-        let mut r = runner(
-            true,
-            vec![scene("a", true, &[0.0]), scene("b", true, &[0.0])],
-        );
-        r.play("a").unwrap();
-        played(&mut r, t);
-        r.stop();
-        assert_eq!(played(&mut r, t + Duration::from_secs(1)), []);
-        // Scene a was over: GO goes on with b.
-        assert_eq!(r.go_action(), start("b"));
-    }
-
-    #[test]
-    fn a_pause_holds_the_scene_about_to_follow() {
-        let t = Instant::now();
-        let later = t + Duration::from_secs(1);
-        let mut r = runner(
-            true,
-            vec![scene("a", true, &[0.0]), scene("b", true, &[0.0])],
-        );
-        r.play("a").unwrap();
-        played(&mut r, t);
-        r.pause(t);
-        assert_eq!(played(&mut r, later), []);
-        r.resume(later);
-        assert_eq!(played(&mut r, later + AUTO_FOLLOW_DELAY), [(1, 0)]);
-    }
-
-    #[test]
-    fn go_runs_the_whole_show() {
-        let t = Instant::now();
-        let mut r = runner(true, vec![scene("a", false, &[GO]), scene("b", false, &[])]);
-        assert_eq!(r.go_action(), start("a"));
-        r.go(t);
-        played(&mut r, t);
-        assert_eq!(r.go_action(), GoAction::Cue);
-        let t = t + GO_GUARD;
-        r.go(t);
-        assert_eq!(played(&mut r, t), [(0, 0)]);
-        assert_eq!(r.go_action(), start("b"));
-        let t = t + GO_GUARD;
-        r.go(t);
-        // A scene without cues is over at once.
-        assert_eq!(played(&mut r, t), []);
-        assert_eq!(r.go_action(), none(NoGo::EndOfShow));
-        r.end_live();
+        let mut r = runner(false, vec![scene("a", &[GO, GO]), scene("b", &[0.0])]);
         assert_eq!(r.go_action(), none(NoGo::NotLive));
+        r.play("a").unwrap();
+        assert_eq!(played(&mut r, t), [(0, 0)]);
+        assert!(r.go(t));
+        assert_eq!(played(&mut r, t + SECOND), [(0, 1)]);
+        assert!(r.snapshot(t).has_ended);
+        assert_eq!(r.go_action(), none(NoGo::NotLive));
+        r.stop();
+        assert_eq!(r.go_action(), none(NoGo::NotLive));
+        assert!(!r.is_playing());
     }
 
     #[test]
     fn after_a_stop_go_plays_the_interrupted_scene_again() {
         let t = Instant::now();
-        let mut r = runner(true, vec![scene("a", false, &[GO]), scene("b", false, &[])]);
-        r.play("a").unwrap();
+        let mut r = runner(true, vec![scene("a", &[GO, 5.0, GO]), scene("b", &[GO])]);
+        r.go(t);
         played(&mut r, t);
         r.stop();
         // A second stop (emergency stop, then the UI) changes nothing.
         r.stop();
-        assert_eq!(r.go_action(), start("a"));
         assert!(!r.is_playing());
+        assert_eq!(played(&mut r, t + SECOND * 60), []);
+        assert_eq!(next(&r), at("a", 0));
+
+        // Scene a was over: GO goes on with b.
+        r.go_to("a", 3).unwrap();
+        r.stop();
+        assert_eq!(next(&r), at("b", 0));
+        assert!(r.go(t + SECOND));
+        assert_eq!(played(&mut r, t + SECOND), [(1, 0)]);
+        r.stop();
+        assert_eq!(r.go_action(), none(NoGo::EndOfShow));
     }
 
     #[test]
-    fn playing_another_scene_drops_the_first() {
+    fn playing_another_scene_drops_the_cues_left() {
         let t = Instant::now();
-        let mut r = runner(
-            true,
-            vec![scene("a", false, &[1.0]), scene("b", false, &[2.0])],
-        );
-        r.play("a").unwrap();
+        let mut r = runner(true, vec![scene("a", &[GO, 1.0]), scene("b", &[GO, 2.0])]);
+        r.go(t);
         played(&mut r, t);
         r.play("b").unwrap();
-        played(&mut r, t);
-        assert_eq!(played(&mut r, t + Duration::from_secs(5)), [(1, 0)]);
+        assert_eq!(played(&mut r, t), [(1, 0)]);
+        assert_eq!(played(&mut r, t + SECOND * 5), [(1, 1)]);
         assert!(r.play("gone").is_err());
     }
 
     #[test]
     fn a_go_that_bounces_plays_one_cue() {
         let t = Instant::now();
-        let mut r = runner(true, vec![scene("a", false, &[GO, GO, GO])]);
-        assert!(r.go(t)); // Starts the scene.
+        let mut r = runner(true, vec![scene("a", &[GO]), scene("b", &[GO])]);
+        assert!(r.go(t));
         played(&mut r, t);
         let bounce = t + GO_GUARD - Duration::from_millis(1);
         assert!(!r.go(bounce));
         assert_eq!(played(&mut r, bounce), []);
         assert_eq!(r.go_action(), GoAction::Cue);
         assert!(r.go(t + GO_GUARD));
-        assert_eq!(played(&mut r, t + GO_GUARD), [(0, 0)]);
+        assert_eq!(played(&mut r, t + GO_GUARD), [(1, 0)]);
     }
 
     #[test]
     fn a_go_that_did_nothing_does_not_hold_back_the_next() {
         let t = Instant::now();
-        let mut r = runner(true, vec![scene("a", false, &[0.1, GO])]);
+        let mut r = runner(true, vec![scene("a", &[GO, 0.1, GO])]);
         r.play("a").unwrap();
         played(&mut r, t);
         assert!(!r.go(t + Duration::from_millis(90)));
         let due = t + Duration::from_millis(100);
-        assert_eq!(played(&mut r, due), [(0, 0)]);
+        assert_eq!(played(&mut r, due), [(0, 1)]);
         assert!(r.go(due));
     }
 
     #[test]
     fn go_to_a_cue_waits_for_go_whatever_its_trigger() {
         let t = Instant::now();
-        let mut r = runner(
-            true,
-            vec![scene("a", false, &[0.0, 3.0, 0.0]), scene("b", false, &[])],
-        );
+        let mut r = runner(true, vec![scene("a", &[GO, 3.0, 0.0]), scene("b", &[0.0])]);
         r.go_to("a", 1).unwrap();
-        assert_eq!(played(&mut r, t + Duration::from_secs(60)), []);
+        assert_eq!(played(&mut r, t + SECOND * 60), []);
         assert_eq!(r.snapshot(t).waiting, Some(Waiting::Go));
-        assert_eq!(r.position(), Some((0, 1)));
+        assert_eq!(r.position(), Some(Position { scene: 0, cue: 1 }));
         assert!(r.go(t));
-        assert_eq!(played(&mut r, t), [(0, 1), (0, 2)]);
-        assert_eq!(r.go_action(), start("b"));
+        assert_eq!(played(&mut r, t), [(0, 1), (0, 2), (1, 0)]);
 
-        // Back, also once the scene is over or while paused.
+        // Back, also once the show is over or while paused.
         r.pause(t);
         r.go_to("a", 0).unwrap();
         assert!(!r.is_paused());
+        assert_eq!(r.snapshot(t).current_scene_id, None);
         assert_eq!(r.go_action(), GoAction::Cue);
     }
 
@@ -971,23 +939,29 @@ mod tests {
         let t = Instant::now();
         let mut r = runner(
             true,
-            vec![scene("a", false, &[GO]), scene("b", true, &[0.0])],
+            vec![scene("a", &[GO]), scene("empty", &[]), scene("b", &[0.0])],
         );
         r.go_to("a", 1).unwrap();
         // Even a scene that follows on its own: the operator decides.
-        assert_eq!(played(&mut r, t + Duration::from_secs(1)), []);
-        assert_eq!(r.go_action(), start("b"));
-        assert!(r.snapshot(t).scene_ended);
+        assert_eq!(played(&mut r, t + SECOND), []);
+        assert_eq!(next(&r), at("b", 0));
+        assert_eq!(r.snapshot(t).current_scene_id.as_deref(), Some("a"));
+        r.go_to("b", 0).unwrap();
+        assert_eq!(r.snapshot(t).current_scene_id.as_deref(), Some("a"));
+
+        r.go_to("b", 1).unwrap();
+        assert!(r.snapshot(t).has_ended);
+        assert_eq!(r.position(), Some(Position { scene: 2, cue: 1 }));
     }
 
     #[test]
     fn go_to_refuses_what_is_not_there() {
-        let mut r = runner(true, vec![scene("a", false, &[GO])]);
+        let mut r = runner(true, vec![scene("a", &[GO])]);
         r.play("a").unwrap();
         assert!(r.go_to("a", 2).is_err());
         assert!(r.go_to("gone", 0).is_err());
         assert!(r.is_playing());
-        assert!(runner(false, vec![scene("a", false, &[GO])])
+        assert!(runner(false, vec![scene("a", &[GO])])
             .go_to("a", 0)
             .is_err());
     }
@@ -995,21 +969,21 @@ mod tests {
     #[test]
     fn a_wait_can_be_skipped_once() {
         let t = Instant::now();
-        let mut r = runner(true, vec![scene("a", false, &[30.0, 30.0, GO])]);
+        let mut r = runner(true, vec![scene("a", &[GO, 30.0]), scene("b", &[30.0, GO])]);
         r.play("a").unwrap();
         played(&mut r, t);
         r.pause(t);
-        assert!(!r.skip_wait("a", 0, t));
+        assert!(!r.skip_wait("a", 1));
         r.resume(t);
-        assert!(r.skip_wait("a", 0, t));
-        assert_eq!(played(&mut r, t), [(0, 0)]);
-        // The second click of a double click is for a cue already played.
-        assert!(!r.skip_wait("a", 0, t));
-        assert_eq!(played(&mut r, t), []);
-        assert!(r.skip_wait("a", 1, t));
+        assert!(r.skip_wait("a", 1));
         assert_eq!(played(&mut r, t), [(0, 1)]);
+        // The second click of a double click is for a cue already played.
+        assert!(!r.skip_wait("a", 1));
+        assert_eq!(played(&mut r, t), []);
+        assert!(r.skip_wait("b", 0));
+        assert_eq!(played(&mut r, t), [(1, 0)]);
         // A cue on GO is not a wait.
-        assert!(!r.skip_wait("a", 2, t));
+        assert!(!r.skip_wait("b", 1));
     }
 
     /// (light, projection, sounds) before a cue, as the ids of their actions;
@@ -1041,15 +1015,16 @@ mod tests {
         let media = |id: &str| json!({ "id": id, "name": id, "type": "audio", "source": "local", "url": id });
         let show: Show = serde_json::from_value(json!({
             "scenes": [
-                { "id": "one", "autoFollow": false, "stopMedia": false, "cues": [
+                { "id": "one", "stopMedia": false, "cues": [
                     cue(json!([light("dawn", "p"), sound("rain", Some("rain"), "play"), video("red", "play")])),
                     cue(json!([light("broken", "deleted"), sound("wind", Some("wind"), "play"),
                                sound("lost", Some("deleted"), "play")])),
                     cue(json!([sound("x", Some("rain"), "pause"), video("y", "pause")])),
                     cue(json!([sound("x", None, "resume"), sound("x", Some("wind"), "stop"), video("y", "stop")])),
                 ] },
-                { "id": "two", "autoFollow": false, "stopMedia": false, "cues": [cue(json!([light("noon", "p")]))] },
-                { "id": "three", "autoFollow": false, "stopMedia": true, "cues": [] },
+                { "id": "two", "stopMedia": false, "cues": [cue(json!([light("noon", "p")]))] },
+                { "id": "empty", "stopMedia": true, "cues": [] },
+                { "id": "four", "stopMedia": true, "cues": [cue(json!([]))] },
             ],
             "presets": [{ "id": "p", "universe": {} }],
             "mediaAssets": [media("rain"), media("wind")],
@@ -1072,8 +1047,9 @@ mod tests {
         );
         assert_eq!(stage(&show, 1, 0), expect("dawn", "", &["rain"]));
         assert_eq!(stage(&show, 1, 1), expect("noon", "", &["rain"]));
-        // The scene itself stops the media when it starts.
-        assert_eq!(stage(&show, 2, 0), expect("noon", "", &[]));
+        // A scene stops the media with its first cue, so not without cue.
+        assert_eq!(stage(&show, 3, 0), expect("noon", "", &["rain"]));
+        assert_eq!(stage(&show, 3, 1), expect("noon", "", &[]));
     }
 
     #[test]
@@ -1087,7 +1063,7 @@ mod tests {
     fn reads_the_show_sent_by_the_front() {
         let show: Show = serde_json::from_value(json!({
             "scenes": [{
-                "id": "s", "name": "Scene", "autoFollow": true, "stopMedia": false,
+                "id": "s", "name": "Scene", "stopMedia": false,
                 "cues": [{
                     "id": "c",
                     "trigger": { "type": "go", "line": "To be" },

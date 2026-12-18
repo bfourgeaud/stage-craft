@@ -1,13 +1,18 @@
 import { toAbsoluteMediaPath, toRelativeMediaPath } from "@/lib/project-paths"
 import { projectSchema } from "@/lib/project-schema"
+import {
+  chainScenes,
+  separateScenesSchema,
+  type SeparateScene,
+} from "@/lib/scene-chain"
 import { convertSceneGraph, sceneGraphsSchema } from "@/lib/scene-graph"
-import type { CueAction, Project, Scene } from "@/lib/types"
+import type { CueAction, Project } from "@/lib/types"
 import type { z } from "zod"
 
 const MAX_LISTED_PROBLEMS = 20
 
 /** Files without a version are version 1. */
-export const CURRENT_SCHEMA_VERSION = 3
+export const CURRENT_SCHEMA_VERSION = 4
 
 /** Each entry brings a file from its version (the key) to the next one. */
 const MIGRATIONS: Record<
@@ -25,19 +30,32 @@ const MIGRATIONS: Record<
     })
     if (!result.success) throw invalidValues(result.error.issues, project)
 
-    const scenes: Scene[] = []
+    const scenes: SeparateScene[] = []
     for (const graph of result.data.scenes) {
       const { scene, notes } = convertSceneGraph(graph)
       scenes.push(scene)
-      report.scenes.push({
-        name: scene.name,
-        cues: scene.cues.length,
-        gos: scene.cues.filter((cue) => cue.trigger.type === "go").length,
-      })
       report.notes.push(
         ...notes.map((note) => `Scene "${scene.name}": ${note}`),
       )
     }
+    return { ...project, scenes }
+  },
+
+  // Version 4 makes one list of the cues of all the scenes: the first cue of a
+  // scene says how it starts.
+  3: (project, report) => {
+    const result = separateScenesSchema.safeParse({
+      scenes: project.scenes ?? [],
+    })
+    if (!result.success) throw invalidValues(result.error.issues, project)
+
+    const { scenes, notes } = chainScenes(result.data.scenes)
+    report.notes.push(...notes)
+    report.scenes = scenes.map(({ name, cues }) => ({
+      name,
+      cues: cues.length,
+      gos: cues.filter((cue) => cue.trigger.type === "go").length,
+    }))
     return { ...project, scenes }
   },
 }
@@ -64,7 +82,7 @@ export interface LoadedProject {
   project: Project
   /** Problems that do not prevent opening the project, e.g. a deleted preset. */
   warnings: string[]
-  /** Set when the scenes of an older file were converted to cues. */
+  /** Set when the scenes of an older file were converted. */
   conversion?: ConversionReport
 }
 

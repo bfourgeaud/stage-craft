@@ -1,7 +1,9 @@
 import {
   actionIcon,
   describeAction,
+  describeEmptyCue,
   isEmptyCue,
+  STOPS_MEDIA,
 } from "@/components/blocks/cue-info"
 import { DelayCountdown } from "@/components/blocks/delay-countdown"
 import { Button } from "@/components/ui/button"
@@ -11,14 +13,15 @@ import { usePlaybackStore } from "@/lib/stores/playback-store"
 import { useProjectStore } from "@/lib/stores/project-store"
 import { cn } from "@/lib/utils"
 import {
-  CheckCircle2,
   Clock,
   FastForward,
   Flag,
   Hand,
   Info,
+  Layers,
   PauseCircle,
   PlayCircle,
+  Square,
 } from "lucide-react"
 import type { ReactNode } from "react"
 import type { LiveInfo } from "./use-live-status"
@@ -32,16 +35,11 @@ const TONES = {
 } as const
 
 /**
- * Tells the operator, in plain words, what happens and what is expected:
- * act now, wait, resume, or start the next scene.
+ * Tells the operator, in plain words, what happens and what is expected: act
+ * now, wait or resume; and what the next cue does, whatever its scene.
  */
 export function NowNextBanner({ info }: { info: LiveInfo }) {
-  const { status, instructions } = info
-  const followingScene = useProjectStore((s) => {
-    const scenes = s.project?.scenes ?? []
-    const index = scenes.findIndex((scene) => scene.id === info.scene?.id)
-    return index >= 0 ? scenes[index + 1] : undefined
-  })
+  const { status, scene, next } = info
   const project = useProjectStore((s) => s.project)
   const isCounting = usePlaybackStore((s) => s.waiting?.type === "time")
   const skipWait = usePlaybackStore((s) => s.skipWait)
@@ -51,23 +49,33 @@ export function NowNextBanner({ info }: { info: LiveInfo }) {
   let title: ReactNode
   let detail: ReactNode = null
 
-  switch (status.kind) {
-    case "cue": {
-      const { trigger } = status.cue
-      const line = trigger.type === "go" ? trigger.line?.trim() : undefined
+  const line = next?.line && (
+    <p className="text-3xl leading-tight font-semibold">“{next.line}”</p>
+  )
+
+  switch (status) {
+    case "ready":
+      tone = "ready"
+      icon = <PlayCircle className="text-emerald-500" />
+      title = (
+        <>
+          Ready. Press GO <Kbd>{LIVE_KEYS.go}</Kbd> to start “{next?.scene.name}
+          ”{line && " on the line"}
+        </>
+      )
+      detail = line
+      break
+    case "cue":
       tone = "action"
       icon = <Hand className="text-amber-500" />
       title = (
         <>
           YOUR CUE: press GO <Kbd>{LIVE_KEYS.go}</Kbd>
-          {line && " on the line"}
+          {line ? " on the line" : " when it is time"}
         </>
       )
-      detail = line && (
-        <p className="text-3xl leading-tight font-semibold">“{line}”</p>
-      )
+      detail = line
       break
-    }
     case "auto":
       tone = "auto"
       icon = <Clock className="text-sky-500" />
@@ -100,40 +108,17 @@ export function NowNextBanner({ info }: { info: LiveInfo }) {
       )
       break
     case "ended":
-      tone = status.next ? "ready" : "done"
-      icon = status.next ? (
-        <CheckCircle2 className="text-emerald-500" />
-      ) : (
-        <Flag />
-      )
-      title = status.next ? (
-        <>
-          Scene over. Next: “{status.next.name}”. Press GO{" "}
-          <Kbd>{LIVE_KEYS.go}</Kbd> when it is time
-        </>
-      ) : (
-        "End of the show: the last scene is over"
-      )
-      break
-    case "ready":
-      tone = status.next ? "ready" : "done"
-      icon = <PlayCircle className="text-emerald-500" />
-      title = status.next ? (
-        <>
-          Ready. Press GO <Kbd>{LIVE_KEYS.go}</Kbd> to start “{status.next.name}
-          ”
-        </>
-      ) : (
-        "This show has no scene"
-      )
+      tone = "done"
+      icon = <Flag />
+      title = scene
+        ? "End of the show: the last cue has played"
+        : "Nothing left to play in this show"
       break
   }
 
-  const scene = status.kind === "ready" ? undefined : info.scene
-  const cue =
-    status.kind === "cue" || status.kind === "auto" ? status.cue : undefined
-  // The last GO of a scene often only ends it: say what it leads to.
-  const endsScene = !!cue && isEmptyCue(cue) && scene?.cues.at(-1) === cue
+  const instructions = (
+    status === "ready" ? next?.scene : scene
+  )?.instructions?.trim()
 
   return (
     <div
@@ -156,7 +141,7 @@ export function NowNextBanner({ info }: { info: LiveInfo }) {
             {title}
           </p>
           {detail}
-          {instructions && status.kind !== "ready" && (
+          {instructions && (
             <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
               <Info className="mt-0.5 size-4 shrink-0" />
               {instructions}
@@ -165,12 +150,27 @@ export function NowNextBanner({ info }: { info: LiveInfo }) {
         </div>
       </div>
 
-      {cue && (endsScene || !isEmptyCue(cue)) && (
-        <div className="min-w-48 space-y-1">
+      {next && (
+        <div className="max-w-sm min-w-48 space-y-1">
           <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-            Then
+            {status === "cue" || status === "ready" ? "GO plays" : "Next"}
           </p>
-          {cue.actions.map((action) => (
+          {next.startsScene && status !== "ready" && (
+            <p className="flex items-center gap-2 text-sm font-semibold">
+              <Layers className="size-4 shrink-0" />
+              <span className="truncate">New scene: {next.scene.name}</span>
+            </p>
+          )}
+          {next.startsScene &&
+            next.scene.stopMedia &&
+            status !== "ready" &&
+            !isEmptyCue(next.cue) && (
+              <p className="flex items-center gap-2 text-sm">
+                <Square className="size-4 shrink-0" />
+                {STOPS_MEDIA}
+              </p>
+            )}
+          {next.cue.actions.map((action) => (
             <p key={action.id} className="flex items-center gap-2 text-sm">
               {actionIcon(action)}
               <span className="truncate">
@@ -178,14 +178,9 @@ export function NowNextBanner({ info }: { info: LiveInfo }) {
               </span>
             </p>
           ))}
-          {endsScene && (
-            <p className="flex items-center gap-2 text-sm">
-              <Flag className="size-4 shrink-0" />
-              <span className="truncate">
-                {followingScene?.autoFollow
-                  ? `Next scene: ${followingScene.name}`
-                  : "End of the scene"}
-              </span>
+          {isEmptyCue(next.cue) && (
+            <p className="text-sm text-muted-foreground">
+              {describeEmptyCue(next.scene, next.index)}
             </p>
           )}
         </div>

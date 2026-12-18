@@ -50,7 +50,7 @@ export async function offerLiveResume(showLive: () => void) {
   if (!position) return
 
   const { session, sceneName, cueIndex, cueId, savedAt } = position
-  const where = cueId === null ? "at its end" : `at cue ${cueIndex + 1}`
+  const where = cueId === null ? "at its end" : `before cue ${cueIndex + 1}`
   const choice = await showDialog({
     title: "Resume the show?",
     description: `StageCraft stopped during the live of "${session.projectName}", in the scene "${sceneName}", ${where} (${format(savedAt, "d MMM yyyy 'at' HH:mm:ss")}). Resuming brings back the lights, the looping sounds and the projection, then waits for GO.`,

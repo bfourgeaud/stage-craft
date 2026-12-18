@@ -62,12 +62,11 @@ const snapshot = (changes: Partial<PlaybackSnapshot> = {}) =>
     isLive: true,
     isPlaying: false,
     isPaused: false,
-    sceneEnded: false,
+    hasEnded: false,
     currentSceneId: null,
-    nextSceneId: null,
-    cueIndex: null,
+    next: null,
     waiting: null,
-    go: { kind: "scene", sceneId: "one" },
+    go: { kind: "cue" },
     ...changes,
   })
 
@@ -98,7 +97,7 @@ beforeEach(() => {
   )
   emitMock.mockClear()
   useNotificationStore.getState().clear()
-  const scene = { autoFollow: false, stopMedia: false, cues: [] }
+  const scene = { stopMedia: false, cues: [] }
   project.current = {
     id: "p",
     name: "Show",
@@ -190,12 +189,14 @@ describe("commands to the engine", () => {
     expect(state().jumpRequest).toBeNull()
   })
 
-  it("goes back to the last GO of the scene, once confirmed", () => {
-    project.current!.scenes[0].cues = [
+  it("goes back to the last GO, also in the scene before, once confirmed", () => {
+    const [one, two] = project.current!.scenes
+    one.cues = [
       { id: "a", trigger: { type: "go" }, actions: [] },
       { id: "b", trigger: { type: "follow", delay: 5 }, actions: [] },
     ]
-    snapshot({ isPlaying: true, currentSceneId: "one", cueIndex: 1 })
+    two.cues = [{ id: "c", trigger: { type: "go" }, actions: [] }]
+    snapshot({ isPlaying: true, next: { sceneId: "two", cueIndex: 0 } })
     state().requestBack()
     expect(commands("playback_go_to")).toHaveLength(0)
     state().confirmJump()
@@ -205,13 +206,13 @@ describe("commands to the engine", () => {
     expect(commands("playback_play")).toHaveLength(0)
 
     // Nothing before the first cue.
-    snapshot({ isPlaying: true, currentSceneId: "one", cueIndex: 0 })
+    snapshot({ isPlaying: true, next: { sceneId: "one", cueIndex: 0 } })
     state().requestBack()
     expect(state().jumpRequest).toBeNull()
   })
 
   it("skips a wait only while one runs", async () => {
-    const at = { isPlaying: true, currentSceneId: "one", cueIndex: 1 }
+    const at = { isPlaying: true, next: { sceneId: "one", cueIndex: 1 } }
     snapshot({ ...at, waiting: { type: "go" } })
     await state().skipWait()
     expect(commands("playback_skip_wait")).toHaveLength(0)
@@ -235,10 +236,18 @@ describe("commands to the engine", () => {
     ])
   })
 
-  it("jumping to a scene when none runs plays it at once", () => {
-    snapshot({ isPlaying: true, sceneEnded: true, currentSceneId: "one" })
-    state().requestScene("two")
-    expect(commands("playback_play")).toHaveLength(1)
+  it("plays a scene at once when no cue is left out", () => {
+    const next = { sceneId: "two", cueIndex: 0 }
+    for (const at of [
+      { isPlaying: false, next },
+      { isPlaying: true, hasEnded: true },
+      { isPlaying: true, currentSceneId: "one", next },
+    ]) {
+      snapshot(at)
+      state().requestScene("two")
+      expect(state().jumpRequest).toBeNull()
+    }
+    expect(commands("playback_play")).toHaveLength(3)
   })
 })
 
@@ -336,7 +345,7 @@ describe("what the cues do on stage", () => {
     expect(useNotificationStore.getState().notifications[0]).toMatchObject({
       severity: "error",
       source: "audio",
-      title: 'Cue 2 of "One" failed, the scene goes on',
+      title: 'Cue 2 of "One" failed, the show goes on',
       detail: "File not found",
     })
   })

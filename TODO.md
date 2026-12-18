@@ -196,8 +196,7 @@ Start with the parts where a bug shows on stage.
 
 ### Existing backlog
 
-- [ ] `[app]` Rename scenes and reorder them with drag and drop.
-- [ ] `[app]` Auto-follow across scenes: add a _sequence_ object that groups auto-follow scenes, then `play(scene | sequence)`.
+- [ ] `[app]` Reorder scenes with drag and drop (done with buttons).
 - [ ] `[app]` Handle the end of a video or music track: a cue that starts when the previous media finishes.
 - [ ] `[app]` Don't open the projection screen if the sequence has no video to play.
 - [ ] `[app]` Only ask the user to pick a projection screen when the project actually contains video.
@@ -209,6 +208,7 @@ Start with the parts where a bug shows on stage.
 ### Cue lists and the Rust migration
 
 - [x] `[app]` **Cue lists** replace the node graphs: a scene is a list of cues, each played on GO (with the operator's line) or on its own after a delay. Older projects are converted when opened, with a report of what to check; the original file is kept.
+- [x] `[app]` **One list of cues for the whole show**: a scene is a heading, and the trigger of its first cue says how it starts. No more empty GO at the end of a scene, nor "starts after the scene before it" (format 4).
 - [x] `[app]` **Playback engine in Rust** (`cues.rs`, `playback.rs`): the show no longer depends on the timers of the interface.
 - [ ] `[app]` Prototype of the projection without a webview (GPUI or libmpv), one week at most, to decide on the next step.
 - [ ] `[app]` Interface in Rust (GPUI Kit), if the prototype is conclusive.

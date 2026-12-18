@@ -1,4 +1,4 @@
-import type { Cue, CueAction, Project } from "@/lib/types"
+import type { Cue, CueAction, Project, Scene } from "@/lib/types"
 import {
   Image as ImageIcon,
   Lightbulb,
@@ -54,7 +54,12 @@ export function describeAction(action: CueAction, project: Project | null) {
 export const isEmptyCue = (cue: Cue) => cue.actions.length === 0
 
 /** What a cue without action is for. */
-export function describeEmptyCue(cues: Cue[], index: number) {
-  if (index === cues.length - 1) return "Ends the scene"
-  return cues[index].trigger.type === "go" ? "Waits for GO" : "Waits"
+export function describeEmptyCue(scene: Scene, index: number) {
+  if (index === 0 && scene.stopMedia) return STOPS_MEDIA
+  return scene.cues[index].trigger.type === "go"
+    ? "Only waits for GO: nothing changes on stage"
+    : "Only waits: nothing changes on stage"
 }
+
+/** What the first cue of a scene does when the scene has `stopMedia`. */
+export const STOPS_MEDIA = "Stops the sounds and the projection"
