@@ -2,7 +2,14 @@ import { Events } from "@/lib/constants"
 import { useDMXHealthStore, useDMXStore } from "@/lib/stores/dmx-store"
 import { errorMessage, notify } from "@/lib/stores/notification-store"
 import {
+  handleMidiRequest,
+  midiRequestSchema,
+  midiStateSchema,
+  useMidiStore,
+} from "@/lib/stores/midi-store"
+import {
   usePlaybackStore,
+  type Levels,
   type PlaybackActionEvent,
   type PlaybackSnapshot,
 } from "@/lib/stores/playback-store"
@@ -20,7 +27,7 @@ const optionalText = z
 
 const appNotificationSchema = z.object({
   severity: z.enum(["info", "success", "warning", "error"]),
-  source: z.enum(["dmx", "audio", "video", "project", "system"]),
+  source: z.enum(["dmx", "midi", "audio", "video", "project", "system"]),
   title: z.string().min(1),
   detail: optionalText,
   key: optionalText,
@@ -158,6 +165,15 @@ const playbackActionSchema: z.ZodType<PlaybackActionEvent> =
     }),
   ])
 
+// `levels.rs`, `Levels`
+const levelsSchema: z.ZodType<Levels> = z.object({
+  light: z.number(),
+  sound: z.number(),
+  currentSound: z
+    .object({ assetId: z.string(), volume: z.number() })
+    .nullable(),
+})
+
 /**
  * Feeds the status bar with events coming from outside React:
  * - `app-notification` Tauri events, with the payload described by the schema;
@@ -168,6 +184,7 @@ const playbackActionSchema: z.ZodType<PlaybackActionEvent> =
  * - `media-failed` (projection window): a media that cannot be shown;
  * - `playback-state` and `playback-action` (Rust): where the show is and what
  *   its cues do on stage;
+ * - `levels`, `midi-state` and `midi-request` (Rust): the MIDI controllers;
  * - promise rejections nobody caught, such as a failed `invoke` during playback.
  */
 export function useAppEvents() {
@@ -227,6 +244,33 @@ export function useAppEvents() {
     subscribe(Events.PLAYBACK_ACTION, playbackActionSchema, (action) =>
       usePlaybackStore.getState().applyAction(action),
     )
+    subscribe(Events.LEVELS, levelsSchema, (levels) =>
+      usePlaybackStore.getState().applyLevels(levels),
+    )
+    subscribe(Events.MIDI_STATE, midiStateSchema, (state) =>
+      useMidiStore.setState(state),
+    )
+    subscribe(Events.MIDI_REQUEST, midiRequestSchema, handleMidiRequest)
+    invoke("get_levels")
+      .then((levels) =>
+        usePlaybackStore.getState().applyLevels(levelsSchema.parse(levels)),
+      )
+      .catch((error) => console.warn("No levels:", error))
+    invoke("get_midi_state")
+      .then((state) => useMidiStore.setState(midiStateSchema.parse(state)))
+      .catch((error) => console.warn("No MIDI state:", error))
+    // GO of the controller waits for the answer, like Space.
+    const sendConfirming = () =>
+      void invoke("midi_set_confirming", {
+        confirming: usePlaybackStore.getState().jumpRequest !== null,
+      }).catch(() => {})
+    sendConfirming()
+    unlisteners.push(
+      usePlaybackStore.subscribe((state, before) => {
+        if (state.jumpRequest !== before.jumpRequest) sendConfirming()
+      }),
+    )
+
     // The window may have been reloaded while a show runs.
     invoke("get_playback_state")
       .then((state) => {

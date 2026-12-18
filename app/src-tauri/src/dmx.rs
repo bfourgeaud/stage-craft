@@ -256,6 +256,10 @@ pub struct MasterChannel {
 
 impl MasterChannel {
     fn scale(self, value: u8, percent: u8) -> u8 {
+        // En bas de course, le noir : même un strobe s'éteint.
+        if percent == 0 {
+            return self.zero;
+        }
         if value < self.zero.min(self.full) || value > self.zero.max(self.full) {
             return value;
         }
@@ -393,15 +397,21 @@ impl DmxManager {
     }
 
     /// Règle le master sans toucher à l'univers ni aux transitions en cours.
-    fn set_master(&self, percent: u8, channels: Vec<MasterChannel>) {
-        *lock_or_recover(&self.master) = Master {
-            percent: percent.min(100),
-            channels,
-        };
+    pub(crate) fn set_master_percent(&self, percent: u8) {
+        lock_or_recover(&self.master).percent = percent.min(100);
+    }
+
+    pub(crate) fn master_percent(&self) -> u8 {
+        lock_or_recover(&self.master).percent
+    }
+
+    /// Sans canal, le master n'a aucun effet : c'est le cas hors du live.
+    fn set_master_channels(&self, channels: Vec<MasterChannel>) {
+        lock_or_recover(&self.master).channels = channels;
     }
 
     /// Active, coupe ou inverse (`None`) le blackout. Retourne le nouvel état.
-    fn set_blackout(&self, active: Option<bool>) -> bool {
+    pub(crate) fn set_blackout(&self, active: Option<bool>) -> bool {
         let active = match active {
             Some(active) => {
                 self.blackout.store(active, Ordering::SeqCst);
@@ -1067,8 +1077,8 @@ pub fn set_dmx_output_channels(state: State<'_, DmxManager>, channels: u16) {
 }
 
 #[tauri::command]
-pub fn set_dmx_master(state: State<'_, DmxManager>, percent: u8, channels: Vec<MasterChannel>) {
-    state.set_master(percent, channels);
+pub fn set_dmx_master_channels(state: State<'_, DmxManager>, channels: Vec<MasterChannel>) {
+    state.set_master_channels(channels);
 }
 
 /// Les 512 valeurs de la dernière trame, en octets bruts : l'aperçu de la scène
@@ -1089,13 +1099,14 @@ pub fn set_dmx_blackout(state: State<'_, DmxManager>, active: Option<bool>) -> b
 /// de tous les sons et de la projection. Tout se fait côté Rust : il marche
 /// même si l'interface React ou le moteur de lecture sont bloqués.
 #[tauri::command]
-pub fn emergency_stop(
-    app: AppHandle,
-    dmx: State<'_, DmxManager>,
-    audio: State<'_, crate::audio::AudioHandler>,
-) {
-    dmx.emergency_stop();
-    audio.stop_all();
+pub fn emergency_stop(app: AppHandle) {
+    stop_everything(app);
+}
+
+/// L'arrêt d'urgence, demandé par l'écran, le clavier ou un contrôleur MIDI.
+pub(crate) fn stop_everything(app: AppHandle) {
+    app.state::<DmxManager>().emergency_stop();
+    app.state::<crate::audio::AudioHandler>().stop_all();
     // Écouté par la fenêtre de projection, comme l'événement envoyé par le front.
     if let Err(e) = app.emit("stop-media", ()) {
         log::error!("[Emergency stop] Projection not reached: {}", e);
@@ -1735,6 +1746,13 @@ mod tests {
 
     fn silent(_: DmxEvent) {}
 
+    impl DmxManager {
+        fn set_master(&self, percent: u8, channels: Vec<MasterChannel>) {
+            self.set_master_percent(percent);
+            self.set_master_channels(channels);
+        }
+    }
+
     fn plain_dimmer(channel: u16) -> MasterChannel {
         MasterChannel {
             channel,
@@ -2288,6 +2306,7 @@ mod tests {
         assert_eq!(channel.scale(134, 0), 8);
         assert_eq!(channel.scale(3, 50), 3, "fermé");
         assert_eq!(channel.scale(240, 50), 240, "strobe");
+        assert_eq!(channel.scale(240, 0), 8, "strobe, master en bas");
         // Canal inversé : 255 est éteint.
         let inverted = MasterChannel {
             channel: 1,

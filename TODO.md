@@ -219,7 +219,8 @@ Start with the parts where a bug shows on stage.
 - [x] `[app]` Support other USB DMX interfaces: real **Enttec DMX USB Pro** and **Enttec Open DMX**.
 - [ ] `[app]` Support the network protocols **Art-Net** and **sACN**.
 - [ ] `[app]` Several DMX universes.
-- [ ] `[app]` MIDI controller support (physical GO button, faders). Plan: [docs/MIDI.md](docs/MIDI.md).
+- [x] `[app]` MIDI controller support (physical GO button, faders). See [docs/MIDI.md](docs/MIDI.md).
+- [ ] `[app]` Try the MIDI support with a real controller, then button LEDs, motor faders, starting mappings, export and import (lot 4 of [docs/MIDI.md](docs/MIDI.md)).
 - [ ] `[app]` OSC for remote control from a tablet or another app (QLab…), on top of the MIDI actions.
 - [x] `[app]` Import fixture definitions from the Open Fixture Library (a copy ships with the app, newer fixtures import from a file).
 - [ ] `[app]` Print or export the cue sheet as PDF for the stage manager.

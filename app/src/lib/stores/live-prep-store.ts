@@ -12,6 +12,7 @@ import { listen } from "@tauri-apps/api/event"
 import { create } from "zustand"
 import { useDMXStore } from "./dmx-store"
 import { checkMediaFiles } from "./media-status-store"
+import { midiProblems } from "./midi-store"
 import { errorMessage } from "./notification-store"
 import { usePlaybackStore } from "./playback-store"
 import { useProjectStore } from "./project-store"
@@ -213,7 +214,7 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
           problems.push(`Scene "${scene.name}" has no cue: it plays nothing.`)
         }
       }
-      problems.push(...dmxProblems())
+      problems.push(...dmxProblems(), ...midiProblems())
       warn("check", ...problems)
       update("check", {
         status: problems.length > 0 ? "warning" : "done",
@@ -421,7 +422,11 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
     // Closes the screen choice if it is still waiting for an answer.
     const playback = usePlaybackStore.getState()
     playback.monitorRequest?.resolve(undefined)
-    usePlaybackStore.setState({ monitorRequest: null, resumePoint: null })
+    usePlaybackStore.setState({
+      monitorRequest: null,
+      resumePoint: null,
+      resumeMasters: null,
+    })
     if (!playback.isLive) {
       invoke("close_projection_window").catch(() => {})
       releaseLiveMedia()

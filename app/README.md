@@ -62,6 +62,7 @@ StageCraft lets a single operator run the full technical side of a theatre perfo
 - Media panel to start, pause or stop any media on the fly and adjust its volume.
 - **Blackout** and **emergency stop** always one key away.
 - Navigation is locked while live, so a misclick can't take the operator out of the show.
+- MIDI controller: a physical GO button, pause, blackout, emergency stop (hold 1 s), and faders for the light and sound masters. Click **Set up controller** in the sidebar, choose an action, touch the control. A fader acts only once it has reached the level on screen, so nothing jumps. Set the buttons to "momentary" in the manufacturer's tool.
 
 ---
 
@@ -196,13 +197,15 @@ The DMX connection status is always visible in the sidebar. Pick the serial port
 
 ### Live mode
 
-| Key       | Action                                         |
-| --------- | ---------------------------------------------- |
-| `→`       | Next (go on from a manual trigger)             |
-| `Space`   | Pause / resume                                 |
-| `1` – `9` | Jump to scene 1 to 9                           |
-| `B`       | **Blackout** (playback keeps running)          |
-| `Esc`     | **Emergency stop**: blackout and stop playback |
+| Key           | Action                                         |
+| ------------- | ---------------------------------------------- |
+| `Space` / `→` | GO                                             |
+| `←`           | Back to the last GO (asks first)               |
+| `S`           | Skip the wait                                  |
+| `P`           | Pause / resume                                 |
+| `1` – `9`     | Jump to scene 1 to 9                           |
+| `B`           | **Blackout** (playback keeps running)          |
+| `Esc`         | **Emergency stop**: blackout and stop playback |
 
 ---
 

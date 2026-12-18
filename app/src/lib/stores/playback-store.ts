@@ -93,6 +93,18 @@ export type PlaybackActionEvent =
       message: string
     }
 
+/** In percent. `Masters` in `levels.rs`. */
+export interface Masters {
+  light: number
+  sound: number
+}
+
+/** Changed by a MIDI controller, or by a new live. `Levels` in `levels.rs`. */
+export interface Levels extends Masters {
+  /** The last sound started, with its volume from 0 to 1. */
+  currentSound: { assetId: string; volume: number } | null
+}
+
 interface PlaybackState extends PlaybackSnapshot {
   /** When `waiting` was received (`performance.now()`), for the countdown. */
   waitingSince: number
@@ -111,6 +123,8 @@ interface PlaybackState extends PlaybackSnapshot {
 
   /** Where the live starts, after a crash (`live-resume.ts`). */
   resumePoint: CuePosition | null
+  /** The masters as they were then. */
+  resumeMasters: Masters | null
 
   // Actions
   init: () => Promise<boolean>
@@ -150,8 +164,12 @@ interface PlaybackState extends PlaybackSnapshot {
   pauseMedia: (asset: MediaAsset) => Promise<void>
   resumeMedia: (asset: MediaAsset) => Promise<void>
   stopMedia: (asset: MediaAsset) => Promise<void>
+  /** Applied by Rust on the DMX output, during the live only. */
+  masterLight: number
+  setMasterLight: (percent: number) => void
   masterVolume: number
   setMasterVolume: (volume: number) => Promise<void>
+  applyLevels: (levels: Levels) => void
   setMediaVolume: (assetId: string, volume: number) => Promise<void>
   /**
    * A sound ended in Rust (`audio-ended`) or a video in the projection window
@@ -253,13 +271,24 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
       activeProcesses: state.activeProcesses.filter((p) => !matches(p)),
     }))
 
+  const applyMasterToVideo = async () => {
+    const { activeProcesses, masterVolume } = get()
+    const video = activeProcesses.find((p) => p.type === "video")
+    if (!video) return
+    await emit(Events.SET_MEDIA_VOLUME, {
+      volume: (video.volume ?? 1) * (masterVolume / 100),
+    })
+  }
+
   return {
     ...IDLE,
     waitingSince: 0,
     jumpRequest: null,
     resumePoint: null,
+    resumeMasters: null,
     activeProcesses: [],
     monitorRequest: null,
+    masterLight: 100,
     masterVolume: 100,
 
     init: async () => {
@@ -302,8 +331,8 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
     enterLive: async () => {
       const { project, currentPath } = useProjectStore.getState()
       if (!project) return
-      const { resumePoint } = get()
-      set({ resumePoint: null })
+      const { resumePoint, resumeMasters } = get()
+      set({ resumePoint: null, resumeMasters: null })
       const { connectedPort, interfaceInfo } = useDMXStore.getState()
       const started = await engine("playback_go_live", {
         show: showOf(project),
@@ -318,6 +347,11 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
         },
       })
       if (started && resumePoint) {
+        // First: the stage must not flash at full light.
+        if (resumeMasters) {
+          get().setMasterLight(resumeMasters.light)
+          await get().setMasterVolume(resumeMasters.sound)
+        }
         await get().goToCue(resumePoint.sceneId, resumePoint.cueIndex)
       }
     },
@@ -649,16 +683,28 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
       }
     },
 
+    setMasterLight: (percent) => {
+      set({ masterLight: percent })
+      void invoke("set_light_master", { percent })
+    },
+
     setMasterVolume: async (volume: number) => {
       set({ masterVolume: volume })
-      await invoke("set_master_volume", { volume: volume / 100 })
-      const activeVideo = get().activeProcesses.find((p) => p.type === "video")
-      if (activeVideo) {
-        const videoRelativeVol = activeVideo.volume ?? 1
-        await emit(Events.SET_MEDIA_VOLUME, {
-          volume: videoRelativeVol * (volume / 100),
+      await invoke("set_sound_master", { percent: volume })
+      await applyMasterToVideo()
+    },
+
+    // Rust has applied them already, except to the video: its window is ours.
+    applyLevels: ({ light, sound, currentSound }) => {
+      const soundChanged = get().masterVolume !== sound
+      set({ masterLight: light, masterVolume: sound })
+      if (currentSound) {
+        const { assetId, volume } = currentSound
+        updateProcesses((p) => p.type === "audio" && p.mediaId === assetId, {
+          volume,
         })
       }
+      if (soundChanged) void applyMasterToVideo()
     },
 
     setMediaVolume: async (assetId: string, volume: number) => {

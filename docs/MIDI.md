@@ -1,6 +1,6 @@
-# Contrôleurs MIDI : plan
+# Contrôleurs MIDI
 
-**État : planifié, rien n'est implémenté.** Ce document fixe les choix et le découpage.
+**État : lots 1 à 3 faits, mais jamais essayés avec un vrai contrôleur** (seulement des messages simulés, voir « Tests »). Le lot 4 attend du matériel. Ce document fixe les choix et le découpage.
 
 ## Objectif
 
@@ -34,12 +34,14 @@ Un clavier ou un contrôleur inconnu doit marcher aussi : rien ne dépend d'une 
 | Pause / reprise | Bouton | Live | |
 | Passer le délai | Bouton | Live | |
 | Retour au dernier GO | Bouton | Live | Ouvre la confirmation ; un second appui confirme |
-| Blackout | Bouton | Toujours | Bascule, ou maintenu (réglable) |
+| Blackout | Bouton | Toujours | Deux actions : bascule, ou maintenu (la lumière revient au relâchement, ou si le contrôleur est débranché) |
 | Arrêt d'urgence | Bouton, **appui long (1 s)** | Toujours | Un appui par erreur arrêterait le spectacle |
-| Master lumière | Fader | Toujours | |
-| Master son | Fader | Toujours | |
+| Master lumière | Fader | Live | Hors live, aucun master n'est affiché : il agirait sans qu'on le voie |
+| Master son | Fader | Live | Idem |
 | Volume du son en cours | Fader | Live | Le dernier son lancé |
 | Intensité d'un projecteur | Fader | Hors live | Aide au réglage ; en live, il se battrait avec les cues |
+
+Un bouton doit être réglé en mode « momentary » dans l'outil du fabricant. En mode « toggle », il n'envoie un appui qu'une fois sur deux : GO serait perdu.
 
 « Aller à un cue » n'est volontairement pas proposé : un saut par erreur est trop coûteux en représentation.
 
@@ -55,6 +57,11 @@ Un clavier ou un contrôleur inconnu doit marcher aussi : rien ne dépend d'une 
 
 ## Architecture
 
+- [levels.rs](../app/src-tauri/src/levels.rs) : la seule valeur des masters, événement `levels`. Elle est gardée avec la position du live et remise à la reprise.
+- [midi_map.rs](../app/src-tauri/src/midi_map.rs) : les règles. [midi.rs](../app/src-tauri/src/midi.rs) : les ports et les actions ; événements `midi-state` et `midi-request` (ce que seul l'écran peut faire : confirmer un retour, régler le projecteur choisi).
+- [midi-store.ts](../app/src/lib/stores/midi-store.ts) (schémas zod, à modifier en même temps) et [controller-dialog.tsx](../app/src/components/blocks/controller-dialog.tsx).
+- Le mapping est dans `midi.json`, dans les données de l'app.
+
 ```
 [contrôleur] -> thread midir (callback) -> midi.rs : message -> mapping -> action
                                               |-> PlaybackEngine (go, pause, skip_wait)
@@ -66,7 +73,7 @@ Un clavier ou un contrôleur inconnu doit marcher aussi : rien ne dépend d'une 
 - `midi.rs` : ports, connexion, surveillance (toutes les 2 s), envoi des retours. Mêmes règles que `dmx.rs` : pas de `unwrap` ni de `expect`, erreurs remontées, jamais bloquant.
 - Front : un store miroir `midi-store.ts`, et un panneau « Controller » à côté de « Connect DMX ».
 
-**Préalable : les masters doivent vivre dans Rust.** Aujourd'hui, le master lumière est un état local de `master-controls.tsx` et le master son un champ de `playback-store.ts`. Le MIDI, l'écran et plus tard l'OSC doivent partager une seule valeur : Rust la garde et l'annonce, le front l'affiche. C'est aussi ce qui permettra de la retrouver en reprenant un live après un crash.
+**Les masters vivent dans Rust.** Le MIDI, l'écran et plus tard l'OSC partagent une seule valeur : Rust la garde et l'annonce, le front l'affiche.
 
 ### Mapping enregistré
 
@@ -78,7 +85,7 @@ Un clavier ou un contrôleur inconnu doit marcher aussi : rien ne dépend d'une 
       "name": "nanoKONTROL2",
       "bindings": [
         { "on": { "type": "cc", "channel": 1, "number": 41 }, "action": "go" },
-        { "on": { "type": "cc", "channel": 1, "number": 0 }, "action": "master-light" }
+        { "on": { "type": "cc", "channel": 1, "number": 0 }, "action": "light-master" }
       ]
     }
   ]
@@ -89,16 +96,16 @@ Le contrôleur est reconnu par son nom. Windows peut ajouter un numéro au nom s
 
 ## Interface
 
-1. Un contrôleur est branché : une notification le dit. Connu, il est actif tout de suite. Inconnu, elle propose « Set up ».
-2. **Set up** : la liste des actions en clair (« GO », « Light master »…). On clique sur « Learn », on actionne le bouton ou le fader, c'est fait. Un contrôle déjà utilisé est signalé avant d'être remplacé.
-3. Pour les modèles courants, un mapping de départ est proposé (à partir d'un contrôleur que l'on a pu tester).
+1. Un contrôleur est branché : une notification le dit. Connu, il est actif tout de suite. Inconnu, elle indique le bouton « Set up controller », dans la barre latérale.
+2. **Set up** : la liste des actions en clair (« GO », « Light master »…). On clique sur « Choose », on actionne le bouton ou le fader, c'est fait. Un contrôle déjà utilisé est signalé avant d'être remplacé.
+3. (Lot 4) Pour les modèles courants, un mapping de départ est proposé (à partir d'un contrôleur que l'on a pu tester).
 4. Un témoin montre les messages reçus, pour vérifier le matériel sans rien déclencher.
 5. Le contrôle avant spectacle (pre-show check) ajoute une ligne : contrôleur attendu présent ou absent. Absent, c'est un avertissement, pas un blocage.
 6. En live, l'écran montre les faders en attente de prise en main.
 
 ## Découpage
 
-Chaque lot est une PR utilisable seule.
+Les lots 1 à 3 sont dans une seule PR.
 
 | Lot | Contenu | Terminé quand |
 | --- | --- | --- |
@@ -112,7 +119,8 @@ Le lot 2 suffit pour un bouton GO physique. Le lot 4 dépend du matériel dispon
 ## Tests
 
 - **Automatiques** : suites de messages rejouées dans `midi_map.rs` (note à vélocité 0, rebonds, appui long, prise en main dans les deux sens, état envoyé au branchement, deux contrôleurs).
-- **Sans matériel** : un port MIDI virtuel (loopMIDI sous Windows) et un petit script qui envoie des messages.
+- **Sans matériel, en développement** : la commande `midi_simulate(name, connected, bytes)`, absente des versions publiées. `bytes` vide branche ou débranche un contrôleur fictif, sinon c'est un message. Elle passe par les mêmes règles, mais pas par `midir`.
+- **Sans matériel, avec `midir`** (pas encore fait) : un port MIDI virtuel (loopMIDI sous Windows) et un petit script qui envoie des messages.
 - **Avec matériel** : débranchement pendant un fondu, pendant un GO, mise en veille de l'ordinateur, concentrateur USB.
 
 ## Risques

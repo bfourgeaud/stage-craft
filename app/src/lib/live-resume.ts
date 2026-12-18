@@ -8,7 +8,7 @@ import { findPosition, type SavedPosition } from "@/lib/cue-nav"
 import { alertDialog, showDialog } from "@/lib/stores/dialog-store"
 import { useDMXStore, type DMXConnectMode } from "@/lib/stores/dmx-store"
 import { useLivePrepStore } from "@/lib/stores/live-prep-store"
-import { usePlaybackStore } from "@/lib/stores/playback-store"
+import { usePlaybackStore, type Masters } from "@/lib/stores/playback-store"
 import { useProjectStore } from "@/lib/stores/project-store"
 import { invoke } from "@tauri-apps/api/core"
 import { format } from "date-fns"
@@ -23,6 +23,7 @@ interface LivePosition extends SavedPosition {
     dmxMode: DMXConnectMode | null
   }
   sceneName: string
+  masters: Masters | null
   savedAt: number
 }
 
@@ -95,7 +96,10 @@ export async function offerLiveResume(showLive: () => void) {
     })
   }
 
-  usePlaybackStore.setState({ resumePoint: target })
+  usePlaybackStore.setState({
+    resumePoint: target,
+    resumeMasters: position.masters,
+  })
   showLive()
   await useLivePrepStore.getState().start()
 }

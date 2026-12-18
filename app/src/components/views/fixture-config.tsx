@@ -2,7 +2,9 @@ import { FitAspect } from "@/components/blocks/fit-aspect"
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { fadeFixture } from "@/lib/dmx-utils"
 import { useDMXStore } from "@/lib/stores/dmx-store"
+import { onFixtureLevel } from "@/lib/stores/midi-store"
 import { useProjectStore } from "@/lib/stores/project-store"
 import { cn } from "@/lib/utils"
 import {
@@ -14,7 +16,7 @@ import {
   Settings2,
   Theater,
 } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { FixtureAddNew, FixtureEditDialog } from "../forms/fixture-forms"
 import { DmxUniverseOverview } from "./dmx-universe"
 import { FixtureControls } from "./fixture-controls"
@@ -32,6 +34,14 @@ export function FixtureConfig() {
     () => project?.fixtures.find((f) => f.id === selectedFixtureId) || null,
     [project?.fixtures, selectedFixtureId],
   )
+
+  // A fader of the MIDI controller dims the selected fixture.
+  useEffect(() => {
+    if (!selectedFixture) return
+    return onFixtureLevel((level) =>
+      useDMXStore.getState().setChannels(fadeFixture(selectedFixture, level)),
+    )
+  }, [selectedFixture])
 
   return (
     <div className="flex h-full">
