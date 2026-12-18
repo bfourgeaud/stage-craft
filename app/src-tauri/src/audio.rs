@@ -634,6 +634,15 @@ impl AudioHandler {
         self.change(None, |p, _| !p.is_fading_out());
     }
 
+    /// The sounds playing or paused, except those on their way out.
+    pub fn on_stage(&self) -> Vec<String> {
+        lock_or_recover(&self.players)
+            .iter()
+            .filter(|(_, p)| !p.is_fading_out() && !p.player.empty())
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
     /// `act` gets the master volume, and returns true to stop the sound.
     fn change(&self, asset_id: Option<&str>, act: impl Fn(&mut AudioPlayer, f32) -> bool) {
         // Same lock order as everywhere: master volume, then players.

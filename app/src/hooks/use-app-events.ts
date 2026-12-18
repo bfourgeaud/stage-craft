@@ -77,6 +77,14 @@ const audioEndedSchema = z.object({
 // `projection.tsx`, `MediaEndedEvent`
 const mediaEndedSchema = z.object({ playId: z.number() })
 
+// `projection.tsx`, `MediaFailedEvent`
+const mediaFailedSchema = z.object({
+  playId: z.number(),
+  name: z.string(),
+  reason: z.string(),
+  stillPlaying: z.boolean(),
+})
+
 // `projection.tsx`, `MediaProgressEvent`
 const mediaProgressSchema = z.object({
   playId: z.number(),
@@ -159,6 +167,7 @@ const playbackActionSchema: z.ZodType<PlaybackActionEvent> =
  * - `dmx-health` Tauri events, with the output measurements;
  * - `audio-ended` (Rust) and `media-ended` (projection window), so a sound or
  *   a video played to its end no longer shows as playing;
+ * - `media-failed` (projection window): a media that cannot be shown;
  * - `playback-state` and `playback-action` (Rust): where the show is and what
  *   its cues do on stage;
  * - promise rejections nobody caught, such as a failed `invoke` during playback.
@@ -206,6 +215,9 @@ export function useAppEvents() {
     )
     subscribe(Events.MEDIA_ENDED, mediaEndedSchema, ({ playId }) =>
       usePlaybackStore.getState().mediaEnded("video", playId),
+    )
+    subscribe(Events.MEDIA_FAILED, mediaFailedSchema, (failure) =>
+      usePlaybackStore.getState().mediaFailed(failure),
     )
     subscribe(Events.MEDIA_PROGRESS, mediaProgressSchema, (progress) =>
       useVideoProgressStore.setState({ progress }),

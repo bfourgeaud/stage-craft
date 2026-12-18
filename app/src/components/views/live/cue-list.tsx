@@ -5,6 +5,7 @@ import {
   isEmptyCue,
 } from "@/components/blocks/cue-info"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { usePlaybackStore } from "@/lib/stores/playback-store"
 import { useProjectStore } from "@/lib/stores/project-store"
 import type { Scene } from "@/lib/types"
@@ -14,13 +15,15 @@ import { FillScrollArea } from "./fill-scroll-area"
 
 /**
  * The cues of the scene playing: the next one stands out, the ones played are
- * faint, and the list follows the scene. Read only.
+ * faint, and the list follows the scene. Each one can be gone to, forward or
+ * back.
  */
 export function CueList({ scene }: { scene?: Scene }) {
   const project = useProjectStore((s) => s.project)
   const isCurrent = usePlaybackStore((s) => s.currentSceneId === scene?.id)
   const cueIndex = usePlaybackStore((s) => s.cueIndex)
   const sceneEnded = usePlaybackStore((s) => s.sceneEnded)
+  const requestCue = usePlaybackStore((s) => s.requestCue)
   const isWaitingForGo = usePlaybackStore((s) => s.waiting?.type === "go")
 
   if (!scene) {
@@ -113,6 +116,16 @@ export function CueList({ scene }: { scene?: Scene }) {
                 >
                   {isWaitingForGo ? "Your cue" : "Next"}
                 </Badge>
+              )}
+              {!(isNext && isWaitingForGo) && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => requestCue(scene.id, index)}
+                  title="Put the stage as it is just before this cue, and wait for GO"
+                >
+                  Go to
+                </Button>
               )}
             </li>
           )

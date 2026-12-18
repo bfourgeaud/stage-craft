@@ -5,6 +5,7 @@ mod dmx;
 mod enttec;
 mod firmware_update;
 mod live_media;
+mod live_resume;
 mod media;
 mod playback;
 mod power;
@@ -68,6 +69,8 @@ pub fn run() {
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 log::info!("StageCraft closed");
+                // Closed on purpose: no show to resume at the next launch.
+                live_resume::save(window.app_handle(), None);
                 window.app_handle().exit(0);
             }
         })
@@ -89,6 +92,8 @@ pub fn run() {
             playback::playback_go_live,
             playback::playback_play,
             playback::playback_go,
+            playback::playback_go_to,
+            playback::playback_skip_wait,
             playback::playback_pause,
             playback::playback_resume,
             playback::playback_stop,
@@ -112,6 +117,8 @@ pub fn run() {
             project_file::write_recovery,
             project_file::read_recovery,
             project_file::clear_recovery,
+            live_resume::read_live_position,
+            live_resume::clear_live_position,
             project_pack::export_project_pack,
             project_pack::read_project_pack,
             project_pack::import_project_pack,

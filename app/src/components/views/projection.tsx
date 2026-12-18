@@ -1,5 +1,8 @@
 import { Events } from "@/lib/constants"
-import type { ImagesPreloaded, PreloadImagesRequest } from "@/lib/live-media"
+import type {
+  PreloadProjectionRequest,
+  ProjectionPreloaded,
+} from "@/lib/live-media"
 import { mediaSrc as convertUrl } from "@/lib/media-src"
 import {
   addLayer,
@@ -10,6 +13,11 @@ import {
   removeLayer,
   type Layer,
 } from "@/lib/projection-layers"
+import {
+  describeVideoError,
+  NO_PICTURE,
+  probeVideo,
+} from "@/lib/projection-media"
 import type { MediaAsset, Transition } from "@/lib/types"
 import { emit, listen } from "@tauri-apps/api/event"
 import { useCallback, useEffect, useRef, useState } from "react"
@@ -28,6 +36,15 @@ export interface ShowMediaEvent {
 
 export interface MediaEndedEvent {
   playId: number
+}
+
+/** A media that cannot be shown: the operator must know, the public sees black. */
+export interface MediaFailedEvent {
+  playId: number
+  name: string
+  reason: string
+  /** Its sound goes on: only the picture is missing. */
+  stillPlaying: boolean
 }
 
 /** Where the video is, sent twice a second while it plays. */
@@ -102,18 +119,24 @@ export const Projection = () => {
         },
       )
 
-      const unlistenPreload = await listen<PreloadImagesRequest>(
-        Events.PRELOAD_IMAGES,
-        async ({ payload: { requestId, paths } }) => {
-          const failed: string[] = []
+      const unlistenPreload = await listen<PreloadProjectionRequest>(
+        Events.PRELOAD_PROJECTION,
+        async ({ payload: { requestId, images, videos } }) => {
+          const failed: ProjectionPreloaded["failed"] = []
           // One at a time: decoding them all at once would spike the memory.
-          for (const path of paths) {
-            await prepareImage(convertUrl(path)).catch(() => failed.push(path))
+          for (const path of images) {
+            await prepareImage(convertUrl(path)).catch(() =>
+              failed.push({ path, reason: "the image cannot be read" }),
+            )
           }
-          emit(Events.IMAGES_PRELOADED, {
+          for (const path of videos) {
+            const reason = await probeVideo(convertUrl(path))
+            if (reason) failed.push({ path, reason })
+          }
+          emit(Events.PROJECTION_PRELOADED, {
             requestId,
             failed,
-          } satisfies ImagesPreloaded)
+          } satisfies ProjectionPreloaded)
         },
       )
 
@@ -166,6 +189,21 @@ export const Projection = () => {
       ))}
     </div>
   )
+}
+
+/** The show goes on, on black: only the operator is told. */
+const reportFailure = (
+  { asset, timestamp }: ShowMediaEvent,
+  reason: string,
+  stillPlaying = false,
+) => {
+  if (timestamp === undefined || asset.type === "color") return
+  emit(Events.MEDIA_FAILED, {
+    playId: timestamp,
+    name: asset.name,
+    reason,
+    stillPlaying,
+  } satisfies MediaFailedEvent)
 }
 
 /** One media on the whole screen: it appears, then leaves as it is told. */
@@ -223,6 +261,7 @@ function ProjectionLayer({
           src={convertUrl(cue.asset.url)}
           className="h-full w-full object-contain"
           alt=""
+          onError={() => reportFailure(cue, "the image cannot be read")}
         />
       ) : cue.asset.type === "color" ? (
         <div
@@ -254,7 +293,7 @@ const fadeOpacity = (
 /** Plays a video. Its sound fades with the picture. */
 function ProjectionVideo({
   src,
-  cue: { loop = false, volume = 0, fadeIn, timestamp },
+  cue,
   fadeOut,
   isReady,
   onReady,
@@ -267,6 +306,7 @@ function ProjectionVideo({
   onReady: () => void
   onEnded: () => void
 }) {
+  const { loop = false, volume = 0, fadeIn, timestamp } = cue
   const ref = useRef<HTMLVideoElement>(null)
   const lastProgress = useRef(0)
   const isHeld = useRef(false)
@@ -357,8 +397,16 @@ function ProjectionVideo({
       src={src}
       autoPlay
       loop={loop}
-      onLoadedData={onReady}
-      onError={onReady}
+      onLoadedData={(e) => {
+        if (e.currentTarget.videoWidth === 0) {
+          reportFailure(cue, NO_PICTURE, true)
+        }
+        onReady()
+      }}
+      onError={(e) => {
+        reportFailure(cue, describeVideoError(e.currentTarget.error?.code))
+        onReady()
+      }}
       onEnded={() => {
         // The main window lists the video as playing until told.
         if (timestamp !== undefined) {
