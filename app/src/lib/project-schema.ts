@@ -77,7 +77,7 @@ const mediaAsset = z.looseObject({
 })
 
 const volume = z.number().min(0).max(1)
-const mediaAction = z.enum(["play", "pause", "stop"])
+const mediaAction = z.enum(["play", "pause", "resume", "stop"])
 
 const cueAction = z.discriminatedUnion("type", [
   z.looseObject({

@@ -60,7 +60,7 @@ pub struct MediaAsset {
     pub url: String,
 }
 
-#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Fade {
     /// Seconds.
     pub duration: f64,
@@ -72,6 +72,8 @@ pub struct Fade {
 pub enum MediaAction {
     Play,
     Pause,
+    /// Plays again what a cue paused.
+    Resume,
     Stop,
 }
 
@@ -105,6 +107,8 @@ pub enum CueAction {
         #[serde(rename = "loop")]
         looped: bool,
         action: MediaAction,
+        /// Fade-in of "play" and "resume", fade-out of "pause" and "stop".
+        transition: Option<Fade>,
     },
     Video {
         id: String,
@@ -117,6 +121,7 @@ pub enum CueAction {
         #[serde(rename = "loop")]
         looped: bool,
         action: MediaAction,
+        /// Fade-in of "play", fade-out of "stop".
         transition: Option<Fade>,
     },
 }

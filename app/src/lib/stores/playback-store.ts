@@ -1,4 +1,8 @@
 import type {
+  ShowMediaEvent,
+  StopMediaEvent,
+} from "@/components/views/projection"
+import type {
   ActiveProcess,
   MediaAsset,
   MonitorDescriptor,
@@ -66,8 +70,18 @@ export type PlaybackActionEvent =
       volume: number
       paused: boolean
     }
-  | { kind: "paused" | "stopped"; type: ProcessType; mediaId: string | null }
-  | { kind: "resumed"; type: ProcessType }
+  | {
+      kind: "paused" | "resumed"
+      type: ProcessType
+      mediaId: string | null
+      /** False: with the whole show. */
+      byCue: boolean
+    }
+  | {
+      kind: "stopped" | "fading-out"
+      type: ProcessType
+      mediaId: string | null
+    }
   | { kind: "cleared" }
   | {
       kind: "failed"
@@ -342,17 +356,33 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
           return
         }
         case "paused":
+        case "resumed":
+        case "fading-out":
         case "stopped": {
           const { type, mediaId } = event
           const matches = (p: ActiveProcess) =>
             p.type === type && (mediaId === null || p.mediaId === mediaId)
-          if (event.kind === "stopped") removeProcesses(matches)
-          else updateProcesses(matches, { isPaused: true })
+          switch (event.kind) {
+            case "stopped":
+              return removeProcesses(matches)
+            case "fading-out":
+              // `audio-ended` removes it at the end.
+              return updateProcesses(matches, { fadingOut: true })
+            case "paused":
+              return updateProcesses(
+                matches,
+                event.byCue
+                  ? { isPaused: true, isHeld: true }
+                  : { isPaused: true },
+              )
+            case "resumed":
+              return updateProcesses(
+                (p) => matches(p) && (event.byCue || !p.isHeld),
+                { isPaused: false, isHeld: false },
+              )
+          }
           return
         }
-        case "resumed":
-          updateProcesses((p) => p.type === event.type, { isPaused: false })
-          return
         case "cleared":
           set({ activeProcesses: [] })
           useDMXStore.getState().showUniverse(new Uint8Array(512))
@@ -406,7 +436,9 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
           // Removed by `audio-ended` when the fade is over.
           updateProcesses((p) => p.mediaId === asset.id, { fadingOut: true })
         } else {
-          await emit(Events.STOP_MEDIA, { fadeOut: seconds })
+          await emit(Events.STOP_MEDIA, {
+            fadeOut: { duration: seconds, easing: "linear" },
+          } satisfies StopMediaEvent)
           removeProcesses((p) => p.type === "video")
         }
       } catch (error) {
@@ -454,11 +486,11 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
         const playId = newShowId()
         await emit(Events.SHOW_MEDIA, {
           asset: forPlayback(asset),
-          fadeIn: 0.5,
+          fadeIn: { duration: 0.5, easing: "linear" },
           loop: false,
           volume: asset.type === "video" ? initialVol * masterFactor : 0,
           timestamp: playId,
-        })
+        } satisfies ShowMediaEvent)
         addProcess(
           {
             actionId: `live-${asset.id}`,
@@ -501,20 +533,32 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
     pauseMedia: async (asset: MediaAsset) => {
       if (asset.type === "audio") {
         await invoke("pause_audio", { assetId: asset.id })
-        updateProcesses((p) => p.mediaId === asset.id, { isPaused: true })
+        updateProcesses((p) => p.mediaId === asset.id, {
+          isPaused: true,
+          isHeld: true,
+        })
       } else if (asset.type === "video") {
-        await emit(Events.PAUSE_MEDIA)
-        updateProcesses((p) => p.type === "video", { isPaused: true })
+        await emit(Events.PAUSE_MEDIA, { byCue: true })
+        updateProcesses((p) => p.type === "video", {
+          isPaused: true,
+          isHeld: true,
+        })
       }
     },
 
     resumeMedia: async (asset: MediaAsset) => {
       if (asset.type === "audio") {
         await invoke("resume_audio", { assetId: asset.id })
-        updateProcesses((p) => p.mediaId === asset.id, { isPaused: false })
+        updateProcesses((p) => p.mediaId === asset.id, {
+          isPaused: false,
+          isHeld: false,
+        })
       } else if (asset.type === "video") {
-        await emit(Events.PLAY_MEDIA)
-        updateProcesses((p) => p.type === "video", { isPaused: false })
+        await emit(Events.PLAY_MEDIA, { byCue: true })
+        updateProcesses((p) => p.type === "video", {
+          isPaused: false,
+          isHeld: false,
+        })
       }
     },
 

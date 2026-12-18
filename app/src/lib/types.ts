@@ -157,7 +157,8 @@ export interface LightAction extends ActionBase {
   presetId?: string
 }
 
-export type MediaAction = "play" | "pause" | "stop"
+/** "resume" plays again what "pause" paused. */
+export type MediaAction = "play" | "pause" | "resume" | "stop"
 
 export interface AudioAction extends ActionBase {
   type: "audio"
@@ -195,6 +196,8 @@ export interface ActiveProcess {
   label: string
   startTime: number
   isPaused?: boolean
+  /** Paused by a cue or by hand: not played again with the whole show. */
+  isHeld?: boolean
   volume?: number
   /** A fade-out runs; the process ends with it. */
   fadingOut?: boolean

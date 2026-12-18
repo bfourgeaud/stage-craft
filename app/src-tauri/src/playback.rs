@@ -68,10 +68,21 @@ enum ActionEvent {
         #[serde(rename = "type")]
         source: Source,
         media_id: Option<String>,
+        /// By a cue, and not with the whole show: only a cue, or the
+        /// operator on this media, plays it again.
+        by_cue: bool,
     },
     Resumed {
         #[serde(rename = "type")]
         source: Source,
+        media_id: Option<String>,
+        by_cue: bool,
+    },
+    /// Goes down to silence; `audio-ended` follows.
+    FadingOut {
+        #[serde(rename = "type")]
+        source: Source,
+        media_id: Option<String>,
     },
     Stopped {
         #[serde(rename = "type")]
@@ -95,7 +106,7 @@ trait Stage: Send + Sync + 'static {
     fn lights(&self, universe: Vec<u8>, fade: Option<&Fade>);
     fn emit(&self, event: &str, payload: Value);
     fn master_volume(&self) -> f32;
-    /// Moves on at every `stop_sounds(None)`; see `play_sound`.
+    /// Moves on at every `silence`; see `play_sound`.
     fn sound_generation(&self) -> u64;
     /// Opens and plays a file. Silent if every sound was stopped since
     /// `generation`. Returns the id of this playback.
@@ -105,12 +116,21 @@ trait Stage: Send + Sync + 'static {
         path: &str,
         volume: f32,
         looped: bool,
+        fade: Option<&Fade>,
         generation: u64,
     ) -> Result<u64, String>;
-    /// `None`: every sound.
+    /// With the whole show. `None`: every sound.
     fn pause_sounds(&self, asset_id: Option<&str>);
     fn resume_sounds(&self);
-    fn stop_sounds(&self, asset_id: Option<&str>);
+    /// By a cue, until `release_sounds`. `None`: every sound.
+    fn hold_sounds(&self, asset_id: Option<&str>, fade: Option<&Fade>);
+    fn release_sounds(&self, asset_id: Option<&str>, fade: Option<&Fade>);
+    /// By a cue. `None`: every sound.
+    fn stop_sounds(&self, asset_id: Option<&str>, fade: Option<&Fade>);
+    /// By a new scene: the fade-outs running go on.
+    fn stop_remaining_sounds(&self);
+    /// Cuts everything, also what is still being opened.
+    fn silence(&self);
 }
 
 struct TauriStage(AppHandle);
@@ -148,27 +168,41 @@ impl Stage for TauriStage {
         path: &str,
         volume: f32,
         looped: bool,
+        fade: Option<&Fade>,
         generation: u64,
     ) -> Result<u64, String> {
+        let asset_id = asset_id.to_string();
         self.0
             .state::<AudioHandler>()
-            .play(asset_id.to_string(), path, volume, looped, generation)
+            .play(asset_id, path, volume, looped, fade, generation)
     }
 
     fn pause_sounds(&self, asset_id: Option<&str>) {
-        self.0.state::<AudioHandler>().pause(asset_id);
+        self.0.state::<AudioHandler>().pause_with_show(asset_id);
     }
 
     fn resume_sounds(&self) {
-        self.0.state::<AudioHandler>().resume(None);
+        self.0.state::<AudioHandler>().resume_with_show();
     }
 
-    fn stop_sounds(&self, asset_id: Option<&str>) {
-        let audio = self.0.state::<AudioHandler>();
-        match asset_id {
-            Some(asset_id) => audio.stop(asset_id),
-            None => audio.stop_all(),
-        }
+    fn hold_sounds(&self, asset_id: Option<&str>, fade: Option<&Fade>) {
+        self.0.state::<AudioHandler>().hold(asset_id, fade);
+    }
+
+    fn release_sounds(&self, asset_id: Option<&str>, fade: Option<&Fade>) {
+        self.0.state::<AudioHandler>().release(asset_id, fade);
+    }
+
+    fn stop_sounds(&self, asset_id: Option<&str>, fade: Option<&Fade>) {
+        self.0.state::<AudioHandler>().stop(asset_id, fade);
+    }
+
+    fn stop_remaining_sounds(&self) {
+        self.0.state::<AudioHandler>().stop_remaining();
+    }
+
+    fn silence(&self) {
+        self.0.state::<AudioHandler>().stop_all();
     }
 }
 
@@ -180,11 +214,14 @@ enum SoundJob {
         path: String,
         volume: f32,
         looped: bool,
+        fade: Option<Fade>,
         scene_id: String,
         cue_index: usize,
     },
-    Pause(Option<String>),
-    Stop(Option<String>),
+    Pause(Option<String>, Option<Fade>),
+    Resume(Option<String>, Option<Fade>),
+    Stop(Option<String>, Option<Fade>),
+    StopRemaining,
 }
 
 struct Shared {
@@ -250,8 +287,8 @@ impl Shared {
                 };
                 log::info!("[Playback] Scene {} starts", scene.id);
                 if scene.stop_media {
-                    self.sound(SoundJob::Stop(None));
-                    self.send(STOP_MEDIA, Value::Null);
+                    self.sound(SoundJob::StopRemaining);
+                    self.send(STOP_MEDIA, json!({ "keepFades": true }));
                     self.report(&ActionEvent::Stopped {
                         source: Source::Video,
                         media_id: None,
@@ -350,6 +387,7 @@ impl Shared {
                 volume,
                 looped,
                 action,
+                transition,
             } => {
                 let fail = |message: &str| (Source::Audio, message.to_string());
                 let asset_id = asset_id.as_ref().filter(|id| !id.is_empty());
@@ -359,6 +397,7 @@ impl Shared {
                     ),
                     None => None,
                 };
+                let fade = transition.clone();
                 self.sound(match action {
                     MediaAction::Play => {
                         let asset = asset.ok_or_else(|| fail("No sound selected."))?;
@@ -369,12 +408,14 @@ impl Shared {
                             path: asset.url.clone(),
                             volume: *volume,
                             looped: *looped,
+                            fade,
                             scene_id: scene_id.to_string(),
                             cue_index,
                         }
                     }
-                    MediaAction::Pause => SoundJob::Pause(asset_id.cloned()),
-                    MediaAction::Stop => SoundJob::Stop(asset_id.cloned()),
+                    MediaAction::Pause => SoundJob::Pause(asset_id.cloned(), fade),
+                    MediaAction::Resume => SoundJob::Resume(asset_id.cloned(), fade),
+                    MediaAction::Stop => SoundJob::Stop(asset_id.cloned(), fade),
                 });
             }
 
@@ -410,7 +451,7 @@ impl Shared {
                         SHOW_MEDIA,
                         json!({
                             "asset": asset,
-                            "fadeIn": transition.as_ref().map(|t| t.duration),
+                            "fadeIn": transition,
                             "loop": is_video && *looped,
                             "volume": if is_video { volume * self.stage.master_volume() } else { 0.0 },
                             "timestamp": play_id,
@@ -428,16 +469,23 @@ impl Shared {
                     });
                 }
                 MediaAction::Pause => {
-                    if *mode == ProjectionMode::Video {
-                        self.send(PAUSE_MEDIA, Value::Null);
-                        self.report(&ActionEvent::Paused {
-                            source: Source::Video,
-                            media_id: None,
-                        });
-                    }
+                    self.send(PAUSE_MEDIA, json!({ "byCue": true }));
+                    self.report(&ActionEvent::Paused {
+                        source: Source::Video,
+                        media_id: None,
+                        by_cue: true,
+                    });
+                }
+                MediaAction::Resume => {
+                    self.send(PLAY_MEDIA, json!({ "byCue": true }));
+                    self.report(&ActionEvent::Resumed {
+                        source: Source::Video,
+                        media_id: None,
+                        by_cue: true,
+                    });
                 }
                 MediaAction::Stop => {
-                    self.send(STOP_MEDIA, Value::Null);
+                    self.send(STOP_MEDIA, json!({ "fadeOut": transition }));
                     self.report(&ActionEvent::Stopped {
                         source: Source::Video,
                         media_id: None,
@@ -465,12 +513,14 @@ impl Shared {
                 path,
                 volume,
                 looped,
+                fade,
                 scene_id,
                 cue_index,
             } => {
+                let fade = fade.as_ref();
                 let played = self
                     .stage
-                    .play_sound(&asset_id, &path, volume, looped, generation);
+                    .play_sound(&asset_id, &path, volume, looped, fade, generation);
                 let play_id = match played {
                     Ok(play_id) => play_id,
                     Err(message) => {
@@ -496,20 +546,32 @@ impl Shared {
                     paused,
                 });
             }
-            SoundJob::Pause(asset_id) => {
-                self.stage.pause_sounds(asset_id.as_deref());
+            SoundJob::Pause(asset_id, fade) => {
+                self.stage.hold_sounds(asset_id.as_deref(), fade.as_ref());
                 self.report(&ActionEvent::Paused {
                     source: Source::Audio,
                     media_id: asset_id,
+                    by_cue: true,
                 });
             }
-            SoundJob::Stop(asset_id) => {
-                self.stage.stop_sounds(asset_id.as_deref());
-                self.report(&ActionEvent::Stopped {
+            SoundJob::Resume(asset_id, fade) => {
+                self.stage
+                    .release_sounds(asset_id.as_deref(), fade.as_ref());
+                self.report(&ActionEvent::Resumed {
+                    source: Source::Audio,
+                    media_id: asset_id,
+                    by_cue: true,
+                });
+            }
+            // `audio-ended` takes each sound off the list when it is over.
+            SoundJob::Stop(asset_id, fade) => {
+                self.stage.stop_sounds(asset_id.as_deref(), fade.as_ref());
+                self.report(&ActionEvent::FadingOut {
                     source: Source::Audio,
                     media_id: asset_id,
                 });
             }
+            SoundJob::StopRemaining => self.stage.stop_remaining_sounds(),
         }
     }
 }
@@ -635,6 +697,7 @@ impl PlaybackEngine {
                     self.shared.report(&ActionEvent::Paused {
                         source,
                         media_id: None,
+                        by_cue: false,
                     });
                 }
             }
@@ -647,7 +710,11 @@ impl PlaybackEngine {
                 self.shared.stage.resume_sounds();
                 self.shared.send(PLAY_MEDIA, Value::Null);
                 for source in [Source::Audio, Source::Video] {
-                    self.shared.report(&ActionEvent::Resumed { source });
+                    self.shared.report(&ActionEvent::Resumed {
+                        source,
+                        media_id: None,
+                        by_cue: false,
+                    });
                 }
             }
         });
@@ -657,7 +724,7 @@ impl PlaybackEngine {
         runner.stop();
         // Before the sounds: one being opened sees it, or sees the stop.
         self.shared.epoch.fetch_add(1, Ordering::SeqCst);
-        self.shared.stage.stop_sounds(None);
+        self.shared.stage.silence();
         self.shared.send(STOP_MEDIA, Value::Null);
         // Lights out as a state, not as the blackout override: the next scene
         // played lights the stage normally.
@@ -768,13 +835,15 @@ mod tests {
 
     impl Stage for FakeStage {
         fn lights(&self, universe: Vec<u8>, fade: Option<&Fade>) {
-            let fade = fade.map_or(String::new(), |f| format!(" in {}s", f.duration));
-            self.note(format!("lights {}{}", universe[0], fade));
+            self.note(format!("lights {}{}", universe[0], within(fade)));
         }
         fn emit(&self, event: &str, payload: Value) {
             match event {
                 STATE_EVENT => {}
                 ACTION_EVENT => self.note(format!("ui {}", payload["kind"].as_str().unwrap())),
+                STOP_MEDIA if payload["fadeOut"].is_object() => {
+                    self.note(format!("{event} in {}s", payload["fadeOut"]["duration"]));
+                }
                 _ => self.note(event.to_string()),
             }
         }
@@ -790,6 +859,7 @@ mod tests {
             path: &str,
             _volume: f32,
             _looped: bool,
+            fade: Option<&Fade>,
             generation: u64,
         ) -> Result<u64, String> {
             self.note(format!("open {asset_id}"));
@@ -799,7 +869,7 @@ mod tests {
             }
             let id = self.0.plays.fetch_add(1, Ordering::SeqCst) + 1;
             if generation == self.sound_generation() {
-                self.note(format!("play {asset_id}"));
+                self.note(format!("play {asset_id}{}", within(fade)));
             }
             Ok(id)
         }
@@ -809,12 +879,38 @@ mod tests {
         fn resume_sounds(&self) {
             self.note("resume all".into());
         }
-        fn stop_sounds(&self, asset_id: Option<&str>) {
-            if asset_id.is_none() {
-                self.0.generation.fetch_add(1, Ordering::SeqCst);
-            }
-            self.note(format!("stop {}", asset_id.unwrap_or("all")));
+        fn hold_sounds(&self, asset_id: Option<&str>, fade: Option<&Fade>) {
+            self.note(format!(
+                "hold {}{}",
+                asset_id.unwrap_or("all"),
+                within(fade)
+            ));
         }
+        fn release_sounds(&self, asset_id: Option<&str>, fade: Option<&Fade>) {
+            self.note(format!(
+                "release {}{}",
+                asset_id.unwrap_or("all"),
+                within(fade)
+            ));
+        }
+        fn stop_sounds(&self, asset_id: Option<&str>, fade: Option<&Fade>) {
+            self.note(format!(
+                "stop {}{}",
+                asset_id.unwrap_or("all"),
+                within(fade)
+            ));
+        }
+        fn stop_remaining_sounds(&self) {
+            self.note("stop remaining".into());
+        }
+        fn silence(&self) {
+            self.0.generation.fetch_add(1, Ordering::SeqCst);
+            self.note("silence".into());
+        }
+    }
+
+    fn within(fade: Option<&Fade>) -> String {
+        fade.map_or(String::new(), |f| format!(" in {}s", f.duration))
     }
 
     fn engine() -> (PlaybackEngine, Arc<Log>) {
@@ -888,7 +984,7 @@ mod tests {
             &[go(&[light(), sound("rain", "play"), image()])],
         ));
         engine.go();
-        wait_for(&log, "stop all");
+        wait_for(&log, "stop remaining");
         settle();
         assert!(!has(&log, "lights 255 in 2s"));
 
@@ -897,6 +993,36 @@ mod tests {
         wait_for(&log, "play rain");
         wait_for(&log, "show-media");
         assert!(engine.snapshot().scene_ended);
+    }
+
+    #[test]
+    fn every_fade_of_the_sounds_and_the_projection_is_applied() {
+        let (engine, log) = engine();
+        let with_fade = |mut action: Value| {
+            action["transition"] = json!({ "duration": 3.0, "easing": "linear" });
+            action
+        };
+        let mut clear = image();
+        clear["action"] = "stop".into();
+        engine.go_live(show(
+            false,
+            &[
+                follow(&[with_fade(sound("rain", "play"))]),
+                follow(&[with_fade(sound("rain", "pause"))]),
+                follow(&[with_fade(sound("rain", "resume"))]),
+                follow(&[with_fade(sound("rain", "stop")), with_fade(clear)]),
+            ],
+        ));
+        engine.go();
+        for call in [
+            "play rain in 3s",
+            "hold rain in 3s",
+            "release rain in 3s",
+            "stop rain in 3s",
+            "stop-media in 3.0s",
+        ] {
+            wait_for(&log, call);
+        }
     }
 
     #[test]
@@ -974,7 +1100,7 @@ mod tests {
         wait_for(&log, "play rain");
         let calls = log.calls.lock().unwrap();
         let at = |call: &str| calls.iter().position(|c| c == call).unwrap();
-        assert!(at("stop all") < at("play rain"));
+        assert!(at("stop remaining") < at("play rain"));
     }
 
     #[test]

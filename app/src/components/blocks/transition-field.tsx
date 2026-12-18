@@ -21,7 +21,12 @@ export function TransitionField({
       <InputGroup className="flex-1">
         <InputGroupNumberInput
           value={value.duration}
-          onChange={(v) => onChange({ ...value, duration: v || 0 })}
+          min={0}
+          step={0.5}
+          aria-label="Length in seconds"
+          onChange={(v) =>
+            onChange({ ...value, duration: Math.max(0, v ?? 0) })
+          }
         />
         <InputGroupAddon align={"inline-end"}>
           <InputGroupText>s</InputGroupText>
