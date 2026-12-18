@@ -55,6 +55,8 @@ export enum Events {
   DMX_FIRMWARE_PROGRESS = "dmx-firmware-progress",
   PROJECT_PACK_PROGRESS = "project-pack-progress",
   LIVE_MEDIA_PROGRESS = "live-media-progress",
+  /** Rust → main window: download of an update (`app_update.rs`). */
+  APP_UPDATE_PROGRESS = "app-update-progress",
   PRELOAD_PROJECTION = "preload-projection",
   PROJECTION_PRELOADED = "projection-preloaded",
 }

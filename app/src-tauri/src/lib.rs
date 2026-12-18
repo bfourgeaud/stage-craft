@@ -1,3 +1,4 @@
+mod app_update;
 mod audio;
 mod cues;
 mod diagnostics;
@@ -27,6 +28,7 @@ pub fn run() {
         .manage(DmxManager::new())
         .manage(audio::AudioHandler::new())
         .manage(power::KeepAwake::default())
+        .manage(app_update::AppUpdates::default())
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(tauri_plugin_log::log::LevelFilter::Info)
@@ -43,6 +45,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             match app.path().app_log_dir() {
                 Ok(log_dir) => diagnostics::install_panic_hook(log_dir),
@@ -123,6 +126,10 @@ pub fn run() {
             project_pack::read_project_pack,
             project_pack::import_project_pack,
             power::set_keep_awake,
+            app_update::check_app_update,
+            app_update::download_app_update,
+            app_update::cancel_app_update,
+            app_update::install_app_update,
             diagnostics::report_frontend_error,
             diagnostics::open_logs_folder
         ])

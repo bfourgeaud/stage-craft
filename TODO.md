@@ -143,11 +143,12 @@ All jobs are in [.github/workflows/ci.yml](.github/workflows/ci.yml). Require on
 
 ### Release (P1)
 
-- [x] `[ci]` **Continuous pre-releases**: every push to `main` that changes the app, once the app checks pass, builds the Windows NSIS installer and publishes it as a GitHub pre-release `app-v<version>-build.<n>` (`release` job in [ci.yml](.github/workflows/ci.yml)). Not signed, and the installed app still reports the version from `tauri.conf.json`.
+- [x] `[ci]` **Continuous pre-releases**: every push to `main` that changes the app, once the app checks pass, builds the Windows NSIS installer and publishes it as a GitHub pre-release `app-v<version>-build.<n>` (`release` job in [ci.yml](.github/workflows/ci.yml)). Each one has its own version (`0.2.0-build.98`).
 
 - [ ] `[ci]` Release workflow triggered by a `v*` tag: build Windows (and macOS if targeted) installers with `tauri-action`, bundle the firmware `.hex`, attach the hardware fabrication files, publish a GitHub release with the changelog.
 - [ ] `[ci]` **Code signing**: Windows Authenticode certificate (without it, SmartScreen warns every user); Apple Developer ID and notarization for macOS.
-- [ ] `[app][ci]` **Auto-update** with `tauri-plugin-updater` (signed update manifest published with each release). **Never** update during a show: check at startup, install only on demand and never while live. Offer a stable / beta channel.
+- [x] `[app][ci]` **Auto-update** with `tauri-plugin-updater`: check at startup, install only on demand and never while live, stable and pre-release channels ([app_update.rs](app/src-tauri/src/app_update.rs), [release.mjs](scripts/release.mjs)).
+- [ ] `[ci]` Auto-update, to finish: signing key and public repository (see "Releases and automatic updates" in [app/README.md](app/README.md)).
 - [x] `[ci]` Firmware update included in the app update (see section 4).
 
 ---

@@ -25,6 +25,7 @@ import { LivePreparationDialog } from "./components/blocks/live-preparation-dial
 import { RelinkMediaDialog } from "./components/blocks/relink-media-dialog"
 import { ScreenSelectorDialog } from "./components/blocks/screen-selector"
 import { StatusBar } from "./components/blocks/status-bar"
+import { UpdateButton, UpdateDialog } from "./components/blocks/update-dialog"
 import { DMXConnectionDialog } from "./components/serial-connection"
 import { FixtureConfig } from "./components/views/fixture-config"
 import { LiveMode } from "./components/views/live-mode"
@@ -42,6 +43,7 @@ import { useDMXStore } from "./lib/stores/dmx-store"
 import { errorMessage, notify } from "./lib/stores/notification-store"
 import { usePlaybackStore } from "./lib/stores/playback-store"
 import { useProjectHistory, useProjectStore } from "./lib/stores/project-store"
+import { useUpdateStore } from "./lib/stores/update-store"
 import { cn } from "./lib/utils"
 
 type View = "projects" | "fixtures" | "scenes" | "media" | "live"
@@ -70,7 +72,7 @@ function App() {
   useEffect(() => startAutosave(), [])
 
   // After a crash, offers to restore the unsaved changes of the last session,
-  // then to resume the show if it was live.
+  // then to resume the show if it was live. An update is only offered after.
   useEffect(() => {
     void offerRecovery()
       .then((restored) => {
@@ -84,6 +86,7 @@ function App() {
         })
       })
       .catch((error) => console.error("[Recovery] failed:", error))
+      .then(() => useUpdateStore.getState().checkAtStartup())
   }, [clear])
 
   // Lock navigation when live mode is active and playing
@@ -282,6 +285,7 @@ function App() {
             <FileText className="mr-2 h-4 w-4" />
             Open Logs Folder
           </Button>
+          <UpdateButton />
         </div>
 
         {/* DMX Connection Status */}
@@ -339,6 +343,7 @@ function App() {
       <LivePreparationDialog />
       <ScreenSelectorDialog />
       <RelinkMediaDialog />
+      <UpdateDialog />
       <AppDialogHost />
       <Toaster /* id="app-notify" */ offset={{ bottom: 44, right: 12 }} />
     </div>

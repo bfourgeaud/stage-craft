@@ -4,7 +4,7 @@
 
 StageCraft lets a single operator run the full technical side of a theatre performance from one screen. Lighting is driven over DMX512 through a USB → DMX interface, audio is played back with per-track and master volume, and images, videos or solid colours are projected on a second screen. The whole show is prepared ahead of time as a set of scenes and then played back live, step by step, with the operator keeping control at every moment.
 
-> Version 0.1.0. Built with Tauri 2 (Rust) and React 19 / TypeScript.
+> Version 0.2.0. Built with Tauri 2 (Rust) and React 19 / TypeScript.
 
 ---
 
@@ -124,6 +124,23 @@ pnpm tauri build
 ```
 
 The installer and executable are generated in `src-tauri/target/release/bundle/`.
+
+### Releases and automatic updates
+
+The app looks for an update at startup, on the channel chosen in **Updates** (sidebar). It only installs on a click, and never during a live.
+
+| Channel     | What it offers                                            | Published by                                                            |
+| ----------- | --------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Stable      | `0.2.0`                                                   | Hand: GitHub → Actions → CI → Run workflow on `main`, release: `stable` |
+| Pre-release | `0.2.0-build.98`, and the stable versions when they exist | Every push to `main` that changes the app                               |
+
+[`VERSION`](../VERSION) is the version to come: the pre-releases lead to it. Once it is published as stable, the next pre-releases are numbered after it (`0.2.1-build.99`) and the next stable version needs `node scripts/version.mjs set <x.y.z>`. The CI computes these numbers in [`scripts/release.mjs`](../scripts/release.mjs).
+
+The app reads one manifest per channel (`stable.json`, `prerelease.json`) on the fixed GitHub release `updates`. The repository must be public: the files of a private one cannot be downloaded without a token.
+
+**Signing key.** The app refuses an update that is not signed with the private key matching `plugins.updater.pubkey` in [`tauri.conf.json`](src-tauri/tauri.conf.json). The private key is only in the GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and in a backup out of the repository. If it is lost, the installed apps can never update again: each one must be reinstalled by hand. Without a key, the CI still publishes the installers, but they are not offered as updates.
+
+To try an update locally, a debug build (`pnpm tauri build --debug`) reads its manifests from the folder in the `STAGECRAFT_UPDATE_URL` environment variable.
 
 ### Other commands
 
