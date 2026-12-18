@@ -1,0 +1,1566 @@
+{
+  "schemaVersion": 2,
+  "name": "Demo show",
+  "description": "",
+  "createdAt": "2026-01-10T09:00:00.000Z",
+  "updatedAt": "2026-01-12T18:30:00.000Z",
+  "fixtures": [
+    {
+      "id": "70ae810e-be79-481d-a2cc-dc4dff211489",
+      "name": "LED bar",
+      "startChannel": 1,
+      "channelCount": 15,
+      "layout": {
+        "type": "line",
+        "spacing": 2
+      },
+      "channels": [
+        {
+          "offset": 0,
+          "label": "Mode",
+          "type": "mode"
+        },
+        {
+          "offset": 1,
+          "label": "Dimmer",
+          "type": "intensity"
+        },
+        {
+          "offset": 2,
+          "label": "Strobe",
+          "type": "strobe"
+        },
+        {
+          "id": "1e3dd3ac-5dee-4094-a983-c856298c98eb",
+          "label": "LED 1",
+          "type": "group",
+          "instances": 1,
+          "channels": [
+            {
+              "offset": 3,
+              "label": "Red",
+              "type": "red"
+            },
+            {
+              "offset": 4,
+              "label": "Green",
+              "type": "green"
+            },
+            {
+              "offset": 5,
+              "label": "Blue",
+              "type": "blue"
+            }
+          ]
+        },
+        {
+          "id": "36f76cc3-0e70-479b-a69b-786827f45cc7",
+          "label": "LED 2",
+          "type": "group",
+          "instances": 1,
+          "channels": [
+            {
+              "offset": 6,
+              "label": "Red",
+              "type": "red"
+            },
+            {
+              "offset": 7,
+              "label": "Green",
+              "type": "green"
+            },
+            {
+              "offset": 8,
+              "label": "Blue",
+              "type": "blue"
+            }
+          ]
+        },
+        {
+          "id": "a7ceb4d2-4e76-47d0-a42e-23fe4f32ff57",
+          "label": "LED 3",
+          "type": "group",
+          "instances": 1,
+          "channels": [
+            {
+              "offset": 9,
+              "label": "Red",
+              "type": "red"
+            },
+            {
+              "offset": 10,
+              "label": "Green",
+              "type": "green"
+            },
+            {
+              "offset": 11,
+              "label": "Blue",
+              "type": "blue"
+            }
+          ]
+        },
+        {
+          "id": "f35e5c99-d2ae-4764-a8a5-3bad8d84724d",
+          "label": "LED 4",
+          "type": "group",
+          "instances": 1,
+          "channels": [
+            {
+              "offset": 12,
+              "label": "Red",
+              "type": "red"
+            },
+            {
+              "offset": 13,
+              "label": "Green",
+              "type": "green"
+            },
+            {
+              "offset": 14,
+              "label": "Blue",
+              "type": "blue"
+            }
+          ]
+        }
+      ],
+      "stagePosition": {
+        "x": 50,
+        "y": 50
+      }
+    },
+    {
+      "id": "9454edd2-f41e-4763-a542-c2fb45eed368",
+      "name": "Par left",
+      "startChannel": 16,
+      "channelCount": 6,
+      "layout": {
+        "type": "line",
+        "spacing": 2
+      },
+      "channels": [
+        {
+          "id": "25a175db-da35-4481-afee-faaf24f8eed7",
+          "label": "LED",
+          "type": "group",
+          "instances": 1,
+          "channels": [
+            {
+              "offset": 0,
+              "label": "Red",
+              "type": "red"
+            },
+            {
+              "offset": 1,
+              "label": "Green",
+              "type": "green"
+            },
+            {
+              "offset": 2,
+              "label": "Blue",
+              "type": "blue"
+            }
+          ]
+        },
+        {
+          "offset": 3,
+          "label": "Preset",
+          "type": "custom"
+        },
+        {
+          "offset": 4,
+          "label": "Strobe",
+          "type": "strobe"
+        },
+        {
+          "offset": 5,
+          "label": "Chase",
+          "type": "custom"
+        }
+      ],
+      "stagePosition": {
+        "x": 28.076923076923077,
+        "y": 57.43589743589743
+      }
+    },
+    {
+      "id": "eb9cf347-9c71-4717-ab57-3a23029b641c",
+      "name": "Par right",
+      "startChannel": 22,
+      "channelCount": 6,
+      "layout": {
+        "type": "line",
+        "spacing": 2
+      },
+      "channels": [
+        {
+          "id": "dd73392c-7ece-4bd5-a345-53e6cb062468",
+          "label": "LED",
+          "type": "group",
+          "instances": 1,
+          "channels": [
+            {
+              "offset": 0,
+              "label": "Red",
+              "type": "red"
+            },
+            {
+              "offset": 1,
+              "label": "Green",
+              "type": "green"
+            },
+            {
+              "offset": 2,
+              "label": "Blue",
+              "type": "blue"
+            }
+          ]
+        },
+        {
+          "offset": 3,
+          "label": "Preset",
+          "type": "custom"
+        },
+        {
+          "offset": 4,
+          "label": "Strobe",
+          "type": "strobe"
+        },
+        {
+          "offset": 5,
+          "label": "Chase",
+          "type": "custom"
+        }
+      ],
+      "stagePosition": {
+        "x": 73.21428571428571,
+        "y": 56.21693121693122
+      }
+    }
+  ],
+  "scenes": [
+    {
+      "id": "eec45a21-4f69-4ec1-ad83-284c6d1258cc",
+      "name": "Prologue",
+      "nodes": [
+        {
+          "id": "b228c990-3dd9-4ce5-a6ba-74b645fa7d5b",
+          "type": "start",
+          "position": {
+            "x": -118.5,
+            "y": 113.5
+          },
+          "data": {
+            "type": "start",
+            "label": "Start",
+            "autoFollow": true,
+            "stopMedia": true
+          }
+        },
+        {
+          "id": "ea42f53c-0e8d-497e-a746-8297735baf86",
+          "type": "light-preset",
+          "position": {
+            "x": 115.54513854569993,
+            "y": 109.89284348926432
+          },
+          "data": {
+            "type": "light-preset",
+            "label": "Light Preset",
+            "presetId": "51e248d7-9d0a-4620-a0e5-5e39ea6790c5",
+            "transition": {
+              "duration": 2,
+              "easing": "ease-in-out"
+            }
+          }
+        },
+        {
+          "id": "fcf250b1-e4ac-4431-a99c-a8907ff6046c",
+          "type": "trigger",
+          "position": {
+            "x": 346.3532019807607,
+            "y": 108.8089272302609
+          },
+          "data": {
+            "type": "trigger",
+            "label": "Manual Trigger",
+            "helpText": "Cue line 1: « Où est la clé ? »"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "61eab20d-9a82-4b69-a336-7c47efb53b51",
+          "source": "ea42f53c-0e8d-497e-a746-8297735baf86",
+          "target": "fcf250b1-e4ac-4431-a99c-a8907ff6046c"
+        },
+        {
+          "id": "4fe10525-eb31-4f60-ad81-7678d2db6d5c",
+          "source": "b228c990-3dd9-4ce5-a6ba-74b645fa7d5b",
+          "target": "ea42f53c-0e8d-497e-a746-8297735baf86"
+        }
+      ]
+    },
+    {
+      "id": "d1ff3e6e-b0ed-4eb7-aa65-5c4305bb9804",
+      "name": "Harbour 1",
+      "nodes": [
+        {
+          "id": "ea85608c-ae32-46f5-a0c4-214dfec677c8",
+          "type": "start",
+          "position": {
+            "x": -141.5,
+            "y": 143.5
+          },
+          "data": {
+            "type": "start",
+            "label": "Start",
+            "autoFollow": true,
+            "stopMedia": false
+          }
+        },
+        {
+          "id": "39416985-f568-4fb2-a97c-4ce2f01176b2",
+          "type": "light-preset",
+          "position": {
+            "x": 85.66779529915465,
+            "y": 69.51020305496179
+          },
+          "data": {
+            "type": "light-preset",
+            "label": "Light Preset",
+            "presetId": "036f95a2-d400-4507-aba9-8fb314f452a8",
+            "transition": {
+              "duration": 2,
+              "easing": "ease-in-out"
+            }
+          }
+        },
+        {
+          "id": "bc8596f5-91be-4c0e-ae56-451211239bbf",
+          "type": "trigger",
+          "position": {
+            "x": 331.8129486549296,
+            "y": 143.06348566805008
+          },
+          "data": {
+            "type": "trigger",
+            "label": "Manual Trigger",
+            "helpText": "Cue line 2: « Où est la clé ? »"
+          }
+        },
+        {
+          "id": "7be671a6-7fdc-46a6-ac5d-32f070f9c1ca",
+          "type": "video",
+          "position": {
+            "x": 94.05224009352364,
+            "y": 211.40538225507737
+          },
+          "data": {
+            "type": "video",
+            "label": "Projection Cue",
+            "mode": "image",
+            "assetId": "e6b4aecc-62b5-4484-a42a-46d1690f6fc1",
+            "volume": 1,
+            "loop": false,
+            "action": "play",
+            "transition": {
+              "duration": 2,
+              "easing": "ease-in-out"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "c5b84e6b-ca4b-43a5-a3a0-da0753a90134",
+          "source": "ea85608c-ae32-46f5-a0c4-214dfec677c8",
+          "target": "39416985-f568-4fb2-a97c-4ce2f01176b2"
+        },
+        {
+          "id": "3a553b42-746a-492b-ad22-26262faba50b",
+          "source": "39416985-f568-4fb2-a97c-4ce2f01176b2",
+          "target": "bc8596f5-91be-4c0e-ae56-451211239bbf"
+        },
+        {
+          "id": "a083a104-9bc1-43f8-afa3-20dfefba14d6",
+          "source": "ea85608c-ae32-46f5-a0c4-214dfec677c8",
+          "target": "7be671a6-7fdc-46a6-ac5d-32f070f9c1ca"
+        },
+        {
+          "id": "5f43d2d0-bc50-4052-a298-197a07537389",
+          "source": "7be671a6-7fdc-46a6-ac5d-32f070f9c1ca",
+          "target": "bc8596f5-91be-4c0e-ae56-451211239bbf"
+        }
+      ]
+    },
+    {
+      "id": "a9df7e53-ac23-498e-a3f3-93a02829ac57",
+      "name": "Storm",
+      "nodes": [
+        {
+          "id": "6e8131fd-26e2-4cf5-a1b4-f8304ce888eb",
+          "type": "start",
+          "position": {
+            "x": -121,
+            "y": 136.5
+          },
+          "data": {
+            "type": "start",
+            "label": "Start",
+            "autoFollow": true,
+            "stopMedia": true
+          }
+        },
+        {
+          "id": "b270cffa-16cc-405b-acab-4e2458af6b6e",
+          "type": "audio",
+          "position": {
+            "x": 110.34472444222195,
+            "y": 212.25185251490302
+          },
+          "data": {
+            "type": "audio",
+            "label": "Audio Cue",
+            "assetId": "8ec2fa6b-6ad0-470c-a2a5-51df43b3c71d",
+            "volume": 0.3,
+            "loop": false,
+            "action": "play",
+            "transition": {
+              "duration": 5,
+              "easing": "ease-in-out"
+            }
+          }
+        },
+        {
+          "id": "37b793fb-589c-4fb9-ae70-c216e6c63d68",
+          "type": "light-preset",
+          "position": {
+            "x": 104.6245684752873,
+            "y": 54.90398535364905
+          },
+          "data": {
+            "type": "light-preset",
+            "label": "Light Preset",
+            "presetId": "9ae456ba-ccce-44ed-ab04-f4d4feb2d0c4",
+            "transition": {
+              "duration": 2,
+              "easing": "ease-in-out"
+            }
+          }
+        },
+        {
+          "id": "25ee59b0-6538-4a3b-a073-722da81d3f64",
+          "type": "trigger",
+          "position": {
+            "x": 360.74518364245074,
+            "y": 78.13856794413176
+          },
+          "data": {
+            "type": "trigger",
+            "label": "Manual Trigger",
+            "helpText": "Cue line 3: « Où est la clé ? »"
+          }
+        },
+        {
+          "id": "27fcba90-5741-4348-ab93-ea0261d27133",
+          "type": "light-preset",
+          "position": {
+            "x": 601.0522146727732,
+            "y": 9.626693203057854
+          },
+          "data": {
+            "type": "light-preset",
+            "label": "Light Preset",
+            "presetId": "af4817de-0b55-4725-a5b1-2e2e8bfe54b9",
+            "transition": {
+              "duration": 5,
+              "easing": "ease-in-out"
+            }
+          }
+        },
+        {
+          "id": "4d61b24b-d493-4c09-a733-3669c6e3a837",
+          "type": "trigger",
+          "position": {
+            "x": 1198.1082958315242,
+            "y": 91.99941350064788
+          },
+          "data": {
+            "type": "trigger",
+            "label": "Manual Trigger",
+            "helpText": "Cue line 4: « Où est la clé ? »"
+          }
+        },
+        {
+          "id": "85c85407-d894-465f-a72f-a217f1c8ecc0",
+          "type": "video",
+          "position": {
+            "x": 602.0941966093891,
+            "y": 111.89283080197113
+          },
+          "data": {
+            "type": "video",
+            "label": "Projection Cue",
+            "mode": "image",
+            "assetId": "825e718b-1b7e-44ca-a13a-df3e386f05b3",
+            "volume": 1,
+            "loop": false,
+            "action": "play",
+            "transition": {
+              "duration": 5,
+              "easing": "ease-in-out"
+            }
+          }
+        },
+        {
+          "id": "4d22988f-f408-4882-a4da-62b899564a6b",
+          "type": "trigger",
+          "position": {
+            "x": 872.3024274844933,
+            "y": 93.02142669198778
+          },
+          "data": {
+            "type": "trigger",
+            "label": "Manual Trigger",
+            "helpText": "Cue line 5: « Où est la clé ? »"
+          }
+        },
+        {
+          "id": "8e18e8ef-c541-4ea6-a866-fd96018d557c",
+          "type": "audio",
+          "position": {
+            "x": 611.8037317992706,
+            "y": 209.90567647866223
+          },
+          "data": {
+            "type": "audio",
+            "label": "Audio Cue",
+            "assetId": "8ec2fa6b-6ad0-470c-a2a5-51df43b3c71d",
+            "volume": 1,
+            "loop": false,
+            "action": "stop",
+            "transition": {
+              "duration": 5,
+              "easing": "ease-in-out"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "b7017f07-3213-49ea-a929-1da5d7bf6c5e",
+          "source": "6e8131fd-26e2-4cf5-a1b4-f8304ce888eb",
+          "target": "b270cffa-16cc-405b-acab-4e2458af6b6e"
+        },
+        {
+          "id": "0f94b93a-e5f9-40ab-a486-cee241b80307",
+          "source": "6e8131fd-26e2-4cf5-a1b4-f8304ce888eb",
+          "target": "37b793fb-589c-4fb9-ae70-c216e6c63d68"
+        },
+        {
+          "id": "5a2ef9fd-3174-49ad-adc6-18ab553c58a6",
+          "source": "37b793fb-589c-4fb9-ae70-c216e6c63d68",
+          "target": "25ee59b0-6538-4a3b-a073-722da81d3f64"
+        },
+        {
+          "id": "e11a2c6b-f1ca-4618-ada8-4cd453281d7c",
+          "source": "25ee59b0-6538-4a3b-a073-722da81d3f64",
+          "target": "27fcba90-5741-4348-ab93-ea0261d27133"
+        },
+        {
+          "id": "29edd763-cc03-4ccf-af2e-8279df4499ea",
+          "source": "b270cffa-16cc-405b-acab-4e2458af6b6e",
+          "target": "25ee59b0-6538-4a3b-a073-722da81d3f64"
+        },
+        {
+          "id": "c73ace32-7698-4563-ac17-51af28dc0487",
+          "source": "25ee59b0-6538-4a3b-a073-722da81d3f64",
+          "target": "85c85407-d894-465f-a72f-a217f1c8ecc0"
+        },
+        {
+          "id": "1a0a8807-03b3-4372-ae5d-71e7b7a07681",
+          "source": "27fcba90-5741-4348-ab93-ea0261d27133",
+          "target": "4d22988f-f408-4882-a4da-62b899564a6b"
+        },
+        {
+          "id": "0297a364-1326-4cde-a803-774571387cb1",
+          "source": "85c85407-d894-465f-a72f-a217f1c8ecc0",
+          "target": "4d22988f-f408-4882-a4da-62b899564a6b"
+        },
+        {
+          "id": "7c24f1c2-b546-4b94-a574-eaf8a58f3cb5",
+          "source": "25ee59b0-6538-4a3b-a073-722da81d3f64",
+          "target": "8e18e8ef-c541-4ea6-a866-fd96018d557c"
+        },
+        {
+          "id": "50ee9176-e3e0-4fd0-abc7-e1cb93d9ec51",
+          "source": "8e18e8ef-c541-4ea6-a866-fd96018d557c",
+          "target": "4d22988f-f408-4882-a4da-62b899564a6b"
+        },
+        {
+          "id": "b4d2d035-50b7-4d17-a052-323beecacf02",
+          "source": "4d22988f-f408-4882-a4da-62b899564a6b",
+          "target": "4d61b24b-d493-4c09-a733-3669c6e3a837"
+        }
+      ]
+    },
+    {
+      "id": "dadbd6b5-fc70-4d63-a99d-f4423ed63e37",
+      "name": "Kitchen",
+      "nodes": [
+        {
+          "id": "1faeb4fe-988a-4615-a22b-7e2e88c2f460",
+          "type": "start",
+          "position": {
+            "x": -146.5,
+            "y": 143
+          },
+          "data": {
+            "type": "start",
+            "label": "Start",
+            "autoFollow": true,
+            "stopMedia": true
+          }
+        },
+        {
+          "id": "455d30b1-892c-4561-a96d-8aa0309500e7",
+          "type": "light-preset",
+          "position": {
+            "x": 92.29631790899651,
+            "y": 141.2698910189886
+          },
+          "data": {
+            "type": "light-preset",
+            "label": "Light Preset",
+            "presetId": "2abd09fe-01aa-41d9-a637-31172a150f0a",
+            "transition": {
+              "duration": 2,
+              "easing": "ease-in-out"
+            }
+          }
+        },
+        {
+          "id": "b0e69651-de35-42c1-a520-30b8b3bf486f",
+          "type": "trigger",
+          "position": {
+            "x": 324.44309809292355,
+            "y": 140.29081674780662
+          },
+          "data": {
+            "type": "trigger",
+            "label": "Manual Trigger",
+            "helpText": "Cue line 6: « Où est la clé ? »"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "7c2630d1-d11f-45b5-a10d-463839c30fc6",
+          "source": "1faeb4fe-988a-4615-a22b-7e2e88c2f460",
+          "target": "455d30b1-892c-4561-a96d-8aa0309500e7"
+        },
+        {
+          "id": "6839405a-7542-4481-ad49-ff3b75648108",
+          "source": "455d30b1-892c-4561-a96d-8aa0309500e7",
+          "target": "b0e69651-de35-42c1-a520-30b8b3bf486f"
+        }
+      ]
+    },
+    {
+      "id": "cb7f2f03-46f3-4bd7-a3d2-7229c1641192",
+      "name": "Café",
+      "nodes": [
+        {
+          "id": "26b98fd6-a21a-4daf-aa3d-3099fb457c1b",
+          "type": "start",
+          "position": {
+            "x": -85.5,
+            "y": 157.5
+          },
+          "data": {
+            "type": "start",
+            "label": "Start",
+            "autoFollow": true,
+            "stopMedia": true
+          }
+        },
+        {
+          "id": "7d24412c-7d81-4ba9-acff-79b0e8aecbef",
+          "type": "light-preset",
+          "position": {
+            "x": 117.70738219732203,
+            "y": 89.16271790625862
+          },
+          "data": {
+            "type": "light-preset",
+            "label": "Light Preset",
+            "presetId": "d9da95bc-02b2-4b80-a7fe-09af455017fa",
+            "transition": {
+              "duration": 2,
+              "easing": "ease-in-out"
+            }
+          }
+        },
+        {
+          "id": "2f13431d-4f5e-4a58-a4b0-373b6848b00b",
+          "type": "trigger",
+          "position": {
+            "x": 341.9099676565945,
+            "y": 156.52702506488106
+          },
+          "data": {
+            "type": "trigger",
+            "label": "Manual Trigger",
+            "helpText": "Cue line 7: « Où est la clé ? »"
+          }
+        },
+        {
+          "id": "272d3a92-e84b-4139-a837-491a789a9164",
+          "type": "audio",
+          "position": {
+            "x": 136.41213002116075,
+            "y": 231.09493056246566
+          },
+          "data": {
+            "type": "audio",
+            "label": "Audio Cue",
+            "assetId": "20383844-20c3-4648-ab80-7db0fb90b0e3",
+            "volume": 0.2,
+            "loop": false,
+            "action": "play",
+            "transition": {
+              "duration": 5,
+              "easing": "ease-in-out"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "8a45ed5c-0d43-4dbb-a75a-59571ba36342",
+          "source": "26b98fd6-a21a-4daf-aa3d-3099fb457c1b",
+          "target": "7d24412c-7d81-4ba9-acff-79b0e8aecbef"
+        },
+        {
+          "id": "b978243f-c0a8-4442-a9c9-34927d5e34fe",
+          "source": "7d24412c-7d81-4ba9-acff-79b0e8aecbef",
+          "target": "2f13431d-4f5e-4a58-a4b0-373b6848b00b"
+        },
+        {
+          "id": "214ccd91-1a9d-46b3-a7a4-85f985ed874a",
+          "source": "26b98fd6-a21a-4daf-aa3d-3099fb457c1b",
+          "target": "272d3a92-e84b-4139-a837-491a789a9164"
+        },
+        {
+          "id": "e290152f-98bb-40b8-a203-511136ac428c",
+          "source": "272d3a92-e84b-4139-a837-491a789a9164",
+          "target": "2f13431d-4f5e-4a58-a4b0-373b6848b00b"
+        }
+      ]
+    },
+    {
+      "id": "4fdfcb14-e011-43de-ab61-7ef340e188d2",
+      "name": "Harbour 2",
+      "nodes": [
+        {
+          "id": "d1c2d70f-9314-4adc-a046-b8bea8085001",
+          "type": "start",
+          "position": {
+            "x": -139,
+            "y": 150
+          },
+          "data": {
+            "type": "start",
+            "label": "Start",
+            "autoFollow": true,
+            "stopMedia": true
+          }
+        },
+        {
+          "id": "52d2c618-8966-442d-a268-fb978a1e4468",
+          "type": "light-preset",
+          "position": {
+            "x": 71.9452126728994,
+            "y": 55.96904335573085
+          },
+          "data": {
+            "type": "light-preset",
+            "label": "Light Preset",
+            "presetId": "036f95a2-d400-4507-aba9-8fb314f452a8",
+            "transition": {
+              "duration": 2,
+              "easing": "ease-in-out"
+            }
+          }
+        },
+        {
+          "id": "d5a5f784-2257-4b72-a64d-b4dfdeb0f637",
+          "type": "trigger",
+          "position": {
+            "x": 310.0953488574614,
+            "y": 147.76360700041022
+          },
+          "data": {
+            "type": "trigger",
+            "label": "Manual Trigger",
+            "helpText": "Cue line 8: « Où est la clé ? »"
+          }
+        },
+        {
+          "id": "2b75bb15-2f58-4ad8-a23e-a1fbc46b88ff",
+          "type": "video",
+          "position": {
+            "x": 76.599087823958,
+            "y": 176.999624759224
+          },
+          "data": {
+            "type": "video",
+            "label": "Projection Cue",
+            "mode": "image",
+            "assetId": "e6b4aecc-62b5-4484-a42a-46d1690f6fc1",
+            "volume": 1,
+            "loop": false,
+            "action": "play",
+            "transition": {
+              "duration": 2,
+              "easing": "ease-in-out"
+            }
+          }
+        },
+        {
+          "id": "bb943f23-cfda-48b6-acad-49076502ff74",
+          "type": "audio",
+          "position": {
+            "x": 80.45155121192025,
+            "y": 276.2453242121329
+          },
+          "data": {
+            "type": "audio",
+            "label": "Audio Cue",
+            "assetId": "cd0dc806-86dc-438c-a7fe-9ad9e2331e05",
+            "volume": 0.2,
+            "loop": false,
+            "action": "play",
+            "transition": {
+              "duration": 2,
+              "easing": "ease-in-out"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "64258975-2041-4930-a57d-64149a4bb3b5",
+          "source": "d1c2d70f-9314-4adc-a046-b8bea8085001",
+          "target": "52d2c618-8966-442d-a268-fb978a1e4468"
+        },
+        {
+          "id": "b4785511-d7ec-4426-a8c7-fe0dbab7558d",
+          "source": "52d2c618-8966-442d-a268-fb978a1e4468",
+          "target": "d5a5f784-2257-4b72-a64d-b4dfdeb0f637"
+        },
+        {
+          "id": "302265fa-c942-4f5d-ae1f-d22162b0a29c",
+          "source": "d1c2d70f-9314-4adc-a046-b8bea8085001",
+          "target": "2b75bb15-2f58-4ad8-a23e-a1fbc46b88ff"
+        },
+        {
+          "id": "033d90c1-ed77-4bed-ac98-a3e92022e3eb",
+          "source": "d1c2d70f-9314-4adc-a046-b8bea8085001",
+          "target": "bb943f23-cfda-48b6-acad-49076502ff74"
+        },
+        {
+          "id": "2281b16c-6bc4-485f-a888-b37584ba253d",
+          "source": "2b75bb15-2f58-4ad8-a23e-a1fbc46b88ff",
+          "target": "d5a5f784-2257-4b72-a64d-b4dfdeb0f637"
+        },
+        {
+          "id": "dd293fc2-2aaa-40f3-a84d-a4a0a9299802",
+          "source": "bb943f23-cfda-48b6-acad-49076502ff74",
+          "target": "d5a5f784-2257-4b72-a64d-b4dfdeb0f637"
+        }
+      ]
+    },
+    {
+      "id": "de51b1a4-a752-406f-aa64-80eb7aff7d3e",
+      "name": "Office",
+      "nodes": [
+        {
+          "id": "d5e62595-2468-4406-aec2-4ccbecdf7ae8",
+          "type": "start",
+          "position": {
+            "x": -154.5,
+            "y": 149
+          },
+          "data": {
+            "type": "start",
+            "label": "Start",
+            "autoFollow": true,
+            "stopMedia": true
+          }
+        },
+        {
+          "id": "e758d7d0-1498-4365-a775-2e9eee0a49c4",
+          "type": "light-preset",
+          "position": {
+            "x": 58.62276069176153,
+            "y": 146.5898441883142
+          },
+          "data": {
+            "type": "light-preset",
+            "label": "Light Preset",
+            "presetId": "7a41c52c-62d9-4845-a358-ac88332dda78",
+            "transition": {
+              "duration": 2,
+              "easing": "ease-in-out"
+            }
+          }
+        },
+        {
+          "id": "7862b510-f41e-4dca-af69-6d5831e1f9f8",
+          "type": "trigger",
+          "position": {
+            "x": 281.02064606645547,
+            "y": 147.35881910564163
+          },
+          "data": {
+            "type": "trigger",
+            "label": "Manual Trigger",
+            "helpText": "Cue line 9: « Où est la clé ? »"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "795f9d55-6346-4592-a1d5-4a164ab1edee",
+          "source": "d5e62595-2468-4406-aec2-4ccbecdf7ae8",
+          "target": "e758d7d0-1498-4365-a775-2e9eee0a49c4"
+        },
+        {
+          "id": "5704324c-5175-4dad-a8e5-faf0e5a04a43",
+          "source": "e758d7d0-1498-4365-a775-2e9eee0a49c4",
+          "target": "7862b510-f41e-4dca-af69-6d5831e1f9f8"
+        }
+      ]
+    },
+    {
+      "id": "95341b1a-8816-49c7-a40a-bab79683a49a",
+      "name": "Harbour 3",
+      "nodes": [
+        {
+          "id": "7660bc11-e57a-4931-ada2-7709b4d87941",
+          "type": "start",
+          "position": {
+            "x": -111,
+            "y": 163
+          },
+          "data": {
+            "type": "start",
+            "label": "Start",
+            "autoFollow": true,
+            "stopMedia": true
+          }
+        },
+        {
+          "id": "bc97607a-a267-4e49-a6c4-6c58496ed30a",
+          "type": "light-preset",
+          "position": {
+            "x": 82.75052300269806,
+            "y": 114.68767198268529
+          },
+          "data": {
+            "type": "light-preset",
+            "label": "Light Preset",
+            "presetId": "036f95a2-d400-4507-aba9-8fb314f452a8",
+            "transition": {
+              "duration": 2,
+              "easing": "ease-in-out"
+            }
+          }
+        },
+        {
+          "id": "318b2ddb-f745-487a-abc8-443df0205045",
+          "type": "trigger",
+          "position": {
+            "x": 306.33596502043093,
+            "y": 160.31005340884258
+          },
+          "data": {
+            "type": "trigger",
+            "label": "Manual Trigger",
+            "helpText": "Cue line 10: « Où est la clé ? »"
+          }
+        },
+        {
+          "id": "33e8e970-948f-417a-a481-537c8efca33b",
+          "type": "video",
+          "position": {
+            "x": 83.9405333124219,
+            "y": 223.03080683986718
+          },
+          "data": {
+            "type": "video",
+            "label": "Projection Cue",
+            "mode": "image",
+            "assetId": "045d886c-9377-42df-acf8-f4bc39a9c767",
+            "volume": 1,
+            "loop": false,
+            "action": "play",
+            "transition": {
+              "duration": 2,
+              "easing": "ease-in-out"
+            }
+          }
+        },
+        {
+          "id": "6ea840ed-71f4-4e87-ad91-0188456770ba",
+          "type": "audio",
+          "position": {
+            "x": 84.17725362183302,
+            "y": 313.8592032625476
+          },
+          "data": {
+            "type": "audio",
+            "label": "Audio Cue",
+            "assetId": "cd0dc806-86dc-438c-a7fe-9ad9e2331e05",
+            "volume": 0.2,
+            "loop": false,
+            "action": "play",
+            "transition": {
+              "duration": 2,
+              "easing": "ease-in-out"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "b73e1985-eff2-4282-ab0d-67573f2addb4",
+          "source": "7660bc11-e57a-4931-ada2-7709b4d87941",
+          "target": "bc97607a-a267-4e49-a6c4-6c58496ed30a"
+        },
+        {
+          "id": "fc79560e-e321-4e9a-af55-f17bc13ba558",
+          "source": "bc97607a-a267-4e49-a6c4-6c58496ed30a",
+          "target": "318b2ddb-f745-487a-abc8-443df0205045"
+        },
+        {
+          "id": "1c17b976-1818-4042-ad2b-82d3b133cdca",
+          "source": "7660bc11-e57a-4931-ada2-7709b4d87941",
+          "target": "33e8e970-948f-417a-a481-537c8efca33b"
+        },
+        {
+          "id": "77ccda18-201f-40ce-a361-5c033c373327",
+          "source": "33e8e970-948f-417a-a481-537c8efca33b",
+          "target": "318b2ddb-f745-487a-abc8-443df0205045"
+        },
+        {
+          "id": "67d8e011-fa33-4022-a633-9186fa3b9c64",
+          "source": "7660bc11-e57a-4931-ada2-7709b4d87941",
+          "target": "6ea840ed-71f4-4e87-ad91-0188456770ba"
+        },
+        {
+          "id": "91d592ff-d737-45df-a3a9-3f8de1a5de8a",
+          "source": "6ea840ed-71f4-4e87-ad91-0188456770ba",
+          "target": "318b2ddb-f745-487a-abc8-443df0205045"
+        }
+      ]
+    },
+    {
+      "id": "e0f061ae-8d56-4d0e-a04f-f00d1eadd413",
+      "name": "Finale",
+      "nodes": [
+        {
+          "id": "81e3b489-49c9-4c9a-a1c8-63ad329b28f1",
+          "type": "start",
+          "position": {
+            "x": -276.5,
+            "y": 160.5
+          },
+          "data": {
+            "type": "start",
+            "label": "Start",
+            "autoFollow": true,
+            "stopMedia": true
+          }
+        },
+        {
+          "id": "f2fb90a3-f6ec-4cf7-a019-cc1a48674423",
+          "type": "audio",
+          "position": {
+            "x": -48.802027030090244,
+            "y": 154.36315528259098
+          },
+          "data": {
+            "type": "audio",
+            "label": "Audio Cue",
+            "assetId": "4b986277-9123-459b-a977-d447f1cb7ba9",
+            "volume": 0.33,
+            "loop": false,
+            "action": "play",
+            "transition": {
+              "duration": 2,
+              "easing": "ease-in-out"
+            }
+          }
+        },
+        {
+          "id": "f52584a7-4472-4ff7-acf5-31410e136eb7",
+          "type": "video",
+          "position": {
+            "x": -57.360116569139954,
+            "y": 247.63949774539958
+          },
+          "data": {
+            "type": "video",
+            "label": "Projection Cue",
+            "mode": "image",
+            "assetId": "e977da31-e0fd-4b70-a0a6-799eec68a114",
+            "volume": 1,
+            "loop": false,
+            "action": "play",
+            "transition": {
+              "duration": 2,
+              "easing": "ease-in-out"
+            }
+          }
+        },
+        {
+          "id": "481d2228-61aa-451f-ace6-b791bc6e1ec4",
+          "type": "trigger",
+          "position": {
+            "x": 213.74005011804638,
+            "y": 189.65470488963354
+          },
+          "data": {
+            "type": "trigger",
+            "label": "Manual Trigger",
+            "helpText": "Cue line 11: « Où est la clé ? »"
+          }
+        },
+        {
+          "id": "aea391f8-c1e9-4f31-a097-dc8f39e46c67",
+          "type": "light-preset",
+          "position": {
+            "x": -53.90939044963484,
+            "y": 56.62005484927495
+          },
+          "data": {
+            "type": "light-preset",
+            "label": "Light Preset",
+            "presetId": "f9d2301d-e3f8-4741-ac02-9f41758c6df9",
+            "transition": {
+              "duration": 2,
+              "easing": "ease-in-out"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "64349a6c-aa71-43b0-a117-ab0f23826a94",
+          "source": "81e3b489-49c9-4c9a-a1c8-63ad329b28f1",
+          "target": "f2fb90a3-f6ec-4cf7-a019-cc1a48674423"
+        },
+        {
+          "id": "06dfd1b5-10bf-45e7-ac7e-c2c39aa38784",
+          "source": "81e3b489-49c9-4c9a-a1c8-63ad329b28f1",
+          "target": "f52584a7-4472-4ff7-acf5-31410e136eb7"
+        },
+        {
+          "id": "1429a0f6-3dc4-4137-a28e-c485645cc70a",
+          "source": "f52584a7-4472-4ff7-acf5-31410e136eb7",
+          "target": "481d2228-61aa-451f-ace6-b791bc6e1ec4"
+        },
+        {
+          "id": "d94c5050-6c10-458b-a830-7a98524dcb2a",
+          "source": "f2fb90a3-f6ec-4cf7-a019-cc1a48674423",
+          "target": "481d2228-61aa-451f-ace6-b791bc6e1ec4"
+        },
+        {
+          "id": "a749dc02-fb7e-4f6f-a613-d8ac7cf7ba48",
+          "source": "81e3b489-49c9-4c9a-a1c8-63ad329b28f1",
+          "target": "aea391f8-c1e9-4f31-a097-dc8f39e46c67"
+        },
+        {
+          "id": "a07dcef8-4d2a-4ed9-a332-d7b2ebf3e8b2",
+          "source": "aea391f8-c1e9-4f31-a097-dc8f39e46c67",
+          "target": "481d2228-61aa-451f-ace6-b791bc6e1ec4"
+        }
+      ]
+    }
+  ],
+  "presets": [
+    {
+      "id": "51e248d7-9d0a-4620-a0e5-5e39ea6790c5",
+      "label": "Prologue",
+      "universe": {
+        "3": 255,
+        "5": 255,
+        "6": 255,
+        "8": 255,
+        "9": 255,
+        "11": 255,
+        "12": 255,
+        "14": 255
+      }
+    },
+    {
+      "id": "036f95a2-d400-4507-aba9-8fb314f452a8",
+      "label": "Harbour",
+      "universe": {
+        "1": 132,
+        "5": 255,
+        "8": 255,
+        "11": 255,
+        "14": 255
+      }
+    },
+    {
+      "id": "9ae456ba-ccce-44ed-ab04-f4d4feb2d0c4",
+      "label": "Storm",
+      "universe": {
+        "1": 255,
+        "3": 255,
+        "4": 255,
+        "5": 255,
+        "6": 255,
+        "7": 255,
+        "8": 255,
+        "9": 255,
+        "10": 255,
+        "11": 255,
+        "12": 255,
+        "13": 255,
+        "14": 255
+      }
+    },
+    {
+      "id": "2abd09fe-01aa-41d9-a637-31172a150f0a",
+      "label": "Kitchen",
+      "universe": {
+        "9": 255,
+        "10": 255,
+        "21": 255,
+        "22": 255
+      }
+    },
+    {
+      "id": "19a8fc8a-8ff5-4233-a06d-43a3cf17612b",
+      "label": "Library",
+      "universe": {
+        "5": 255,
+        "8": 255,
+        "11": 255,
+        "14": 255
+      }
+    },
+    {
+      "id": "f9d2301d-e3f8-4741-ac02-9f41758c6df9",
+      "label": "Café",
+      "universe": {
+        "1": 255,
+        "3": 255,
+        "7": 255,
+        "9": 255,
+        "13": 255
+      }
+    },
+    {
+      "id": "7a41c52c-62d9-4845-a358-ac88332dda78",
+      "label": "Office",
+      "universe": {
+        "1": 255,
+        "6": 255,
+        "7": 255,
+        "8": 255
+      }
+    },
+    {
+      "id": "a6b129e4-6bce-4b9d-a3c6-bfcb9510db9c",
+      "label": "Flat",
+      "universe": {
+        "1": 174,
+        "6": 255,
+        "7": 255,
+        "8": 255,
+        "9": 255,
+        "10": 255,
+        "11": 255
+      }
+    },
+    {
+      "id": "cd74c4f2-28bc-4f40-a6e9-f5c8f880290a",
+      "label": "Beacons",
+      "universe": {
+        "1": 255,
+        "2": 255,
+        "5": 255,
+        "8": 255,
+        "11": 255,
+        "14": 255
+      }
+    },
+    {
+      "id": "d9da95bc-02b2-4b80-a7fe-09af455017fa",
+      "label": "Night",
+      "universe": {
+        "1": 255,
+        "3": 255,
+        "5": 255,
+        "6": 255,
+        "8": 255,
+        "9": 255,
+        "11": 255,
+        "12": 255,
+        "14": 255
+      }
+    },
+    {
+      "id": "af4817de-0b55-4725-a5b1-2e2e8bfe54b9",
+      "label": "Storm (dark)",
+      "universe": {
+        "1": 81,
+        "3": 255,
+        "4": 255,
+        "5": 255,
+        "6": 255,
+        "7": 255,
+        "8": 255,
+        "9": 255,
+        "10": 255,
+        "11": 255,
+        "12": 255,
+        "13": 255,
+        "14": 255
+      }
+    }
+  ],
+  "mediaAssets": [
+    {
+      "id": "e977da31-e0fd-4b70-a0a6-799eec68a114",
+      "name": "Image 1 - été",
+      "type": "image",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Images\\Image 1 - été.jpg"
+    },
+    {
+      "id": "bc933f16-c7d9-4ca9-ad53-353a8f45a9f5",
+      "name": "Image 2",
+      "type": "image",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Images\\Image 2.jpg"
+    },
+    {
+      "id": "825e718b-1b7e-44ca-a13a-df3e386f05b3",
+      "name": "Image 3",
+      "type": "image",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Images\\Image 3.jpg"
+    },
+    {
+      "id": "e6b4aecc-62b5-4484-a42a-46d1690f6fc1",
+      "name": "Image 4",
+      "type": "image",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Images\\Image 4.jpg"
+    },
+    {
+      "id": "40b2ae02-39ca-41b5-a0a3-26c8f5460671",
+      "name": "Image 5",
+      "type": "image",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Images\\Image 5.jpg"
+    },
+    {
+      "id": "045d886c-9377-42df-acf8-f4bc39a9c767",
+      "name": "Image 6",
+      "type": "image",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Images\\Image 6.jpg"
+    },
+    {
+      "id": "1371f2e1-2add-45b8-ac6d-304470517fa9",
+      "name": "Image 7",
+      "type": "image",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Images\\Image 7.jpeg"
+    },
+    {
+      "id": "b2b749ae-c87b-436b-a184-0fe6daa8e2b9",
+      "name": "Image 8",
+      "type": "image",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Images\\Image 8.avif"
+    },
+    {
+      "id": "aa42a2f8-595a-42af-aeb3-3aa260fbf8ca",
+      "name": "Image 9",
+      "type": "image",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Images\\Image 9.jpg"
+    },
+    {
+      "id": "6e754e31-e165-4bc6-a305-59c36b05e304",
+      "name": "Image 10",
+      "type": "image",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Images\\Image 10.JPG"
+    },
+    {
+      "id": "aa7fb9e9-f87e-4238-ad78-83c6882c2ae2",
+      "name": "Image 11",
+      "type": "image",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Images\\Image 11.JPG"
+    },
+    {
+      "id": "9c6db4fb-d92a-4827-a6cd-ab1058c79d4f",
+      "name": "Image 12",
+      "type": "image",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Images\\Image 12.jpg"
+    },
+    {
+      "id": "334d55ec-243f-4f94-a31c-a1aaf8dacb89",
+      "name": "Audio 1 - été",
+      "type": "audio",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Sounds\\Audio 1 - été.m4a"
+    },
+    {
+      "id": "c0370460-70cc-4e91-a54e-d3eaa494a3e5",
+      "name": "Audio 2",
+      "type": "audio",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Sounds\\Audio 2.m4a"
+    },
+    {
+      "id": "8e9bfb2f-0e83-4cad-a70c-13be7e5f3ac0",
+      "name": "Audio 3",
+      "type": "audio",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Sounds\\Audio 3.mp3"
+    },
+    {
+      "id": "5d83ff57-b345-41ca-ae2a-98dfea39b26b",
+      "name": "Audio 4",
+      "type": "audio",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Sounds\\Audio 4.mp3"
+    },
+    {
+      "id": "80903ef3-2baa-4f69-a111-221f321ba8cd",
+      "name": "Audio 5",
+      "type": "audio",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Sounds\\Audio 5.mp3"
+    },
+    {
+      "id": "df8f202e-8914-48cf-ac10-b9c272019ba9",
+      "name": "Audio 6",
+      "type": "audio",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Sounds\\Audio 6.mp3"
+    },
+    {
+      "id": "c3c8e285-7895-4d59-abf5-8b28a302f7eb",
+      "name": "Audio 7",
+      "type": "audio",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Sounds\\Audio 7.mp3"
+    },
+    {
+      "id": "312ce6bc-e059-4932-a54b-30201e131d8a",
+      "name": "Audio 8",
+      "type": "audio",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Sounds\\Audio 8.mp3"
+    },
+    {
+      "id": "99fb82d7-6232-4e7c-a26e-46eb0bd19be4",
+      "name": "Audio 9",
+      "type": "audio",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Sounds\\Audio 9.mp3"
+    },
+    {
+      "id": "8ec2fa6b-6ad0-470c-a2a5-51df43b3c71d",
+      "name": "Audio 10",
+      "type": "audio",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Sounds\\Audio 10.mp3"
+    },
+    {
+      "id": "c4e56253-71ee-4360-a29a-abb5d19f056a",
+      "name": "Audio 11",
+      "type": "audio",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Sounds\\Audio 11.m4a"
+    },
+    {
+      "id": "e2c067c1-a337-4d9d-a76f-b917b7cde677",
+      "name": "Audio 12",
+      "type": "audio",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Sounds\\Audio 12.m4a"
+    },
+    {
+      "id": "cd0dc806-86dc-438c-a7fe-9ad9e2331e05",
+      "name": "Audio 13",
+      "type": "audio",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Sounds\\Audio 13.mp3"
+    },
+    {
+      "id": "20383844-20c3-4648-ab80-7db0fb90b0e3",
+      "name": "Audio 14",
+      "type": "audio",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Sounds\\Audio 14.mp3"
+    },
+    {
+      "id": "c36b05f8-c657-4885-a4d0-c214ef9ec823",
+      "name": "Audio 15",
+      "type": "audio",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Sounds\\Audio 15.mp3"
+    },
+    {
+      "id": "c4622f32-fccd-4ab4-a39b-b2159bfe6701",
+      "name": "Audio 16",
+      "type": "audio",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Sounds\\Audio 16.mp3"
+    },
+    {
+      "id": "21eeca43-7e0c-4124-a216-d0fed616c494",
+      "name": "Audio 17",
+      "type": "audio",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Sounds\\Audio 17.mp3"
+    },
+    {
+      "id": "759422c5-1028-47f7-a2c0-6bcf7ed109f4",
+      "name": "Audio 18",
+      "type": "audio",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Sounds\\Audio 18.flac"
+    },
+    {
+      "id": "9fc7a46a-0d5c-4191-abdc-3261a49ff05e",
+      "name": "Audio 19",
+      "type": "audio",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Sounds\\Audio 19.mp3"
+    },
+    {
+      "id": "4b986277-9123-459b-a977-d447f1cb7ba9",
+      "name": "Audio 20",
+      "type": "audio",
+      "source": "local",
+      "url": "\\\\nas.example\\Shows\\Demo\\Sounds\\Audio 20.mp3"
+    }
+  ],
+  "id": "eb03faf9-c5a9-48ad-a862-43b957b7d710"
+}

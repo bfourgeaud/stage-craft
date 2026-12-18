@@ -11,9 +11,8 @@ import type { Project } from "@/lib/types"
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 
-// The two real shows kept as fixtures: demo-v2 is a version 2 file with its
-// media on a network share, demo-v1 a version 1 file (no `schemaVersion`) with
-// its media on the C: drive.
+// Two made-up shows in the old formats: demo-v2 has its media on a network
+// share, demo-v1 (no `schemaVersion`) has them on the C: drive.
 const readFixture = (name: string) =>
   readFileSync(
     new URL(`../../tests/fixtures/${name}`, import.meta.url),
@@ -90,7 +89,7 @@ const localUrls = (project: Project) =>
     .map((asset) => asset.url)
 
 describe.each(FIXTURES)(
-  "real project $name",
+  "project $name",
   ({ name, version, counts, cueList }) => {
     const text = readFixture(name)
     const raw = JSON.parse(text) as Record<string, unknown>
@@ -213,11 +212,11 @@ describe.each(FIXTURES)(
   },
 )
 
-describe("media paths of a real project", () => {
-  // demo-v1's media are under C:\Users\Benjamin (Music, Videos, Pictures).
+describe("media paths of a project", () => {
+  // The media of demo-v1 are under C:\Users\Demo (Music, Videos, Pictures).
   const text = readFixture("demo-v1.theatre")
   const original = localUrls(parseProjectFile(text, OTHER_DRIVE).project)
-  const showPath = "C:\\Users\\Benjamin\\Shows\\demo-v1.theatre"
+  const showPath = "C:\\Users\\Demo\\Shows\\demo-v1.theatre"
 
   it("are relative to the project in the file", () => {
     const { project } = parseProjectFile(text, showPath)
@@ -243,15 +242,13 @@ describe("media paths of a real project", () => {
   it("follow the project when the whole folder is moved", () => {
     const { project } = parseProjectFile(text, showPath)
     const saved = serializeProject(project, showPath)
-    // The C:\Users\Benjamin folder copied as is to E:\Backup\Benjamin.
+    // The C:\Users\Demo folder copied as is to E:\Backup\Demo.
     const moved = parseProjectFile(
       saved,
-      "E:\\Backup\\Benjamin\\Shows\\demo-v1.theatre",
+      "E:\\Backup\\Demo\\Shows\\demo-v1.theatre",
     )
     expect(localUrls(moved.project)).toEqual(
-      original.map((url) =>
-        url.replace("C:\\Users\\Benjamin", "E:\\Backup\\Benjamin"),
-      ),
+      original.map((url) => url.replace("C:\\Users\\Demo", "E:\\Backup\\Demo")),
     )
   })
 

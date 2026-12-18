@@ -1,0 +1,793 @@
+{
+  "name": "Small demo",
+  "description": "",
+  "createdAt": "2026-01-10T09:00:00.000Z",
+  "updatedAt": "2026-01-12T18:30:00.000Z",
+  "fixtures": [
+    {
+      "id": "25ff538d-38ec-468f-ad63-8530216f029c",
+      "name": "Par RGB",
+      "startChannel": 16,
+      "layout": {
+        "type": "line",
+        "spacing": 4
+      },
+      "channels": [
+        {
+          "type": "group",
+          "label": "LED",
+          "instances": 1,
+          "channels": [
+            {
+              "label": "Red",
+              "type": "red",
+              "offset": 0
+            },
+            {
+              "label": "Green",
+              "type": "green",
+              "offset": 1
+            },
+            {
+              "label": "Blue",
+              "type": "mode",
+              "offset": 2
+            }
+          ]
+        },
+        {
+          "label": "Preset",
+          "type": "custom",
+          "offset": 3
+        },
+        {
+          "label": "Strobe",
+          "type": "strobe",
+          "offset": 4
+        },
+        {
+          "label": "Chase",
+          "type": "custom",
+          "offset": 5
+        }
+      ],
+      "channelCount": 6,
+      "stagePosition": {
+        "x": 68.36538461538461,
+        "y": 64.44444444444444
+      }
+    },
+    {
+      "id": "ec8efe49-0041-499f-ae4e-bd4d5d50a119",
+      "name": "Par White",
+      "startChannel": 22,
+      "layout": {
+        "type": "line",
+        "spacing": 4
+      },
+      "channels": [
+        {
+          "label": "Dimmer",
+          "type": "intensity",
+          "offset": 0
+        },
+        {
+          "label": "Strobe",
+          "type": "strobe",
+          "offset": 1
+        },
+        {
+          "label": "Mode",
+          "type": "mode",
+          "offset": 2
+        }
+      ],
+      "channelCount": 3,
+      "stagePosition": {
+        "x": 27.21153846153846,
+        "y": 63.760683760683754
+      }
+    },
+    {
+      "id": "4a7722eb-c4ab-4ed1-ae27-4cab3c7fad2b",
+      "name": "LED bar",
+      "startChannel": 1,
+      "layout": {
+        "type": "line",
+        "spacing": 2
+      },
+      "channels": [
+        {
+          "label": "Mode",
+          "type": "mode",
+          "offset": 0
+        },
+        {
+          "label": "Dimmer",
+          "type": "intensity",
+          "offset": 1
+        },
+        {
+          "label": "Strobe",
+          "type": "strobe",
+          "offset": 2
+        },
+        {
+          "id": "4e78b5a0-e52c-4b57-a9b5-24f50ed3b34a",
+          "type": "group",
+          "label": "LED 1",
+          "instances": 1,
+          "channels": [
+            {
+              "label": "Red",
+              "type": "red",
+              "offset": 3
+            },
+            {
+              "label": "Green",
+              "type": "green",
+              "offset": 4
+            },
+            {
+              "label": "Blue",
+              "type": "blue",
+              "offset": 5
+            }
+          ]
+        },
+        {
+          "id": "e4fff135-7896-4517-a08e-9bde2f0303e5",
+          "type": "group",
+          "label": "LED 2",
+          "instances": 1,
+          "channels": [
+            {
+              "label": "Red",
+              "type": "red",
+              "offset": 6
+            },
+            {
+              "label": "Green",
+              "type": "green",
+              "offset": 7
+            },
+            {
+              "label": "Blue",
+              "type": "blue",
+              "offset": 8
+            }
+          ]
+        },
+        {
+          "id": "5657660b-90fc-44c5-a3c6-c2ef969040e6",
+          "type": "group",
+          "label": "LED 3",
+          "instances": 1,
+          "channels": [
+            {
+              "label": "Red",
+              "type": "red",
+              "offset": 9
+            },
+            {
+              "label": "Green",
+              "type": "green",
+              "offset": 10
+            },
+            {
+              "label": "Blue",
+              "type": "blue",
+              "offset": 11
+            }
+          ]
+        },
+        {
+          "id": "3eca48ef-e99b-4f4c-a24c-16ddab8ca573",
+          "type": "group",
+          "label": "LED 4",
+          "instances": 1,
+          "channels": [
+            {
+              "label": "Red",
+              "type": "red",
+              "offset": 12
+            },
+            {
+              "label": "Green",
+              "type": "green",
+              "offset": 13
+            },
+            {
+              "label": "Blue",
+              "type": "blue",
+              "offset": 14
+            }
+          ]
+        }
+      ],
+      "channelCount": 15,
+      "stagePosition": {
+        "x": 49.13461538461538,
+        "y": 48.376068376068375
+      }
+    }
+  ],
+  "scenes": [
+    {
+      "id": "e9b8aa8f-3791-474e-a719-49eab1626989",
+      "name": "Scene 1",
+      "nodes": [
+        {
+          "id": "f09866ea-e936-4122-ad7c-ce6e5c120308",
+          "type": "start",
+          "position": {
+            "x": -934.9168940526079,
+            "y": -71.34848156126809
+          },
+          "data": {
+            "type": "start",
+            "label": "Start",
+            "autoFollow": true,
+            "stopMedia": true
+          }
+        },
+        {
+          "type": "light-preset",
+          "position": {
+            "x": -691.6692268591136,
+            "y": -138.50025307675122
+          },
+          "data": {
+            "type": "light-preset",
+            "label": "Light Preset",
+            "fixtures": [
+              {
+                "fixtureId": "6fa7cac3-7c18-487b-acdb-b07d6f51e73e",
+                "channels": [
+                  {
+                    "offset": 0,
+                    "value": 148
+                  },
+                  {
+                    "offset": 1,
+                    "value": 123
+                  },
+                  {
+                    "offset": 2,
+                    "value": 54
+                  },
+                  {
+                    "offset": 3,
+                    "value": 255
+                  },
+                  {
+                    "offset": 4,
+                    "value": 0
+                  },
+                  {
+                    "offset": 5,
+                    "value": 0
+                  },
+                  {
+                    "offset": 6,
+                    "value": 0
+                  }
+                ]
+              },
+              {
+                "fixtureId": "d639c3ea-26a9-4758-a25a-41a62fafc174",
+                "channels": [
+                  {
+                    "offset": 0,
+                    "value": 255
+                  },
+                  {
+                    "offset": 1,
+                    "value": 255
+                  },
+                  {
+                    "offset": 2,
+                    "value": 0
+                  },
+                  {
+                    "offset": 3,
+                    "value": 0
+                  },
+                  {
+                    "offset": 4,
+                    "value": 0
+                  },
+                  {
+                    "offset": 5,
+                    "value": 0
+                  }
+                ]
+              }
+            ],
+            "presetId": "6334353a-af81-4f07-ab58-fd0233513ff1",
+            "transition": {
+              "duration": 5,
+              "easing": "linear"
+            }
+          },
+          "id": "34b68183-dcbf-4d55-a8d4-21393c4a136e"
+        },
+        {
+          "type": "audio",
+          "position": {
+            "x": -685.6494811645107,
+            "y": -22.697050226866846
+          },
+          "data": {
+            "type": "audio",
+            "label": "Play music",
+            "volume": 0.73,
+            "loop": false,
+            "action": "play",
+            "assetId": "a4dc03ad-739a-4957-abc1-093491e6c1ab",
+            "transition": {
+              "duration": 2,
+              "easing": "ease-in-out"
+            }
+          },
+          "id": "9b655f59-7eb7-4d16-a374-a9e214740510"
+        },
+        {
+          "type": "light-preset",
+          "position": {
+            "x": -146.65421848227263,
+            "y": -160.56560982156813
+          },
+          "data": {
+            "type": "light-preset",
+            "label": "Light Preset",
+            "fixtures": [
+              {
+                "fixtureId": "d639c3ea-26a9-4758-a25a-41a62fafc174",
+                "channels": [
+                  {
+                    "offset": 0,
+                    "value": 0
+                  },
+                  {
+                    "offset": 1,
+                    "value": 255
+                  },
+                  {
+                    "offset": 2,
+                    "value": 255
+                  },
+                  {
+                    "offset": 3,
+                    "value": 0
+                  },
+                  {
+                    "offset": 4,
+                    "value": 0
+                  },
+                  {
+                    "offset": 5,
+                    "value": 0
+                  }
+                ]
+              }
+            ],
+            "presetId": "cee1453c-1b5e-4ab8-afb5-e2a1ee78c1f8",
+            "transition": {
+              "duration": 5,
+              "easing": "ease-in-out"
+            }
+          },
+          "id": "f604b46f-81ee-4f77-aaf3-dee8a807048b"
+        },
+        {
+          "type": "video",
+          "position": {
+            "x": -139.0288351993961,
+            "y": 9.337457591125094
+          },
+          "data": {
+            "type": "video",
+            "label": "Video Cue",
+            "volume": 0,
+            "loop": false,
+            "action": "play",
+            "transition": {
+              "duration": 10,
+              "easing": "ease-in-out"
+            },
+            "assetId": "dff7ec5e-d458-4d00-a339-f0004b192118"
+          },
+          "id": "9ca17e67-8b11-4a8a-af50-fd52f8562cb0"
+        },
+        {
+          "type": "trigger",
+          "position": {
+            "x": -420.9875266566787,
+            "y": -87.63751814236329
+          },
+          "data": {
+            "type": "trigger",
+            "label": "Manual Trigger",
+            "helpText": "Line 1"
+          },
+          "id": "0da75c41-b4d8-45a6-ad4b-9187faab2746"
+        }
+      ],
+      "edges": [
+        {
+          "source": "f09866ea-e936-4122-ad7c-ce6e5c120308",
+          "target": "34b68183-dcbf-4d55-a8d4-21393c4a136e",
+          "id": "afab83be-e238-4e49-ad8d-2f49612ac0a7"
+        },
+        {
+          "source": "f09866ea-e936-4122-ad7c-ce6e5c120308",
+          "target": "9b655f59-7eb7-4d16-a374-a9e214740510",
+          "id": "2b6c92ca-4462-406e-af82-dcf36098bbb0"
+        },
+        {
+          "source": "0da75c41-b4d8-45a6-ad4b-9187faab2746",
+          "target": "9ca17e67-8b11-4a8a-af50-fd52f8562cb0",
+          "id": "3dd266b3-c6cd-464f-a5d7-184abe323e2c"
+        },
+        {
+          "source": "0da75c41-b4d8-45a6-ad4b-9187faab2746",
+          "target": "f604b46f-81ee-4f77-aaf3-dee8a807048b",
+          "id": "70539ee6-3ecc-4ace-aaaf-46161107625c"
+        },
+        {
+          "source": "9b655f59-7eb7-4d16-a374-a9e214740510",
+          "target": "0da75c41-b4d8-45a6-ad4b-9187faab2746",
+          "id": "c569193d-69f9-4cbd-a893-05a28874e301"
+        },
+        {
+          "source": "34b68183-dcbf-4d55-a8d4-21393c4a136e",
+          "target": "0da75c41-b4d8-45a6-ad4b-9187faab2746",
+          "id": "80bfe7d8-03ce-4bca-a9ed-1033cf73b09f"
+        },
+        {
+          "source": "2dc192c0-b74f-4315-a28e-450f1a4a9fc4",
+          "target": "104dca7a-401e-4e9c-a748-d69cbe950d46",
+          "id": "3b63a340-f71e-42f0-aaa5-bec29a21f489"
+        },
+        {
+          "source": "104dca7a-401e-4e9c-a748-d69cbe950d46",
+          "target": "1e9d487b-ef44-4064-acbb-04cbf405c2ac",
+          "id": "7e0b753e-20d6-4bbc-ab23-06f5a36438b0"
+        },
+        {
+          "source": "2dc192c0-b74f-4315-a28e-450f1a4a9fc4",
+          "target": "104dca7a-401e-4e9c-a748-d69cbe950d46",
+          "id": "91ad91b1-d721-4ba5-a3ce-1407d079ccb6"
+        },
+        {
+          "source": "104dca7a-401e-4e9c-a748-d69cbe950d46",
+          "target": "1e9d487b-ef44-4064-acbb-04cbf405c2ac",
+          "id": "f4b0252a-7143-487d-a5de-8250e350380d"
+        },
+        {
+          "source": "2dc192c0-b74f-4315-a28e-450f1a4a9fc4",
+          "target": "104dca7a-401e-4e9c-a748-d69cbe950d46",
+          "id": "d282e005-c1f9-4ddb-a944-9df01153a979"
+        },
+        {
+          "source": "104dca7a-401e-4e9c-a748-d69cbe950d46",
+          "target": "1e9d487b-ef44-4064-acbb-04cbf405c2ac",
+          "id": "a26ecbe6-2103-4f9f-aad9-ed41c891a482"
+        },
+        {
+          "source": "cab34547-8837-4b94-a85f-78934e834283",
+          "target": "5bf002aa-a1d0-4c48-ac98-14ad1c35605c",
+          "id": "c5445aa4-7fd2-4233-a092-77a1b1254fe1"
+        },
+        {
+          "source": "cab34547-8837-4b94-a85f-78934e834283",
+          "target": "5bf002aa-a1d0-4c48-ac98-14ad1c35605c",
+          "id": "fd00cc38-583f-4f5e-a39b-9f1f4eb9883b"
+        },
+        {
+          "source": "cab34547-8837-4b94-a85f-78934e834283",
+          "target": "5bf002aa-a1d0-4c48-ac98-14ad1c35605c",
+          "id": "42b0475b-ae99-49e1-a906-12e4f3d2b294"
+        }
+      ]
+    },
+    {
+      "id": "7ad4f7a5-8137-4093-aec9-a1fe664e6916",
+      "name": "Scene 2",
+      "nodes": [
+        {
+          "id": "2dc192c0-b74f-4315-a28e-450f1a4a9fc4",
+          "type": "start",
+          "position": {
+            "x": -1085.0622094134308,
+            "y": -482.78687749882147
+          },
+          "data": {
+            "type": "start",
+            "label": "Start",
+            "autoFollow": true,
+            "stopMedia": false
+          }
+        },
+        {
+          "type": "delay",
+          "position": {
+            "x": -588.420122609536,
+            "y": -310.33691284559364
+          },
+          "data": {
+            "type": "delay",
+            "label": "Delay",
+            "duration": 5
+          },
+          "id": "104dca7a-401e-4e9c-a748-d69cbe950d46"
+        },
+        {
+          "type": "video",
+          "position": {
+            "x": -330.16469969185925,
+            "y": -225.13344460242558
+          },
+          "data": {
+            "type": "video",
+            "label": "Video Cue",
+            "volume": 0,
+            "loop": false,
+            "action": "play",
+            "assetId": "fea7ac6a-705a-49b3-a82c-53e7c7f35946",
+            "transition": {
+              "duration": 5,
+              "easing": "ease-in-out"
+            }
+          },
+          "id": "1e9d487b-ef44-4064-acbb-04cbf405c2ac"
+        },
+        {
+          "type": "trigger",
+          "position": {
+            "x": -848.3063588613746,
+            "y": -425.86872164708774
+          },
+          "data": {
+            "type": "trigger",
+            "label": "Manual Trigger",
+            "helpText": "Line 2"
+          },
+          "id": "364862ad-34ca-4dc5-a006-9a2c12f3c1e1"
+        }
+      ],
+      "edges": [
+        {
+          "source": "104dca7a-401e-4e9c-a748-d69cbe950d46",
+          "target": "1e9d487b-ef44-4064-acbb-04cbf405c2ac",
+          "id": "03e4390c-a5b1-4d2a-a3a5-77334aaf2759"
+        },
+        {
+          "source": "2dc192c0-b74f-4315-a28e-450f1a4a9fc4",
+          "target": "364862ad-34ca-4dc5-a006-9a2c12f3c1e1",
+          "id": "70ca858b-ad8a-480b-a3ab-836663f222b9"
+        },
+        {
+          "source": "364862ad-34ca-4dc5-a006-9a2c12f3c1e1",
+          "target": "104dca7a-401e-4e9c-a748-d69cbe950d46",
+          "id": "6ba21422-77b0-464e-a1f8-9a0ec0676fa4"
+        }
+      ]
+    },
+    {
+      "id": "dc5915c0-dfde-4e68-a304-a7d7ca5f60b3",
+      "name": "Ending",
+      "nodes": [
+        {
+          "id": "cab34547-8837-4b94-a85f-78934e834283",
+          "type": "start",
+          "position": {
+            "x": -42.77029238056437,
+            "y": 193.035595493631
+          },
+          "data": {
+            "type": "start",
+            "label": "Start",
+            "autoFollow": true,
+            "stopMedia": false
+          }
+        },
+        {
+          "type": "audio",
+          "position": {
+            "x": 449.169680542276,
+            "y": 99.89233498887597
+          },
+          "data": {
+            "type": "audio",
+            "label": "Stop music",
+            "volume": 1,
+            "loop": false,
+            "action": "stop",
+            "assetId": "a4dc03ad-739a-4957-abc1-093491e6c1ab"
+          },
+          "id": "5bf002aa-a1d0-4c48-ac98-14ad1c35605c"
+        },
+        {
+          "type": "video",
+          "position": {
+            "x": 454.3696064853997,
+            "y": 270.328855472307
+          },
+          "data": {
+            "type": "video",
+            "label": "Video Cue",
+            "volume": 1,
+            "loop": false,
+            "action": "stop"
+          },
+          "id": "d6689b4c-165c-413b-a53d-d1e74d244470"
+        },
+        {
+          "type": "trigger",
+          "position": {
+            "x": 173.67766586670018,
+            "y": 190.55356795547635
+          },
+          "data": {
+            "type": "trigger",
+            "label": "Manual Trigger",
+            "helpText": "Line 3"
+          },
+          "id": "3e77e9c1-6452-4fbe-af8d-bc68346984ea"
+        }
+      ],
+      "edges": [
+        {
+          "source": "cab34547-8837-4b94-a85f-78934e834283",
+          "target": "3e77e9c1-6452-4fbe-af8d-bc68346984ea",
+          "id": "c3414f51-c75f-4384-af7f-6031a0160b8f"
+        },
+        {
+          "source": "3e77e9c1-6452-4fbe-af8d-bc68346984ea",
+          "target": "5bf002aa-a1d0-4c48-ac98-14ad1c35605c",
+          "id": "4c9d81bb-86b3-4f30-ae17-82b7ad21ba2c"
+        },
+        {
+          "source": "3e77e9c1-6452-4fbe-af8d-bc68346984ea",
+          "target": "d6689b4c-165c-413b-a53d-d1e74d244470",
+          "id": "4df34cc0-a60c-40a8-aea9-24b15f9f7c6e"
+        }
+      ]
+    },
+    {
+      "id": "c610c13b-d2c6-47a5-a742-c7d1b9109de1",
+      "name": "Light test",
+      "nodes": [
+        {
+          "id": "6dd60a84-5c8e-45f0-a356-c5ddac9dbc3c",
+          "type": "start",
+          "position": {
+            "x": 67,
+            "y": 190
+          },
+          "data": {
+            "type": "start",
+            "label": "Start",
+            "autoFollow": true,
+            "stopMedia": true
+          }
+        },
+        {
+          "type": "light-preset",
+          "position": {
+            "x": 307.47177655967187,
+            "y": 187.94655981358477
+          },
+          "data": {
+            "type": "light-preset",
+            "label": "Light Preset",
+            "presetId": "cee1453c-1b5e-4ab8-afb5-e2a1ee78c1f8",
+            "transition": {
+              "duration": 2,
+              "easing": "ease-in-out"
+            }
+          },
+          "id": "dccebe3c-241d-4a45-a4cc-ae0916cd54c1"
+        },
+        {
+          "type": "trigger",
+          "position": {
+            "x": 452.66147839691206,
+            "y": 331.86172137105626
+          },
+          "data": {
+            "type": "trigger",
+            "label": "Manual Trigger"
+          },
+          "id": "c45cf93e-97cb-437f-a2e5-c8da0d6fe8a7"
+        },
+        {
+          "type": "light-preset",
+          "position": {
+            "x": 484.8918861515203,
+            "y": 458.39245047473054
+          },
+          "data": {
+            "type": "light-preset",
+            "label": "Light Preset",
+            "presetId": "6334353a-af81-4f07-ab58-fd0233513ff1",
+            "transition": {
+              "duration": 2,
+              "easing": "ease-in-out"
+            }
+          },
+          "id": "2f3f6884-b647-4d00-a633-4f1d2d37cc97"
+        }
+      ],
+      "edges": [
+        {
+          "source": "6dd60a84-5c8e-45f0-a356-c5ddac9dbc3c",
+          "target": "dccebe3c-241d-4a45-a4cc-ae0916cd54c1",
+          "id": "37e318a2-0ed0-4406-a8c5-d5e9258d4b11"
+        },
+        {
+          "source": "dccebe3c-241d-4a45-a4cc-ae0916cd54c1",
+          "target": "c45cf93e-97cb-437f-a2e5-c8da0d6fe8a7",
+          "id": "5cc5de44-9a82-4dfb-aac8-03ed3ee3c587"
+        },
+        {
+          "source": "c45cf93e-97cb-437f-a2e5-c8da0d6fe8a7",
+          "target": "2f3f6884-b647-4d00-a633-4f1d2d37cc97",
+          "id": "59019177-f6d0-48ab-ac0e-c620ff75ece4"
+        }
+      ]
+    }
+  ],
+  "presets": [
+    {
+      "label": "Red and white",
+      "universe": {
+        "15": 255,
+        "21": 255
+      },
+      "id": "cee1453c-1b5e-4ab8-afb5-e2a1ee78c1f8"
+    },
+    {
+      "label": "Yellow and white",
+      "universe": {
+        "15": 255,
+        "16": 255,
+        "21": 255
+      },
+      "id": "6334353a-af81-4f07-ab58-fd0233513ff1"
+    }
+  ],
+  "mediaAssets": [
+    {
+      "name": "Demo audio 1",
+      "type": "audio",
+      "source": "local",
+      "url": "C:\\Users\\Demo\\Music\\Demo audio 1.ogg",
+      "id": "a4dc03ad-739a-4957-abc1-093491e6c1ab"
+    },
+    {
+      "name": "Demo video 1",
+      "type": "video",
+      "source": "local",
+      "url": "C:\\Users\\Demo\\Videos\\Demo video 1.mp4",
+      "id": "dff7ec5e-d458-4d00-a339-f0004b192118"
+    },
+    {
+      "name": "Demo image 1",
+      "type": "image",
+      "source": "local",
+      "url": "C:\\Users\\Demo\\Pictures\\Demo image 1.png",
+      "id": "9fb07cda-20cb-4c11-a22f-c94bd4a8d378"
+    },
+    {
+      "name": "Demo video 2",
+      "type": "video",
+      "source": "local",
+      "url": "C:\\Users\\Demo\\Videos\\Demo video 2.mp4",
+      "id": "fea7ac6a-705a-49b3-a82c-53e7c7f35946"
+    }
+  ],
+  "id": "ba94fda5-2150-4501-a871-d4df511deb1e"
+}
