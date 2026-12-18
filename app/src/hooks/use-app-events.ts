@@ -106,7 +106,7 @@ const playbackStateSchema: z.ZodType<PlaybackSnapshot> = z.object({
   isPlaying: z.boolean(),
   isPaused: z.boolean(),
   hasEnded: z.boolean(),
-  currentSceneId: z.string().nullable(),
+  current: z.object({ sceneId: z.string(), cueIndex: z.number() }).nullable(),
   next: z.object({ sceneId: z.string(), cueIndex: z.number() }).nullable(),
   waiting: z
     .discriminatedUnion("type", [

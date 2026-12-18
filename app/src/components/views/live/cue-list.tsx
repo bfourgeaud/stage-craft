@@ -14,12 +14,19 @@ import { Clock, Hand } from "lucide-react"
 import { FillScrollArea } from "./fill-scroll-area"
 import type { LiveInfo } from "./use-live-status"
 
+/** The name of the scene stays above its cues, in pixels. */
+const SCENE_NAME_HEIGHT = 34
+
 /**
- * Every cue of the show, under the name of its scene: the next one stands out,
- * the ones played are faint, and the list follows the show. Each one can be
- * gone to, forward or back.
+ * Every cue of the show, under the name of its scene: the one on stage and the
+ * next one stand out, the ones played are faint, and the list follows the show.
+ * Each one can be played now, forward or back.
  */
-export function CueList({ info: { status, next } }: { info: LiveInfo }) {
+export function CueList({
+  info: { status, current, next },
+}: {
+  info: LiveInfo
+}) {
   const project = useProjectStore((s) => s.project)
   const isPlaying = usePlaybackStore((s) => s.isPlaying)
   const requestCue = usePlaybackStore((s) => s.requestCue)
@@ -35,8 +42,14 @@ export function CueList({ info: { status, next } }: { info: LiveInfo }) {
       : [],
   )
 
+  // The next cue is just below it.
+  const shown = current ?? next
+
   return (
-    <FillScrollArea centerOn={next ? `[data-cue-id="${next.cue.id}"]` : null}>
+    <FillScrollArea
+      centerOn={shown ? `[data-cue-id="${shown.cue.id}"]` : null}
+      keepAtTop={SCENE_NAME_HEIGHT}
+    >
       {scenes.map((scene, sceneIndex) => (
         <section key={scene.id} aria-label={scene.name}>
           <h3 className="sticky top-0 z-10 flex items-baseline gap-3 border-y bg-muted px-3 py-1.5 text-sm font-semibold">
@@ -47,6 +60,7 @@ export function CueList({ info: { status, next } }: { info: LiveInfo }) {
           </h3>
           <ol className="divide-y">
             {scene.cues.map((cue, index) => {
+              const isCurrent = cue.id === current?.cue.id
               const isNext = cue.id === next?.cue.id
               const trigger = triggerOf(scenes, {
                 sceneId: scene.id,
@@ -56,12 +70,16 @@ export function CueList({ info: { status, next } }: { info: LiveInfo }) {
                 <li
                   key={cue.id}
                   data-cue-id={cue.id}
-                  aria-current={isNext ? "step" : undefined}
+                  aria-current={isCurrent ? "step" : undefined}
                   className={cn(
-                    "flex items-start gap-3 px-3 py-2",
-                    played.has(`${scene.id}:${index}`) && "opacity-50",
+                    "flex items-start gap-3 border-l-4 border-l-transparent px-3 py-2",
+                    isCurrent
+                      ? "border-l-emerald-500 bg-emerald-500/15"
+                      : played.has(`${scene.id}:${index}`) && "opacity-50",
                     isNext &&
-                      (isWaitingForGo ? "bg-amber-500/15" : "bg-sky-500/10"),
+                      (isWaitingForGo
+                        ? "border-l-amber-500 bg-amber-500/10"
+                        : "border-l-sky-500 bg-sky-500/10"),
                   )}
                 >
                   <span className="w-8 shrink-0 text-right leading-5 font-semibold tabular-nums">
@@ -105,16 +123,21 @@ export function CueList({ info: { status, next } }: { info: LiveInfo }) {
                       </p>
                     )}
                   </div>
+                  {isCurrent && (
+                    <Badge className="shrink-0 bg-emerald-500 text-black">
+                      On stage
+                    </Badge>
+                  )}
                   {isNext && (
                     <Badge
                       className={cn(
                         "shrink-0",
                         isWaitingForGo
-                          ? "bg-amber-500/25 text-amber-700 dark:text-amber-400"
-                          : "bg-sky-500/20 text-sky-700 dark:text-sky-400",
+                          ? "bg-amber-500 text-black"
+                          : "bg-sky-500 text-black",
                       )}
                     >
-                      {isWaitingForGo ? "Your cue" : "Next"}
+                      {isWaitingForGo ? "Next, on GO" : "Next"}
                     </Badge>
                   )}
                   {!(isNext && isWaitingForGo) && (
@@ -122,7 +145,7 @@ export function CueList({ info: { status, next } }: { info: LiveInfo }) {
                       size="sm"
                       variant="ghost"
                       onClick={() => requestCue(scene.id, index)}
-                      title="Put the stage as it is just before this cue, and wait for GO"
+                      title="Play this cue now"
                     >
                       Go to
                     </Button>

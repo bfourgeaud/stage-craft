@@ -1,4 +1,4 @@
-import { triggerOf } from "@/lib/cue-nav"
+import { cueNumber, triggerOf, type CuePosition } from "@/lib/cue-nav"
 import { usePlaybackStore, type GoAction } from "@/lib/stores/playback-store"
 import { useProjectStore } from "@/lib/stores/project-store"
 import type { Cue, Scene } from "@/lib/types"
@@ -15,11 +15,16 @@ import { useShallow } from "zustand/react/shallow"
  */
 export type LiveStatus = "ready" | "cue" | "auto" | "paused" | "ended"
 
-/** The cue that plays next. */
-export interface NextCue {
+export interface LiveCue {
   scene: Scene
   cue: Cue
   index: number
+  /** "2.3" */
+  number: string
+}
+
+/** The cue that plays next. */
+export interface NextCue extends LiveCue {
   /** What the operator waits for, if GO plays it. */
   line?: string
   /** The scene on stage changes with it. */
@@ -31,7 +36,18 @@ export interface LiveInfo {
   go: GoAction
   /** The scene on stage. */
   scene?: Scene
+  /** The cue on stage: the last one played. */
+  current?: LiveCue
   next?: NextCue
+}
+
+function findCue(scenes: Scene[], at: CuePosition | null): LiveCue | undefined {
+  const sceneIndex = scenes.findIndex((s) => s.id === at?.sceneId)
+  const scene = scenes[sceneIndex]
+  const cue = at && scene?.cues[at.cueIndex]
+  if (!cue) return undefined
+  const number = cueNumber(sceneIndex, at.cueIndex)
+  return { scene, cue, index: at.cueIndex, number }
 }
 
 export function useLiveStatus(): LiveInfo {
@@ -40,29 +56,25 @@ export function useLiveStatus(): LiveInfo {
     useShallow((s) => ({
       isPlaying: s.isPlaying,
       isPaused: s.isPaused,
-      currentSceneId: s.currentSceneId,
-      nextSceneId: s.next?.sceneId,
-      nextIndex: s.next?.cueIndex,
+      current: s.current,
+      nextAt: s.next,
       go: s.go,
     })),
   )
 
   const scenes = project?.scenes ?? []
-  const { go, nextSceneId, nextIndex } = state
-  const scene = scenes.find((s) => s.id === state.currentSceneId)
+  const { go, nextAt } = state
+  const current = findCue(scenes, state.current)
+  const scene = current?.scene
 
   let next: NextCue | undefined
-  const nextScene = scenes.find((s) => s.id === nextSceneId)
-  const cue = nextIndex !== undefined ? nextScene?.cues[nextIndex] : undefined
-  if (nextScene && cue && nextIndex !== undefined) {
-    const at = { sceneId: nextScene.id, cueIndex: nextIndex }
-    const trigger = triggerOf(scenes, at)
+  const nextCue = findCue(scenes, nextAt)
+  if (nextCue && nextAt) {
+    const trigger = triggerOf(scenes, nextAt)
     next = {
-      scene: nextScene,
-      cue,
-      index: nextIndex,
+      ...nextCue,
       line: trigger.type === "go" ? trigger.line?.trim() : undefined,
-      startsScene: nextIndex === 0,
+      startsScene: nextCue.index === 0,
     }
   }
 
@@ -72,5 +84,5 @@ export function useLiveStatus(): LiveInfo {
   else if (!state.isPlaying) status = "ready"
   else status = go.kind === "cue" ? "cue" : "auto"
 
-  return { status, go, scene, next }
+  return { status, go, scene, current, next }
 }

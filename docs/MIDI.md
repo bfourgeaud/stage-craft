@@ -120,7 +120,7 @@ Le lot 2 suffit pour un bouton GO physique. Le lot 4 dépend du matériel dispon
 
 - **Automatiques** : suites de messages rejouées dans `midi_map.rs` (note à vélocité 0, rebonds, appui long, prise en main dans les deux sens, état envoyé au branchement, deux contrôleurs).
 - **Sans matériel, en développement** : la commande `midi_simulate(name, connected, bytes)`, absente des versions publiées. `bytes` vide branche ou débranche un contrôleur fictif, sinon c'est un message. Elle passe par les mêmes règles, mais pas par `midir`.
-- **Sans matériel, avec `midir`** (pas encore fait) : un port MIDI virtuel (loopMIDI sous Windows) et un petit script qui envoie des messages.
+- **Sans matériel, avec `midir`** : un émulateur de contrôleur (faders et boutons à l'écran) qui écrit dans un vrai port MIDI, créé par le service MIDI de Windows 11 ou par loopMIDI. Essayé ainsi, avec un nanoKONTROL2 émulé : réglage, GO, masters, pause, passer le délai, retour, blackout, débranchement et rebranchement, arrêt d'urgence. Une boucle MIDI montre deux ports dans StageCraft : régler celui qui porte le nom du contrôleur. Reste à essayer avec un vrai contrôleur.
 - **Avec matériel** : débranchement pendant un fondu, pendant un GO, mise en veille de l'ordinateur, concentrateur USB.
 
 ## Risques

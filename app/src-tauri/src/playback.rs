@@ -574,13 +574,25 @@ impl Shared {
         Ok(())
     }
 
-    /// Puts the stage as the cues before this one leave it. Never waits.
-    fn restore_stage(&self, show: &Show, at: Position) {
+    /// Puts the stage as the cues before this one leave it. Never waits. With
+    /// `plays`, the cue plays right after: the lights and the projection it sets
+    /// itself are left to it, so that it fades in from what is on stage now.
+    fn restore_stage(&self, show: &Show, at: Position, plays: bool) {
         let fade = Fade {
             duration: JUMP_FADE,
             easing: "linear".into(),
         };
         let state = show.stage_before(at.scene, at.cue);
+        let after = plays.then(|| show.stage_before(at.scene, at.cue + 1));
+        let same = |a: &Option<Played>, b: &Option<Played>| {
+            a.as_ref().map(|p| action_id(p.action)) == b.as_ref().map(|p| action_id(p.action))
+        };
+        let sets_light = after
+            .as_ref()
+            .is_some_and(|after| !same(&state.light, &after.light));
+        let sets_projection = after
+            .as_ref()
+            .is_some_and(|after| !same(&state.projection, &after.projection));
         let scene_id = |p: &Played| {
             show.scenes
                 .get(p.scene)
@@ -600,6 +612,7 @@ impl Shared {
         };
 
         match state.light {
+            _ if sets_light => {}
             Some(light) => replay(light),
             None => {
                 self.stage.lights(vec![0; UNIVERSE_SIZE], Some(&fade));
@@ -623,6 +636,7 @@ impl Shared {
         };
         let on_screen = lock_or_recover(&self.projected).clone();
         match state.projection {
+            _ if sets_projection => {}
             Some(p) if is_video(&p) && on_screen.as_deref() == Some(action_id(p.action)) => {
                 let payload = json!({ "byCue": true });
                 let (event, report) = if p.held {
@@ -968,17 +982,19 @@ impl PlaybackEngine {
         }
     }
 
-    /// The stage goes to what it is just before this cue, which waits for GO.
-    fn go_to(&self, scene_id: &str, cue: usize) -> Result<(), String> {
+    /// The stage goes to what it is just before this cue, which then plays at
+    /// once (`play`) or waits for GO.
+    fn go_to(&self, scene_id: &str, cue: usize, play: bool) -> Result<(), String> {
         self.change(|runner| {
             let was_paused = runner.is_paused();
-            let at = runner.go_to(scene_id, cue)?;
+            let at = runner.go_to(scene_id, cue, play)?;
             runner.guard_go(Instant::now());
             if was_paused {
                 self.resume_stage();
             }
-            self.shared.restore_stage(runner.show(), at);
-            log::info!("[Playback] Ready at scene {}, cue {}", scene_id, cue + 1);
+            let plays = runner.due_in(Instant::now()).is_some();
+            self.shared.restore_stage(runner.show(), at, plays);
+            log::info!("[Playback] Gone to scene {}, cue {}", scene_id, cue + 1);
             Ok(())
         })
     }
@@ -1112,15 +1128,16 @@ pub fn playback_go_live(
     engine.go_live(show, session);
 }
 
-/// Gets ready for a cue, forward or back: the stage as the cues before it
-/// leave it, and the cue waits for GO.
+/// Goes to a cue, forward or back: the stage as the cues before it leave it,
+/// then the cue plays (`play`) or waits for GO.
 #[tauri::command(async)]
 pub fn playback_go_to(
     scene_id: String,
     cue_index: usize,
+    play: bool,
     engine: State<'_, PlaybackEngine>,
 ) -> Result<(), String> {
-    engine.go_to(&scene_id, cue_index)
+    engine.go_to(&scene_id, cue_index, play)
 }
 
 /// Plays now the cue that counts down, if it still does.
@@ -1543,7 +1560,7 @@ mod tests {
             go(&[light()]),
         ];
         go_live(&engine, show(false, &cues));
-        engine.go_to("s", 1).unwrap();
+        engine.go_to("s", 1, false).unwrap();
         wait_for(&log, "lights 255 in 1s");
         wait_for(&log, "play rain in 1s");
         wait_for(&log, "show-media");
@@ -1551,15 +1568,39 @@ mod tests {
         // The cue itself waits for GO, and not the GO that confirmed the jump.
         engine.go();
         assert_eq!(next_cue(&engine), Some(1));
-        assert!(engine.go_to("s", 9).is_err());
+        assert!(engine.go_to("s", 9, false).is_err());
 
         // Back before everything: dark and silent.
         log.calls.lock().unwrap().clear();
         log.on_stage.lock().unwrap().push("rain".into());
-        engine.go_to("s", 0).unwrap();
+        engine.go_to("s", 0, false).unwrap();
         wait_for(&log, "lights 0 in 1s");
         wait_for(&log, "stop rain in 1s");
         wait_for(&log, "stop-media in 1.0s");
+    }
+
+    #[test]
+    fn going_to_a_cue_can_play_it() {
+        let (engine, log) = engine();
+        let mut dim = light();
+        dim["id"] = "dim".into();
+        dim["transition"]["duration"] = 3.into();
+        let cues = [
+            go(&[light(), looped(sound("rain", "play")), image()]),
+            go(&[dim]),
+            go(&[]),
+        ];
+        go_live(&engine, show(false, &cues));
+        engine.go_to("s", 1, true).unwrap();
+        // What the cue before left, then the lights of this one, only once.
+        wait_for(&log, "play rain in 1s");
+        wait_for(&log, "show-media");
+        wait_for(&log, "lights 255 in 3s");
+        settle();
+        assert!(!has(&log, "lights 255 in 1s"));
+        assert_eq!(next_cue(&engine), Some(2));
+        let current = engine.snapshot().current.unwrap();
+        assert_eq!(current.cue_index, 1);
     }
 
     #[test]
@@ -1574,7 +1615,7 @@ mod tests {
         wait_for(&log, "show-media");
         log.on_stage.lock().unwrap().push("rain".into());
         log.calls.lock().unwrap().clear();
-        engine.go_to("s", 2).unwrap();
+        engine.go_to("s", 2, false).unwrap();
         wait_for(&log, "release rain in 1s");
         settle();
         assert!(!has(&log, "show-media") && !has(&log, "stop-media in 1.0s"));
@@ -1583,7 +1624,7 @@ mod tests {
         engine.stop();
         log.on_stage.lock().unwrap().clear();
         log.calls.lock().unwrap().clear();
-        engine.go_to("s", 2).unwrap();
+        engine.go_to("s", 2, false).unwrap();
         wait_for(&log, "stop-media in 1.0s");
         settle();
         assert!(!has(&log, "open rain") && !has(&log, "show-media"));

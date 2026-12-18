@@ -1,6 +1,6 @@
 import type { CueTrigger, Scene } from "./types"
 
-/** A cue, by its place. `NextCue` in `cues.rs`. */
+/** A cue, by its place. `CueRef` in `cues.rs`. */
 export interface CuePosition {
   sceneId: string
   cueIndex: number

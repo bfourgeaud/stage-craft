@@ -200,7 +200,7 @@ The DMX connection status is always visible in the sidebar. Pick the serial port
 | Key           | Action                                         |
 | ------------- | ---------------------------------------------- |
 | `Space` / `→` | GO                                             |
-| `←`           | Back to the last GO (asks first)               |
+| `←`           | Undo the last GO (asks first)                  |
 | `S`           | Skip the wait                                  |
 | `P`           | Pause / resume                                 |
 | `1` – `9`     | Jump to scene 1 to 9                           |

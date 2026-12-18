@@ -63,7 +63,7 @@ const snapshot = (changes: Partial<PlaybackSnapshot> = {}) =>
     isPlaying: false,
     isPaused: false,
     hasEnded: false,
-    currentSceneId: null,
+    current: null,
     next: null,
     waiting: null,
     go: { kind: "cue" },
@@ -177,9 +177,9 @@ describe("commands to the engine", () => {
   })
 
   it("jumping to a scene during another one asks first", () => {
-    snapshot({ isPlaying: true, currentSceneId: "one" })
+    snapshot({ isPlaying: true, current: { sceneId: "one", cueIndex: 0 } })
     state().requestScene("two")
-    expect(state().jumpRequest).toEqual({ sceneId: "two" })
+    expect(state().jumpRequest).toEqual({ kind: "scene", sceneId: "two" })
     state().cancelJump()
     expect(commands("playback_play")).toHaveLength(0)
 
@@ -201,7 +201,7 @@ describe("commands to the engine", () => {
     expect(commands("playback_go_to")).toHaveLength(0)
     state().confirmJump()
     expect(commands("playback_go_to")).toEqual([
-      ["playback_go_to", { sceneId: "one", cueIndex: 0 }],
+      ["playback_go_to", { sceneId: "one", cueIndex: 0, play: false }],
     ])
     expect(commands("playback_play")).toHaveLength(0)
 
@@ -209,6 +209,16 @@ describe("commands to the engine", () => {
     snapshot({ isPlaying: true, next: { sceneId: "one", cueIndex: 0 } })
     state().requestBack()
     expect(state().jumpRequest).toBeNull()
+  })
+
+  it("plays a cue gone to, once confirmed", () => {
+    snapshot({ isPlaying: true, next: { sceneId: "one", cueIndex: 0 } })
+    state().requestCue("two", 0)
+    expect(commands("playback_go_to")).toHaveLength(0)
+    state().confirmJump()
+    expect(commands("playback_go_to")).toEqual([
+      ["playback_go_to", { sceneId: "two", cueIndex: 0, play: true }],
+    ])
   })
 
   it("skips a wait only while one runs", async () => {
@@ -232,7 +242,7 @@ describe("commands to the engine", () => {
     await state().enterLive()
     await state().enterLive()
     expect(commands("playback_go_to")).toEqual([
-      ["playback_go_to", { sceneId: "two", cueIndex: 3 }],
+      ["playback_go_to", { sceneId: "two", cueIndex: 3, play: false }],
     ])
   })
 
@@ -241,7 +251,7 @@ describe("commands to the engine", () => {
     for (const at of [
       { isPlaying: false, next },
       { isPlaying: true, hasEnded: true },
-      { isPlaying: true, currentSceneId: "one", next },
+      { isPlaying: true, current: { sceneId: "one", cueIndex: 0 }, next },
     ]) {
       snapshot(at)
       state().requestScene("two")
