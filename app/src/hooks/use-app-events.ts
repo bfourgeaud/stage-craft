@@ -1,8 +1,13 @@
 import { Events } from "@/lib/constants"
 import { useDMXHealthStore, useDMXStore } from "@/lib/stores/dmx-store"
 import { errorMessage, notify } from "@/lib/stores/notification-store"
-import { usePlaybackStore } from "@/lib/stores/playback-store"
+import {
+  usePlaybackStore,
+  type PlaybackActionEvent,
+  type PlaybackSnapshot,
+} from "@/lib/stores/playback-store"
 import { useVideoProgressStore } from "./use-audio-progress"
+import { invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import { useEffect } from "react"
 import { z } from "zod"
@@ -80,6 +85,68 @@ const mediaProgressSchema = z.object({
   paused: z.boolean(),
 })
 
+// `cues.rs`, `Snapshot`
+const playbackStateSchema: z.ZodType<PlaybackSnapshot> = z.object({
+  isLive: z.boolean(),
+  isPlaying: z.boolean(),
+  isPaused: z.boolean(),
+  sceneEnded: z.boolean(),
+  currentSceneId: z.string().nullable(),
+  nextSceneId: z.string().nullable(),
+  cueIndex: z.number().nullable(),
+  waiting: z
+    .discriminatedUnion("type", [
+      z.object({ type: z.literal("go") }),
+      z.object({
+        type: z.literal("time"),
+        remainingMs: z.number(),
+        totalMs: z.number(),
+      }),
+    ])
+    .nullable(),
+  go: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("cue") }),
+    z.object({ kind: z.literal("scene"), sceneId: z.string() }),
+    z.object({
+      kind: z.literal("none"),
+      reason: z.enum(["not-live", "paused", "running", "end-of-show"]),
+    }),
+  ]),
+})
+
+const processType = z.enum(["light-preset", "audio", "video"])
+
+// `playback.rs`, `ActionEvent`
+const playbackActionSchema: z.ZodType<PlaybackActionEvent> =
+  z.discriminatedUnion("kind", [
+    z.object({
+      kind: z.literal("started"),
+      actionId: z.string(),
+      type: processType,
+      label: z.string(),
+      mediaId: z.string().nullable(),
+      presetId: z.string().nullable(),
+      playId: z.number().nullable(),
+      volume: z.number(),
+      paused: z.boolean(),
+    }),
+    z.object({
+      kind: z.enum(["paused", "stopped"]),
+      type: processType,
+      mediaId: z.string().nullable(),
+    }),
+    z.object({ kind: z.literal("resumed"), type: processType }),
+    z.object({ kind: z.literal("cleared") }),
+    z.object({
+      kind: z.literal("failed"),
+      actionId: z.string(),
+      type: processType,
+      sceneId: z.string(),
+      cueIndex: z.number(),
+      message: z.string(),
+    }),
+  ])
+
 /**
  * Feeds the status bar with events coming from outside React:
  * - `app-notification` Tauri events, with the payload described by the schema;
@@ -87,6 +154,8 @@ const mediaProgressSchema = z.object({
  * - `dmx-health` Tauri events, with the output measurements;
  * - `audio-ended` (Rust) and `media-ended` (projection window), so a sound or
  *   a video played to its end no longer shows as playing;
+ * - `playback-state` and `playback-action` (Rust): where the show is and what
+ *   its cues do on stage;
  * - promise rejections nobody caught, such as a failed `invoke` during playback.
  */
 export function useAppEvents() {
@@ -136,6 +205,22 @@ export function useAppEvents() {
     subscribe(Events.MEDIA_PROGRESS, mediaProgressSchema, (progress) =>
       useVideoProgressStore.setState({ progress }),
     )
+
+    subscribe(Events.PLAYBACK_STATE, playbackStateSchema, (snapshot) =>
+      usePlaybackStore.getState().applySnapshot(snapshot),
+    )
+    subscribe(Events.PLAYBACK_ACTION, playbackActionSchema, (action) =>
+      usePlaybackStore.getState().applyAction(action),
+    )
+    // The window may have been reloaded while a show runs.
+    invoke("get_playback_state")
+      .then((state) => {
+        const snapshot = playbackStateSchema.parse(state)
+        if (snapshot.isLive || snapshot.isPlaying) {
+          usePlaybackStore.getState().applySnapshot(snapshot)
+        }
+      })
+      .catch((error) => console.warn("No playback state:", error))
 
     const onUnhandledRejection = (event: PromiseRejectionEvent) => {
       notify({

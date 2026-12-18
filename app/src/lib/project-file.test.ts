@@ -1,9 +1,12 @@
+/// <reference types="node" />
 import {
+  CURRENT_SCHEMA_VERSION,
   ProjectFileError,
   parseProjectFile,
   serializeBackup,
   serializeProject,
 } from "@/lib/project-file"
+import type { SceneGraph } from "@/lib/scene-graph"
 import type { Project } from "@/lib/types"
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
@@ -100,15 +103,42 @@ describe.each(FIXTURES)("real project $name", ({ name, version, counts }) => {
   it("is saved in the current format version", () => {
     const { project } = parseProjectFile(text, OTHER_DRIVE)
     const saved = JSON.parse(serializeProject(project, OTHER_DRIVE))
-    expect(saved.schemaVersion).toBe(2)
+    expect(saved.schemaVersion).toBe(CURRENT_SCHEMA_VERSION)
   })
 
-  it("is written back unchanged when nothing was edited", () => {
+  it("keeps everything but its scenes, now made of cues", () => {
     const { project } = parseProjectFile(text, OTHER_DRIVE)
     const saved = JSON.parse(serializeProject(project, OTHER_DRIVE))
     // The only change allowed: older channel groups get the id they lacked.
     const expected = withGroupIdsFrom(saved, structuredClone(raw))
-    expect(saved).toEqual({ ...expected, schemaVersion: 2 })
+    expect(saved).toEqual({
+      ...expected,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      scenes: project.scenes,
+    })
+  })
+
+  it("converts every node that does something to an action", () => {
+    const { project, conversion } = parseProjectFile(text, OTHER_DRIVE)
+    expect(conversion?.notes).toEqual([])
+    const graphs = raw.scenes as SceneGraph[]
+    project.scenes.forEach((scene, i) => {
+      const { id, name, nodes } = graphs[i]
+      expect(scene).toMatchObject({ id, name })
+      const actions = scene.cues.flatMap((cue) => cue.actions)
+      const played = nodes.filter(
+        ({ data }) => !["start", "delay", "trigger"].includes(data.type),
+      )
+      expect(new Set(actions.map((a) => a.id))).toEqual(
+        new Set(played.map((n) => n.id)),
+      )
+      for (const action of actions) {
+        const { label: _, ...settings } = played.find(
+          (n) => n.id === action.id,
+        )!.data
+        expect(action).toMatchObject(settings)
+      }
+    })
   })
 
   it("gives back the same project after save → load", () => {
@@ -119,6 +149,8 @@ describe.each(FIXTURES)("real project $name", ({ name, version, counts }) => {
     )
     expect(reloaded.project).toEqual(project)
     expect(reloaded.warnings).toEqual([])
+    // Converted once: a file with cues is opened as it is.
+    expect(reloaded.conversion).toBeUndefined()
   })
 
   it("is stable over several save → load cycles", () => {
@@ -248,8 +280,8 @@ describe("files that cannot be opened", () => {
     )
   })
 
-  it("names the scene and node holding an invalid value", () => {
-    const project = passeport() as unknown as Project
+  it("names the scene and node holding an invalid value in an older file", () => {
+    const project = passeport() as unknown as { scenes: SceneGraph[] }
     const scene = project.scenes.find((s) =>
       s.nodes.some((n) => n.data.type === "audio"),
     )!
@@ -264,19 +296,42 @@ describe("files that cannot be opened", () => {
     expect(error.details).toContain(`node "${node.data.label}"`)
     expect(error.details).toContain("must be at most 1, but is 3")
   })
+
+  it("names the scene and cue holding an invalid value", () => {
+    const { project } = parseProjectFile(
+      readFixture("Passeport.theatre"),
+      OTHER_DRIVE,
+    )
+    const scene = project.scenes.find((s) => s.name === "Hopital 1")!
+    const actions = scene.cues[0].actions
+    const index = actions.findIndex((a) => a.type === "audio")
+    ;(actions[index] as { volume: number }).volume = 3
+
+    const error = expectFileError(
+      () =>
+        parseProjectFile(serializeProject(project, OTHER_DRIVE), OTHER_DRIVE),
+      /1 invalid value/,
+    )
+    expect(error.details).toBe(
+      `Scene "Hopital 1", cue 1, action ${index + 1}: volume must be at most 1, but is 3`,
+    )
+  })
 })
 
 describe("broken references", () => {
   it("are reported without preventing the project from opening", () => {
-    const project = JSON.parse(readFixture("Passeport.theatre")) as Project
+    const project = JSON.parse(readFixture("Passeport.theatre")) as Omit<
+      Project,
+      "scenes"
+    > & { scenes: SceneGraph[] }
     const used = project.scenes
       .flatMap((scene) => scene.nodes)
       .find((node) => node.data.type === "light-preset")!
-    const presetId = (used.data as { presetId: string }).presetId
+    const { presetId } = used.data as { presetId: string }
     project.presets = project.presets.filter((p) => p.id !== presetId)
 
     const { warnings } = parseProjectFile(JSON.stringify(project), OTHER_DRIVE)
     expect(warnings.length).toBeGreaterThan(0)
-    expect(warnings[0]).toMatch(/uses a preset that no longer exists/)
+    expect(warnings[0]).toMatch(/cue 1 uses a preset that no longer exists/)
   })
 })

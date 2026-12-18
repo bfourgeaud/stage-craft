@@ -41,6 +41,10 @@ export enum Events {
   MEDIA_PROGRESS = "media-progress",
   /** Rust → main window: a sound ended (`audio.rs`, `AudioEnded`). */
   AUDIO_ENDED = "audio-ended",
+  /** Rust → main window: where the show is (`cues.rs`, `Snapshot`). */
+  PLAYBACK_STATE = "playback-state",
+  /** Rust → main window: what a cue did (`playback.rs`, `ActionEvent`). */
+  PLAYBACK_ACTION = "playback-action",
   PROJECTION_READY = "projection-ready",
   SET_MEDIA_VOLUME = "set-media-volume",
   APP_NOTIFICATION = "app-notification",

@@ -5,7 +5,7 @@ import { z } from "zod"
 // Objects are "loose": a field this version does not know about (one written by
 // a newer version, or a legacy one) is kept and saved back rather than dropped.
 
-const transition = z.looseObject({
+export const transition = z.looseObject({
   duration: z.number().min(0),
   easing: z.enum(["linear", "ease-in", "ease-out", "ease-in-out"]),
 })
@@ -79,16 +79,18 @@ const mediaAsset = z.looseObject({
 const volume = z.number().min(0).max(1)
 const mediaAction = z.enum(["play", "pause", "stop"])
 
-const nodeData = z.discriminatedUnion("type", [
+const cueAction = z.discriminatedUnion("type", [
   z.looseObject({
     type: z.literal("light-preset"),
-    label: z.string(),
+    id: z.string(),
+    label: z.string().optional(),
     presetId: z.string().optional(),
     transition: transition.optional(),
   }),
   z.looseObject({
     type: z.literal("audio"),
-    label: z.string(),
+    id: z.string(),
+    label: z.string().optional(),
     assetId: z.string().optional(),
     volume,
     loop: z.boolean(),
@@ -97,7 +99,8 @@ const nodeData = z.discriminatedUnion("type", [
   }),
   z.looseObject({
     type: z.literal("video"),
-    label: z.string(),
+    id: z.string(),
+    label: z.string().optional(),
     mode: z.enum(["video", "image", "color"]).optional(),
     assetId: z.string().optional(),
     color: z.string().optional(),
@@ -106,63 +109,27 @@ const nodeData = z.discriminatedUnion("type", [
     action: mediaAction,
     transition: transition.optional(),
   }),
-  z.looseObject({
-    type: z.literal("delay"),
-    label: z.string(),
-    duration: z.number().min(0),
-  }),
-  z.looseObject({
-    type: z.literal("trigger"),
-    label: z.string(),
-    helpText: z.string().optional(),
-  }),
-  z.looseObject({
-    type: z.literal("start"),
-    label: z.string(),
-    autoFollow: z.boolean(),
-    stopMedia: z.boolean(),
-    instructions: z.string().optional(),
-  }),
 ])
 
-const sceneNode = z
-  .looseObject({
-    id: z.string(),
-    type: z.enum([
-      "light-preset",
-      "audio",
-      "video",
-      "delay",
-      "trigger",
-      "start",
-    ]),
-    position: z.looseObject({ x: z.number(), y: z.number() }),
-    data: nodeData,
-  })
-  .refine((node) => node.type === node.data.type, {
-    path: ["data", "type"],
-    message: "does not match the type of the node",
-  })
+const cueTrigger = z.discriminatedUnion("type", [
+  z.looseObject({ type: z.literal("go"), line: z.string().optional() }),
+  z.looseObject({ type: z.literal("follow"), delay: z.number().min(0) }),
+])
 
-// React Flow leaves null handles on connections that have no named handle.
-const edgeHandle = z
-  .string()
-  .nullish()
-  .transform((handle) => handle ?? undefined)
-
-const sceneEdge = z.looseObject({
+const cue = z.looseObject({
   id: z.string(),
-  source: z.string(),
-  target: z.string(),
-  sourceHandle: edgeHandle,
-  targetHandle: edgeHandle,
+  label: z.string().optional(),
+  trigger: cueTrigger,
+  actions: z.array(cueAction),
 })
 
 const scene = z.looseObject({
   id: z.string(),
   name: z.string(),
-  nodes: z.array(sceneNode),
-  edges: z.array(sceneEdge),
+  autoFollow: z.boolean(),
+  stopMedia: z.boolean(),
+  instructions: z.string().optional(),
+  cues: z.array(cue),
 })
 
 const timestamp = z.string().default(() => new Date().toISOString())

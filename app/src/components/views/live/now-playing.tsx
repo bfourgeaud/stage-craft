@@ -16,12 +16,7 @@ import {
   usePlaybackStore,
 } from "@/lib/stores/playback-store"
 import { useProjectStore } from "@/lib/stores/project-store"
-import type {
-  ActiveProcess,
-  LightPresetData,
-  MediaAsset,
-  VideoData,
-} from "@/lib/types"
+import type { ActiveProcess, MediaAsset } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import {
   Activity,
@@ -100,7 +95,7 @@ export function NowPlaying() {
                 {sounds.length > 0 ? (
                   sounds.map((p) => (
                     <SoundRow
-                      key={p.playId ?? p.nodeId}
+                      key={p.playId ?? p.actionId}
                       process={p}
                       progress={
                         p.playId !== undefined
@@ -152,13 +147,9 @@ function useAsset(id: string | undefined) {
 }
 
 function LightRow({ process }: { process: ActiveProcess }) {
-  const label = useProjectStore((s) => {
-    const node = s.project?.scenes
-      .flatMap((scene) => scene.nodes)
-      .find((n) => n.id === process.nodeId)
-    const presetId = (node?.data as LightPresetData | undefined)?.presetId
-    return s.project?.presets.find((p) => p.id === presetId)?.label
-  })
+  const label = useProjectStore(
+    (s) => s.project?.presets.find((p) => p.id === process.presetId)?.label,
+  )
   return (
     <p className="rounded-md bg-muted/40 px-3 py-2 text-sm font-medium">
       {label ?? process.label}
@@ -275,10 +266,11 @@ function ProjectionPreview({ process }: { process?: ActiveProcess }) {
 function useCueColour(process?: ActiveProcess) {
   return useProjectStore((s) => {
     if (!process || process.mediaId) return undefined
-    const node = s.project?.scenes
-      .flatMap((scene) => scene.nodes)
-      .find((n) => n.id === process.nodeId)
-    return (node?.data as VideoData | undefined)?.color
+    const action = s.project?.scenes
+      .flatMap((scene) => scene.cues)
+      .flatMap((cue) => cue.actions)
+      .find((a) => a.id === process.actionId)
+    return action?.type === "video" ? action.color : undefined
   })
 }
 

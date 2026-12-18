@@ -209,10 +209,8 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
       }
       problems.push(...findBrokenReferences(project))
       for (const scene of project.scenes) {
-        if (!scene.nodes.some((node) => node.type === "start")) {
-          problems.push(
-            `Scene "${scene.name}" has no Start node and cannot be played.`,
-          )
+        if (scene.cues.length === 0) {
+          problems.push(`Scene "${scene.name}" has no cue: it plays nothing.`)
         }
       }
       problems.push(...dmxProblems())
@@ -407,7 +405,7 @@ export const useLivePrepStore = create<LivePrepState>()((set, get) => ({
   confirm: () => {
     currentRun++
     set({ phase: "idle" })
-    usePlaybackStore.setState({ isLive: true })
+    void usePlaybackStore.getState().enterLive()
   },
 
   cancel: () => {

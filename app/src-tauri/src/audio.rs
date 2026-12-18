@@ -360,8 +360,105 @@ pub fn spawn_end_watcher(app: AppHandle) {
     }
 }
 
-/// Plays a sound and returns the id of this playback, sent back in its
-/// `audio-ended` event.
+impl AudioHandler {
+    /// Moves on at every `stop_all`; see `play`.
+    pub fn stop_generation(&self) -> u64 {
+        self.stop_generation.load(Ordering::SeqCst)
+    }
+
+    /// Plays a sound and returns the id of this playback, sent back in its
+    /// `audio-ended` event. Silent if `stop_all` was called since `generation`.
+    /// Opens the file: can take time on a slow share.
+    pub fn play(
+        &self,
+        asset_id: String,
+        path: &str,
+        volume: f32,
+        loop_asset: bool,
+        generation: u64,
+    ) -> Result<u64, String> {
+        let Some(output) = &self.output else {
+            return Err(NO_OUTPUT.to_string());
+        };
+        let play_id = self.next_play_id.fetch_add(1, Ordering::Relaxed);
+        // Ordre des verrous : `master_volume` est lu (et relâché) AVANT de prendre
+        // `players`, comme dans `set_volume_audio`. `set_master_volume` les prend dans
+        // l'ordre master_volume -> players : les prendre à l'envers ici pourrait bloquer.
+        let master = *lock_or_recover(&self.master_volume);
+        let preloaded = lock_or_recover(&self.preloaded).get(path).cloned();
+
+        // Opened and decoded without holding `players`, so stop and pause stay instant.
+        let (player, duration) = match preloaded {
+            Some(bytes) => start_player(
+                &output.mixer,
+                memory_decoder(bytes, path)?,
+                volume * master,
+                loop_asset,
+            ),
+            None => start_player(
+                &output.mixer,
+                file_decoder(path)?,
+                volume * master,
+                loop_asset,
+            ),
+        };
+
+        let new_player = AudioPlayer {
+            player,
+            base_volume: volume,
+            play_id,
+            duration,
+        };
+        let replaced = {
+            let mut players = lock_or_recover(&self.players);
+            if self.stop_generation() != generation {
+                new_player.player.stop();
+                drop(players);
+                // Never shown as playing: the UI may have listed it already.
+                self.report_ended(vec![ended(asset_id, &new_player, AudioEndReason::Stopped)]);
+                return Ok(play_id);
+            }
+            // Arrêter le son précédent avec le même ID s'il existe
+            let replaced = players.remove(&asset_id).map(|old| {
+                old.player.stop();
+                ended(asset_id.clone(), &old, AudioEndReason::Stopped)
+            });
+            players.insert(asset_id, new_player);
+            replaced
+        };
+        self.report_ended(replaced.into_iter().collect());
+
+        Ok(play_id)
+    }
+
+    /// `None`: every sound.
+    pub fn pause(&self, asset_id: Option<&str>) {
+        self.each(asset_id, |p| p.player.pause());
+    }
+
+    /// `None`: every sound.
+    pub fn resume(&self, asset_id: Option<&str>) {
+        self.each(asset_id, |p| p.player.play());
+    }
+
+    fn each(&self, asset_id: Option<&str>, act: impl Fn(&AudioPlayer)) {
+        let players = lock_or_recover(&self.players);
+        players
+            .iter()
+            .filter(|(id, _)| asset_id.is_none_or(|wanted| wanted == id.as_str()))
+            .for_each(|(_, player)| act(player));
+    }
+
+    pub fn stop(&self, asset_id: &str) {
+        let stopped = lock_or_recover(&self.players).remove(asset_id).map(|p| {
+            p.player.stop();
+            ended(asset_id.to_string(), &p, AudioEndReason::Stopped)
+        });
+        self.report_ended(stopped.into_iter().collect());
+    }
+}
+
+/// Plays a sound by hand, outside the cues.
 // `async`: a synchronous command runs on the main thread, and opening a file on
 // a slow share would hold back every other command, including the stops.
 #[tauri::command(async)]
@@ -372,59 +469,8 @@ pub fn play_audio(
     loop_asset: bool,
     state: State<'_, AudioHandler>,
 ) -> Result<u64, String> {
-    let Some(output) = &state.output else {
-        return Err(NO_OUTPUT.to_string());
-    };
-    let play_id = state.next_play_id.fetch_add(1, Ordering::Relaxed);
-    let generation = state.stop_generation.load(Ordering::SeqCst);
-    // Ordre des verrous : `master_volume` est lu (et relâché) AVANT de prendre
-    // `players`, comme dans `set_volume_audio`. `set_master_volume` les prend dans
-    // l'ordre master_volume -> players : les prendre à l'envers ici pourrait bloquer.
-    let master = *lock_or_recover(&state.master_volume);
-    let preloaded = lock_or_recover(&state.preloaded).get(&path).cloned();
-
-    // Opened and decoded without holding `players`, so stop and pause stay instant.
-    let (player, duration) = match preloaded {
-        Some(bytes) => start_player(
-            &output.mixer,
-            memory_decoder(bytes, &path)?,
-            volume * master,
-            loop_asset,
-        ),
-        None => start_player(
-            &output.mixer,
-            file_decoder(&path)?,
-            volume * master,
-            loop_asset,
-        ),
-    };
-
-    let new_player = AudioPlayer {
-        player,
-        base_volume: volume,
-        play_id,
-        duration,
-    };
-    let replaced = {
-        let mut players = lock_or_recover(&state.players);
-        if state.stop_generation.load(Ordering::SeqCst) != generation {
-            new_player.player.stop();
-            drop(players);
-            // Never shown as playing: the UI may have listed it already.
-            state.report_ended(vec![ended(asset_id, &new_player, AudioEndReason::Stopped)]);
-            return Ok(play_id);
-        }
-        // Arrêter le son précédent avec le même ID s'il existe
-        let replaced = players.remove(&asset_id).map(|old| {
-            old.player.stop();
-            ended(asset_id.clone(), &old, AudioEndReason::Stopped)
-        });
-        players.insert(asset_id, new_player);
-        replaced
-    };
-    state.report_ended(replaced.into_iter().collect());
-
-    Ok(play_id)
+    let generation = state.stop_generation();
+    state.play(asset_id, &path, volume, loop_asset, generation)
 }
 
 /// Position of every sound playing, for the progress bars of the live view.
@@ -485,43 +531,17 @@ pub fn fade_out_audio(asset_id: String, duration_ms: u64, app: AppHandle) {
 
 #[tauri::command]
 pub fn stop_audio(asset_id: String, state: State<'_, AudioHandler>) {
-    let stopped = lock_or_recover(&state.players).remove(&asset_id).map(|p| {
-        p.player.stop();
-        ended(asset_id, &p, AudioEndReason::Stopped)
-    });
-    state.report_ended(stopped.into_iter().collect());
+    state.stop(&asset_id);
 }
 
 #[tauri::command]
 pub fn pause_audio(asset_id: String, state: State<'_, AudioHandler>) {
-    let players = lock_or_recover(&state.players);
-    if let Some(p) = players.get(&asset_id) {
-        p.player.pause();
-    }
-}
-
-#[tauri::command]
-pub fn pause_all_audio(state: State<'_, AudioHandler>) {
-    let players = lock_or_recover(&state.players);
-    for p in players.values() {
-        p.player.pause();
-    }
+    state.pause(Some(&asset_id));
 }
 
 #[tauri::command]
 pub fn resume_audio(asset_id: String, state: State<'_, AudioHandler>) {
-    let players = lock_or_recover(&state.players);
-    if let Some(p) = players.get(&asset_id) {
-        p.player.play();
-    }
-}
-
-#[tauri::command]
-pub fn resume_all_audio(state: State<'_, AudioHandler>) {
-    let players = lock_or_recover(&state.players);
-    for p in players.values() {
-        p.player.play();
-    }
+    state.resume(Some(&asset_id));
 }
 
 impl AudioHandler {
@@ -540,11 +560,6 @@ impl AudioHandler {
         };
         self.report_ended(stopped);
     }
-}
-
-#[tauri::command]
-pub fn stop_all_audio(state: State<'_, AudioHandler>) {
-    state.stop_all();
 }
 
 #[tauri::command]
