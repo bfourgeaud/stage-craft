@@ -48,8 +48,8 @@ export interface PlaybackSnapshot {
   isPaused: boolean
   /** Every cue has played: those of the show, or of the scene tried out. */
   hasEnded: boolean
-  /** The scene on stage: that of the last cue played. */
-  currentSceneId: string | null
+  /** The cue on stage: the last one played. */
+  current: CuePosition | null
   /** The cue that plays next, maybe in another scene. */
   next: CuePosition | null
   waiting: Waiting | null
@@ -105,6 +105,15 @@ export interface Levels extends Masters {
   currentSound: { assetId: string; volume: number } | null
 }
 
+/**
+ * - `scene`: its first cue plays, and sounds and projection go on;
+ * - `cue`: it plays, on the stage as the cues before it leave it;
+ * - `back`: the same stage, but the cue waits for GO: the last GO is undone.
+ */
+export type JumpRequest =
+  | { kind: "scene"; sceneId: string }
+  | { kind: "cue" | "back"; sceneId: string; cueIndex: number }
+
 interface PlaybackState extends PlaybackSnapshot {
   /** When `waiting` was received (`performance.now()`), for the countdown. */
   waitingSince: number
@@ -115,11 +124,8 @@ interface PlaybackState extends PlaybackSnapshot {
     resolve: (monitor: MonitorDescriptor | undefined) => void
   } | null
 
-  /**
-   * A jump waiting for a confirmation: to a scene, or with `cueIndex` to one
-   * of its cues.
-   */
-  jumpRequest: { sceneId: string; cueIndex?: number } | null
+  /** A jump waiting for a confirmation. */
+  jumpRequest: JumpRequest | null
 
   /** Where the live starts, after a crash (`live-resume.ts`). */
   resumePoint: CuePosition | null
@@ -153,7 +159,11 @@ interface PlaybackState extends PlaybackSnapshot {
    * Puts the stage as it is just before a cue, which then waits for GO. The
    * number of cues stands for the end of the scene.
    */
-  goToCue: (sceneId: string, cueIndex: number) => Promise<void>
+  goToCue: (
+    sceneId: string,
+    cueIndex: number,
+    options: { play: boolean },
+  ) => Promise<void>
   /** Plays now the cue that counts down. */
   skipWait: () => Promise<void>
   /** Blackout, sounds and projection stopped in Rust, then the playback state. */
@@ -189,7 +199,7 @@ const IDLE: PlaybackSnapshot = {
   isPlaying: false,
   isPaused: false,
   hasEnded: false,
-  currentSceneId: null,
+  current: null,
   next: null,
   waiting: null,
   go: { kind: "none", reason: "not-live" },
@@ -352,7 +362,10 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
           get().setMasterLight(resumeMasters.light)
           await get().setMasterVolume(resumeMasters.sound)
         }
-        await get().goToCue(resumePoint.sceneId, resumePoint.cueIndex)
+        // The operator starts the show again.
+        await get().goToCue(resumePoint.sceneId, resumePoint.cueIndex, {
+          play: false,
+        })
       }
     },
 
@@ -388,8 +401,8 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
 
     goNext: async () => void (await engine("playback_go")),
 
-    goToCue: async (sceneId, cueIndex) =>
-      void (await engine("playback_go_to", { sceneId, cueIndex })),
+    goToCue: async (sceneId, cueIndex, { play }) =>
+      void (await engine("playback_go_to", { sceneId, cueIndex, play })),
 
     skipWait: async () => {
       const { next, waiting } = get()
@@ -489,27 +502,32 @@ export const usePlaybackStore = create<PlaybackState>((set, get) => {
     requestScene: (sceneId) => {
       const { isPlaying, hasEnded, next } = get()
       const isNext = next?.sceneId === sceneId && next.cueIndex === 0
-      if (isPlaying && !hasEnded && !isNext) set({ jumpRequest: { sceneId } })
-      else void get().play(sceneId)
+      if (isPlaying && !hasEnded && !isNext) {
+        set({ jumpRequest: { kind: "scene", sceneId } })
+      } else void get().play(sceneId)
     },
 
     requestCue: (sceneId, cueIndex) =>
-      set({ jumpRequest: { sceneId, cueIndex } }),
+      set({ jumpRequest: { kind: "cue", sceneId, cueIndex } }),
 
     requestBack: () => {
       const { isPlaying, next } = get()
       const scenes = useProjectStore.getState().project?.scenes
       if (!scenes || !isPlaying) return
       const target = previousGo(scenes, next)
-      if (target) get().requestCue(target.sceneId, target.cueIndex)
+      if (target) set({ jumpRequest: { kind: "back", ...target } })
     },
 
     confirmJump: () => {
       const request = get().jumpRequest
       set({ jumpRequest: null })
       if (!request) return
-      if (request.cueIndex === undefined) void get().play(request.sceneId)
-      else void get().goToCue(request.sceneId, request.cueIndex)
+      if (request.kind === "scene") void get().play(request.sceneId)
+      else {
+        void get().goToCue(request.sceneId, request.cueIndex, {
+          play: request.kind === "cue",
+        })
+      }
     },
 
     cancelJump: () => set({ jumpRequest: null }),

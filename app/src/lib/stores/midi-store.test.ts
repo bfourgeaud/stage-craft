@@ -64,6 +64,7 @@ describe("back, from a controller", () => {
   it("asks first, and a second press confirms", () => {
     handleMidiRequest({ type: "back" })
     expect(usePlaybackStore.getState().jumpRequest).toEqual({
+      kind: "back",
       sceneId: "s",
       cueIndex: 0,
     })
@@ -73,7 +74,7 @@ describe("back, from a controller", () => {
     expect(goToCue).not.toHaveBeenCalled()
     vi.advanceTimersByTime(1000)
     handleMidiRequest({ type: "back" })
-    expect(goToCue).toHaveBeenCalledWith("s", 0)
+    expect(goToCue).toHaveBeenCalledWith("s", 0, { play: false })
     expect(usePlaybackStore.getState().jumpRequest).toBeNull()
   })
 

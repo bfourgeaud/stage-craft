@@ -12,6 +12,7 @@ import { useEffect, useRef, type ReactNode } from "react"
 export function FillScrollArea({
   children,
   centerOn,
+  keepAtTop,
 }: {
   children: ReactNode
   /**
@@ -19,6 +20,11 @@ export function FillScrollArea({
    * it changes, e.g. the scene playing, so the scenes before and after show.
    */
   centerOn?: string | null
+  /**
+   * Brings the element to the top instead, this far from it (in pixels), so
+   * that what follows shows even in a low area.
+   */
+  keepAtTop?: number
 }) {
   const wrapper = useRef<HTMLDivElement>(null)
 
@@ -35,10 +41,11 @@ export function FillScrollArea({
       viewport.getBoundingClientRect().top +
       viewport.scrollTop
     viewport.scrollTo({
-      top: top - (viewport.clientHeight - target.offsetHeight) / 2,
+      top:
+        top - (keepAtTop ?? (viewport.clientHeight - target.offsetHeight) / 2),
       behavior: "smooth",
     })
-  }, [centerOn])
+  }, [centerOn, keepAtTop])
 
   return (
     <div ref={wrapper} className="absolute inset-0">

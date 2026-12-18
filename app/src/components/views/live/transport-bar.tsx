@@ -97,7 +97,7 @@ export function TransportBar({ info }: { info: LiveInfo }) {
         variant="outline"
         onClick={requestBack}
         disabled={!canGoBack}
-        title="Back to the last GO"
+        title="Undo the last GO: the stage as before it, and its cue waits for GO"
       >
         <Undo2 />
         Back

@@ -92,16 +92,11 @@ function DmxStatus() {
 
 function ActivityStatus() {
   const tasks = useActivityStore((s) => s.tasks)
-  const {
-    isLive,
-    isPlaying,
-    isPaused,
-    currentSceneId,
-    waiting,
-    activeProcesses,
-  } = usePlaybackStore()
+  const { isLive, isPlaying, isPaused, current, waiting, activeProcesses } =
+    usePlaybackStore()
   const sceneName = useProjectStore(
-    (s) => s.project?.scenes.find((scene) => scene.id === currentSceneId)?.name,
+    (s) =>
+      s.project?.scenes.find((scene) => scene.id === current?.sceneId)?.name,
   )
 
   let icon = <Check />
