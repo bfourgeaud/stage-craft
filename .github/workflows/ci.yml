@@ -10,7 +10,9 @@
 # did not change.
 #
 # On a push to `main` that changes the app, the `release` job then builds the
-# Windows installer and publishes it as a GitHub pre-release.
+# Windows installer, publishes it as a GitHub pre-release and offers it to the
+# apps that follow the pre-release channel. A stable version is published by
+# hand: "Run workflow" on `main`, with "stable" as the release.
 
 name: CI
 
@@ -19,6 +21,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Version to publish once the checks pass (only from main)
+        type: choice
+        options: [none, prerelease, stable]
+        default: none
 
 permissions:
   contents: read
@@ -315,20 +323,31 @@ jobs:
           path: ${{ env.OUT }}/
 
   # ---------------------------------------------------------------------------
-  # Release: Windows installer published as a GitHub pre-release
+  # Release: signed Windows installer, and the update manifests of the channels
   # ---------------------------------------------------------------------------
-  # Runs only on a push to `main` that changed the app, and only if all the
-  # app checks above passed (firmware and hardware results do not block it).
+  # Runs on a push to `main` that changed the app (pre-release), or when asked
+  # for by hand, and only if all the app checks above passed (firmware and
+  # hardware results do not block it).
   release:
     name: Release (Windows installer)
     needs: [changes, frontend, rust-fmt, rust]
     if: >-
-      github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' &&
-      needs.changes.outputs.app == 'true'
+      github.ref == 'refs/heads/main' && (
+        (github.event_name == 'push' && needs.changes.outputs.app == 'true') ||
+        (github.event_name == 'workflow_dispatch' && inputs.release != 'none')
+      )
     runs-on: windows-latest
+    # One at a time: each one reads the published versions, then changes them.
+    concurrency:
+      group: release
+      cancel-in-progress: false
     permissions:
       contents: write # create the tag and the release
+    defaults:
+      run:
+        shell: bash
+    env:
+      CHANNEL: ${{ github.event_name == 'workflow_dispatch' && inputs.release || 'prerelease' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -342,6 +361,29 @@ jobs:
           cache: pnpm
           cache-dependency-path: app/pnpm-lock.yaml
 
+      # Only in this job, not committed: VERSION stays the version to come.
+      - name: Set the version of this build
+        id: version
+        run: |
+          version=$(node scripts/release.mjs version "$CHANNEL" "$GITHUB_RUN_NUMBER")
+          node scripts/version.mjs set "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # Without the signing key, the installer is still published, but the
+      # installed apps cannot update to it.
+      - name: Check the signing key
+        id: signing
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          pubkey=$(node -p 'require("./app/src-tauri/tauri.conf.json").plugins.updater.pubkey')
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && [ -n "$pubkey" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "args=--config src-tauri/tauri.updater.conf.json" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No signing key: this version will not be offered as an update."
+          fi
+
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
@@ -354,28 +396,47 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # Builds the release exe and the NSIS installer (StageCraft_<version>_x64-setup.exe),
-      # then creates the tag and the pre-release and uploads the installer.
-      # Only NSIS is built: an MSI cannot be reinstalled over the same version,
-      # and every build here shares the version from tauri.conf.json.
+      # then creates the tag and the release and uploads the installer.
+      # Only NSIS is built: an MSI does not accept the version of a pre-release.
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: app
           tauriScript: pnpm tauri
-          args: --bundles nsis
-          tagName: app-v__VERSION__-build.${{ github.run_number }}
-          releaseName: StageCraft __VERSION__ (build ${{ github.run_number }})
+          args: --bundles nsis ${{ steps.signing.outputs.args }}
+          tagName: app-v${{ steps.version.outputs.version }}
+          releaseName: StageCraft ${{ steps.version.outputs.version }}
           releaseCommitish: ${{ github.sha }}
+          generateReleaseNotes: true
           releaseBody: |
-            Automatic build from `main`, commit ${{ github.sha }}.
+            ${{ env.CHANNEL == 'stable' && 'Stable version.' || '**Pre-release**, built automatically from `main`. Test it before using it for a show.' }}
 
-            > ${{ github.event.head_commit.message }}
-
-            **Pre-release, not signed.** Windows SmartScreen will warn on install
-            ("More info" → "Run anyway"). Test it before using it for a show.
-          prerelease: true
+            First install: Windows SmartScreen warns, because the installer has
+            no Windows certificate ("More info" → "Run anyway").
+          prerelease: ${{ env.CHANNEL != 'stable' }}
           releaseDraft: false
+          # The app reads the manifests written below, one per channel.
+          uploadUpdaterJson: false
+          uploadUpdaterSignatures: false
+
+      # Last step: a version is only offered once its installer is online.
+      # `updates` is a fixed release that only holds the manifests. It is a
+      # pre-release so that GitHub never shows it as the latest version.
+      - name: Offer this version to the installed apps
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          node scripts/release.mjs manifest "$VERSION" \
+            app/src-tauri/target/release/bundle/nsis manifests
+          gh release view updates > /dev/null 2>&1 || gh release create updates \
+            --prerelease --target "$GITHUB_SHA" --title "Update channels" \
+            --notes "Read by StageCraft to look for updates. Nothing to download here."
+          gh release upload updates manifests/*.json --clobber
 
   # ---------------------------------------------------------------------------
   # Single status for branch protection
