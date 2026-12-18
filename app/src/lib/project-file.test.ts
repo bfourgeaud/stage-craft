@@ -11,9 +11,8 @@ import type { Project } from "@/lib/types"
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 
-// The two real shows kept as fixtures: Passeport is a version 2 file with its
-// media on a network share, PTLHQM a version 1 file (no `schemaVersion`) with
-// its media on the C: drive.
+// Two made-up shows in the old formats: demo-v2 has its media on a network
+// share, demo-v1 (no `schemaVersion`) has them on the C: drive.
 const readFixture = (name: string) =>
   readFileSync(
     new URL(`../../tests/fixtures/${name}`, import.meta.url),
@@ -22,7 +21,7 @@ const readFixture = (name: string) =>
 
 const FIXTURES = [
   {
-    name: "Passeport.theatre",
+    name: "demo-v2.theatre",
     version: 2,
     counts: { fixtures: 3, presets: 11, scenes: 9, mediaAssets: 32 },
     cueList: [
@@ -38,7 +37,7 @@ const FIXTURES = [
     ],
   },
   {
-    name: "PTLHQM.theatre",
+    name: "demo-v1.theatre",
     version: 1,
     counts: { fixtures: 3, presets: 2, scenes: 4, mediaAssets: 4 },
     cueList: ["go:2 line:2", "line:0 +5:1", "line:2", "+0:1 go:1"],
@@ -90,7 +89,7 @@ const localUrls = (project: Project) =>
     .map((asset) => asset.url)
 
 describe.each(FIXTURES)(
-  "real project $name",
+  "project $name",
   ({ name, version, counts, cueList }) => {
     const text = readFixture(name)
     const raw = JSON.parse(text) as Record<string, unknown>
@@ -213,11 +212,11 @@ describe.each(FIXTURES)(
   },
 )
 
-describe("media paths of a real project", () => {
-  // PTLHQM's media are under C:\Users\Benjamin (Music, Videos, Pictures).
-  const text = readFixture("PTLHQM.theatre")
+describe("media paths of a project", () => {
+  // The media of demo-v1 are under C:\Users\Demo (Music, Videos, Pictures).
+  const text = readFixture("demo-v1.theatre")
   const original = localUrls(parseProjectFile(text, OTHER_DRIVE).project)
-  const showPath = "C:\\Users\\Benjamin\\Shows\\PTLHQM.theatre"
+  const showPath = "C:\\Users\\Demo\\Shows\\demo-v1.theatre"
 
   it("are relative to the project in the file", () => {
     const { project } = parseProjectFile(text, showPath)
@@ -243,36 +242,34 @@ describe("media paths of a real project", () => {
   it("follow the project when the whole folder is moved", () => {
     const { project } = parseProjectFile(text, showPath)
     const saved = serializeProject(project, showPath)
-    // The C:\Users\Benjamin folder copied as is to E:\Backup\Benjamin.
+    // The C:\Users\Demo folder copied as is to E:\Backup\Demo.
     const moved = parseProjectFile(
       saved,
-      "E:\\Backup\\Benjamin\\Shows\\PTLHQM.theatre",
+      "E:\\Backup\\Demo\\Shows\\demo-v1.theatre",
     )
     expect(localUrls(moved.project)).toEqual(
-      original.map((url) =>
-        url.replace("C:\\Users\\Benjamin", "E:\\Backup\\Benjamin"),
-      ),
+      original.map((url) => url.replace("C:\\Users\\Demo", "E:\\Backup\\Demo")),
     )
   })
 
   it("stay absolute on a network share", () => {
     const { project } = parseProjectFile(
-      readFixture("Passeport.theatre"),
+      readFixture("demo-v2.theatre"),
       OTHER_DRIVE,
     )
     const saved = JSON.parse(serializeProject(project, OTHER_DRIVE)) as Project
     for (const url of localUrls(saved)) {
-      expect(url).toMatch(/^\\\\truenas\.home\\/)
+      expect(url).toMatch(/^\\\\nas\.example\\/)
     }
   })
 })
 
 describe("files that cannot be opened", () => {
-  const passeport = () =>
-    JSON.parse(readFixture("Passeport.theatre")) as Record<string, unknown>
+  const demo = () =>
+    JSON.parse(readFixture("demo-v2.theatre")) as Record<string, unknown>
 
   it("accepts a UTF-8 byte order mark", () => {
-    const text = "\uFEFF" + readFixture("PTLHQM.theatre")
+    const text = "\uFEFF" + readFixture("demo-v1.theatre")
     expect(() => parseProjectFile(text, OTHER_DRIVE)).not.toThrow()
   })
 
@@ -281,7 +278,7 @@ describe("files that cannot be opened", () => {
   })
 
   it("rejects a file cut in the middle of a save", () => {
-    const text = readFixture("Passeport.theatre")
+    const text = readFixture("demo-v2.theatre")
     expectFileError(
       () => parseProjectFile(text.slice(0, text.length / 2), OTHER_DRIVE),
       /damaged/,
@@ -300,7 +297,7 @@ describe("files that cannot be opened", () => {
   })
 
   it("rejects a file from a newer version of the app", () => {
-    const text = JSON.stringify({ ...passeport(), schemaVersion: 99 })
+    const text = JSON.stringify({ ...demo(), schemaVersion: 99 })
     const error = expectFileError(
       () => parseProjectFile(text, OTHER_DRIVE),
       /newer version/,
@@ -309,7 +306,7 @@ describe("files that cannot be opened", () => {
   })
 
   it.each([0, -1, 1.5, "2"])("rejects the format version %j", (version) => {
-    const text = JSON.stringify({ ...passeport(), schemaVersion: version })
+    const text = JSON.stringify({ ...demo(), schemaVersion: version })
     expectFileError(
       () => parseProjectFile(text, OTHER_DRIVE),
       /unknown format version/,
@@ -317,7 +314,7 @@ describe("files that cannot be opened", () => {
   })
 
   it("names the scene and node holding an invalid value in an older file", () => {
-    const project = passeport() as unknown as { scenes: SceneGraph[] }
+    const project = demo() as unknown as { scenes: SceneGraph[] }
     const scene = project.scenes.find((s) =>
       s.nodes.some((n) => n.data.type === "audio"),
     )!
@@ -335,10 +332,10 @@ describe("files that cannot be opened", () => {
 
   it("names the scene and cue holding an invalid value", () => {
     const { project } = parseProjectFile(
-      readFixture("Passeport.theatre"),
+      readFixture("demo-v2.theatre"),
       OTHER_DRIVE,
     )
-    const scene = project.scenes.find((s) => s.name === "Hopital 1")!
+    const scene = project.scenes.find((s) => s.name === "Storm")!
     const actions = scene.cues[0].actions
     const index = actions.findIndex((a) => a.type === "audio")
     ;(actions[index] as { volume: number }).volume = 3
@@ -349,14 +346,14 @@ describe("files that cannot be opened", () => {
       /1 invalid value/,
     )
     expect(error.details).toBe(
-      `Scene "Hopital 1", cue 1, action ${index + 1}: volume must be at most 1, but is 3`,
+      `Scene "Storm", cue 1, action ${index + 1}: volume must be at most 1, but is 3`,
     )
   })
 })
 
 describe("broken references", () => {
   it("are reported without preventing the project from opening", () => {
-    const project = JSON.parse(readFixture("Passeport.theatre")) as Omit<
+    const project = JSON.parse(readFixture("demo-v2.theatre")) as Omit<
       Project,
       "scenes"
     > & { scenes: SceneGraph[] }

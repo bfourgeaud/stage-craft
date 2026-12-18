@@ -69,7 +69,7 @@ Found in a code review of `src-tauri/src/dmx.rs` and the live view.
 
 ## 3. Project files and data model (P0)
 
-- [x] `[app]` Add a `schemaVersion` field to `.theatre` files and a migration chain (`v1 → v2 → …`) run on load. Keep `Passeport.theatre` and `PTLHQM.theatre` as migration test fixtures.
+- [x] `[app]` Add a `schemaVersion` field to `.theatre` files and a migration chain (`v1 → v2 → …`) run on load. Keep `demo-v2.theatre` and `demo-v1.theatre` as migration test fixtures.
 - [x] `[app]` **Validate files on load** with a zod schema (today the file is only `JSON.parse`d and cast to `Project`). Report clear errors instead of crashing on a broken file.
 - [x] `[app]` **Portable projects**: store media paths relative to the project file, and add a "Collect and package" export (a zip with the project and all its media, `.theatrepack`) to move a show to another computer.
 - [x] `[app]` Relink missing media: when a file isn't found, ask for its new location and fix the matching paths.
@@ -158,7 +158,7 @@ All jobs are in [.github/workflows/ci.yml](.github/workflows/ci.yml). Require on
 Start with the parts where a bug shows on stage.
 
 - [x] `[app]` **P0 – Rust unit tests**: easing and interpolation, frame building (start byte, label, length, 512 bytes, end byte), lock behaviour under concurrent calls (regression test for the deadlock). Easing and interpolation are tested in `dmx.rs` (bounds, monotony, rounding, end on target, zero duration, short universes).
-- [x] `[app]` **P0 – Playback engine tests** (Vitest): scene graph traversal, auto-follow, delays, manual triggers, stop, blackout, with Tauri `invoke` mocked. Done in `scene-run.test.ts` and `playback-store.test.ts` (with a real scene of `Passeport.theatre`), then moved to Rust with the engine (`cues.rs`, `playback.rs`); the blackout itself is tested in Rust.
+- [x] `[app]` **P0 – Playback engine tests** (Vitest): scene graph traversal, auto-follow, delays, manual triggers, stop, blackout, with Tauri `invoke` mocked. Done in `scene-run.test.ts` and `playback-store.test.ts` (with a real scene of `demo-v2.theatre`), then moved to Rust with the engine (`cues.rs`, `playback.rs`); the blackout itself is tested in Rust.
 - [x] `[app]` **P0 – Project file tests**: load, migrate and save the real `.theatre` files; save → load must give back the same project. Done in `project-file.test.ts`, with relative media paths, backups and damaged files.
 - [ ] `[app]` P1 – End-to-end tests of the main user flows with WebdriverIO and `tauri-driver`.
 - [ ] `[fw][ci]` P1 – **Hardware-in-the-loop bench**: a self-hosted runner with an interface board connected to a second Nano running `DMX_receive`; CI sends known universes and checks what comes out on the DMX line.
