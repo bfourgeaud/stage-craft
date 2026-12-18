@@ -148,7 +148,6 @@ All jobs are in [.github/workflows/ci.yml](.github/workflows/ci.yml). Require on
 - [ ] `[ci]` Release workflow triggered by a `v*` tag: build Windows (and macOS if targeted) installers with `tauri-action`, bundle the firmware `.hex`, attach the hardware fabrication files, publish a GitHub release with the changelog.
 - [ ] `[ci]` **Code signing**: Windows Authenticode certificate (without it, SmartScreen warns every user); Apple Developer ID and notarization for macOS.
 - [x] `[app][ci]` **Auto-update** with `tauri-plugin-updater`: check at startup, install only on demand and never while live, stable and pre-release channels ([app_update.rs](app/src-tauri/src/app_update.rs), [release.mjs](scripts/release.mjs)).
-- [ ] `[ci]` Auto-update, to finish: signing key and public repository (see "Releases and automatic updates" in [app/README.md](app/README.md)).
 - [x] `[ci]` Firmware update included in the app update (see section 4).
 
 ---
