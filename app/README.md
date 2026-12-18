@@ -29,8 +29,8 @@ StageCraft lets a single operator run the full technical side of a theatre perfo
 
 - Full 512-channel DMX universe, sent continuously to the interface at about 33 Hz.
 - **Fixture patching**: start address, typed channels (intensity, red, green, blue, white, pan, tilt, strobe, mode, custom) and repeated channel groups for multi-segment LED bars.
-- **Fixture library** with built-in generic definitions (Dimmer, RGB, RGBW, PAR, Moving Head) and your own custom definitions, saved across projects.
-- **Stage view**: place fixtures on a 2D plan of the stage and control them visually.
+- **Fixture library**: more than 600 real fixtures from the [Open Fixture Library](https://open-fixture-library.org) (MIT), available offline, with their modes and channels; generic models; and your own custom models, saved across projects.
+- **Stage view**: a plan of the stage seen from above that shows the real DMX output: colours, dimmers, strobes, moving heads, zoom and gobos, with the colours mixed where beams overlap, and fades, master and blackout included. Gobos are drawn as a generic pattern, and the built-in programs of a fixture are only named.
 - **Presets**: record the state of the universe and recall it later.
 - **Smooth transitions** computed on the Rust side, with configurable duration and easing (linear, ease-in, ease-out, ease-in-out).
 - **Mock mode** to prepare a show without the DMX interface plugged in.

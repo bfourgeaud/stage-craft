@@ -84,6 +84,7 @@ pub fn run() {
             dmx::update_dmx_universe,
             dmx::close_dmx_port,
             dmx::get_dmx_state,
+            dmx::get_dmx_output,
             dmx::start_dmx_transition,
             dmx::set_dmx_master,
             dmx::set_dmx_blackout,

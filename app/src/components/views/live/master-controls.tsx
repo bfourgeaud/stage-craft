@@ -7,7 +7,8 @@ import {
 } from "@/components/ui/collapsible"
 import { Label } from "@/components/ui/label"
 import { Slider } from "@/components/ui/slider"
-import { getFixtureIntensityChannels } from "@/lib/dmx-utils"
+import { masterChannels } from "@/lib/dmx-utils"
+import { flatChannels } from "@/lib/fixture-channels"
 import { useDMXStore } from "@/lib/stores/dmx-store"
 import { usePlaybackStore } from "@/lib/stores/playback-store"
 import { useProjectStore } from "@/lib/stores/project-store"
@@ -22,13 +23,8 @@ export function MasterControls() {
   const setMasterVolume = usePlaybackStore((s) => s.setMasterVolume)
   const [masterIntensity, setMasterIntensity] = useState(100)
 
-  const masterChannels = useMemo(
-    () =>
-      fixtures?.flatMap((fixture) =>
-        getFixtureIntensityChannels(fixture).map(
-          (channel) => fixture.startChannel + channel.offset,
-        ),
-      ) ?? [],
+  const channels = useMemo(
+    () => fixtures?.flatMap(masterChannels) ?? [],
     [fixtures],
   )
 
@@ -37,9 +33,9 @@ export function MasterControls() {
   useEffect(() => {
     invoke("set_dmx_master", {
       percent: masterIntensity,
-      channels: masterChannels,
+      channels,
     })
-  }, [masterIntensity, masterChannels])
+  }, [masterIntensity, channels])
 
   // The fader only exists during the live and starts at 100% when it comes back.
   useEffect(
@@ -118,8 +114,8 @@ function FixtureFaders() {
   const setChannel = useDMXStore((s) => s.setChannel)
 
   const faders = fixtures.flatMap((fixture) => {
-    const channel = getFixtureIntensityChannels(fixture).find(
-      (c) => c.type === "intensity",
+    const channel = flatChannels(fixture.channels).find(
+      ({ type }) => type === "intensity",
     )
     return channel
       ? [{ fixture, address: fixture.startChannel + channel.offset }]

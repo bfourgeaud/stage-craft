@@ -1,5 +1,5 @@
 import {
-  FixtureChannel,
+  ChannelType,
   FixtureDefinition,
   MediaAssetType,
   Project,
@@ -13,22 +13,61 @@ export const MEDIA_EXTENSIONS: Record<MediaAssetType, string[]> = {
 }
 
 export const CHANNEL_TYPES: {
-  value: FixtureChannel["type"]
+  value: ChannelType
   label: string
   color: string
+  /** Only comes with a library definition: alone, it would not say enough. */
+  libraryOnly?: boolean
 }[] = [
   { value: "intensity", label: "Intensity", color: "bg-node-light" },
   { value: "red", label: "Red", color: "bg-red-500" },
   { value: "green", label: "Green", color: "bg-green-500" },
   { value: "blue", label: "Blue", color: "bg-blue-500" },
-  { value: "white", label: "White", color: "bg-white" },
-  { value: "pan", label: "Pan", color: "bg-purple-500" },
-  { value: "tilt", label: "Tilt", color: "bg-violet-500" },
+  { value: "white", label: "White", color: "bg-white border border-muted" },
+  { value: "warm-white", label: "Warm white", color: "bg-orange-200" },
+  { value: "cold-white", label: "Cold white", color: "bg-sky-100" },
+  { value: "amber", label: "Amber", color: "bg-amber-500" },
+  { value: "uv", label: "UV", color: "bg-violet-700" },
+  { value: "lime", label: "Lime", color: "bg-lime-400" },
+  { value: "indigo", label: "Indigo", color: "bg-indigo-600" },
+  { value: "cyan", label: "Cyan", color: "bg-cyan-400" },
+  { value: "magenta", label: "Magenta", color: "bg-fuchsia-500" },
+  { value: "yellow", label: "Yellow", color: "bg-yellow-300" },
+  {
+    value: "color",
+    label: "Colour presets",
+    color: "bg-pink-400",
+    libraryOnly: true,
+  },
+  {
+    value: "color-temperature",
+    label: "Colour temperature",
+    color: "bg-orange-300",
+    libraryOnly: true,
+  },
   { value: "strobe", label: "Strobe", color: "bg-yellow-500" },
+  { value: "pan", label: "Pan", color: "bg-purple-500" },
+  { value: "pan-fine", label: "Pan fine", color: "bg-purple-300" },
+  { value: "tilt", label: "Tilt", color: "bg-violet-500" },
+  { value: "tilt-fine", label: "Tilt fine", color: "bg-violet-300" },
+  { value: "zoom", label: "Zoom", color: "bg-teal-500" },
+  { value: "iris", label: "Iris", color: "bg-teal-400" },
+  { value: "frost", label: "Frost", color: "bg-teal-200" },
+  { value: "focus", label: "Focus", color: "bg-slate-400" },
+  { value: "gobo", label: "Gobo", color: "bg-emerald-500" },
+  {
+    value: "gobo-rotation",
+    label: "Gobo rotation",
+    color: "bg-emerald-300",
+  },
+  { value: "prism", label: "Prism", color: "bg-emerald-700" },
+  { value: "speed", label: "Speed", color: "bg-slate-500" },
+  { value: "fog", label: "Fog", color: "bg-slate-300" },
+  { value: "fine", label: "Fine (other)", color: "bg-muted-foreground" },
   { value: "mode", label: "Mode", color: "bg-slate-500" },
   { value: "custom", label: "Custom", color: "bg-muted-foreground" },
   { value: "empty", label: "Empty", color: "bg-background" },
-] as const
+]
 
 export enum Events {
   SHOW_MEDIA = "show-media",
@@ -125,20 +164,20 @@ export const FIXTURE_TEMPLATES: Record<string, FixtureDefinition> = {
     channelCount: 16,
     channels: [
       { offset: 0, label: "Pan", type: "pan" },
-      { offset: 1, label: "Pan Fine", type: "custom" },
+      { offset: 1, label: "Pan Fine", type: "pan-fine" },
       { offset: 2, label: "Tilt", type: "tilt" },
-      { offset: 3, label: "Tilt Fine", type: "custom" },
+      { offset: 3, label: "Tilt Fine", type: "tilt-fine" },
       { offset: 4, label: "Intensity", type: "intensity" },
       { offset: 5, label: "Red", type: "red" },
       { offset: 6, label: "Green", type: "green" },
       { offset: 7, label: "Blue", type: "blue" },
       { offset: 8, label: "White", type: "white" },
       { offset: 9, label: "Strobe", type: "strobe" },
-      { offset: 10, label: "Gobo", type: "custom" },
-      { offset: 11, label: "Gobo Rotation", type: "custom" },
-      { offset: 12, label: "Prism", type: "custom" },
-      { offset: 13, label: "Focus", type: "custom" },
-      { offset: 14, label: "Speed", type: "custom" },
+      { offset: 10, label: "Gobo", type: "gobo" },
+      { offset: 11, label: "Gobo Rotation", type: "gobo-rotation" },
+      { offset: 12, label: "Prism", type: "prism" },
+      { offset: 13, label: "Focus", type: "focus" },
+      { offset: 14, label: "Speed", type: "speed" },
       { offset: 15, label: "Mode", type: "mode" },
     ],
     layout: { type: "line", spacing: 2 },

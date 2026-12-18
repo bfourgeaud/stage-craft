@@ -2,8 +2,9 @@ import type { DMXFixture } from "@/lib/types"
 import { describe, expect, it } from "vitest"
 import { contentFrame, FULL_STAGE } from "./stage-frame"
 
-const at = (x: number, y: number) =>
-  ({ id: `${x}-${y}`, stagePosition: { x, y } }) as DMXFixture
+/** A fixture that lights its own place, or another one. */
+const at = (x: number, y: number, aim = { x, y }) =>
+  ({ id: `${x}-${y}`, stagePosition: { x, y }, aim }) as DMXFixture
 
 describe("contentFrame", () => {
   it("shows the whole stage without fixtures", () => {
@@ -26,6 +27,12 @@ describe("contentFrame", () => {
     const frame = contentFrame([at(5, 90), at(15, 95)])
     expect(frame.x).toBe(0)
     expect(frame.y + frame.size).toBe(100)
+  })
+
+  it("keeps the place a fixture lights in the view", () => {
+    const frame = contentFrame([at(50, 10, { x: 50, y: 60 })])
+    expect(frame.y).toBe(0)
+    expect(frame.size).toBe(74)
   })
 
   it("shows the whole stage when the fixtures are spread over it", () => {

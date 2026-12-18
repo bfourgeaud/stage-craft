@@ -1,3 +1,4 @@
+import { upgradeFixture } from "@/lib/fixture-upgrade"
 import { toAbsoluteMediaPath, toRelativeMediaPath } from "@/lib/project-paths"
 import { projectSchema } from "@/lib/project-schema"
 import {
@@ -12,7 +13,7 @@ import type { z } from "zod"
 const MAX_LISTED_PROBLEMS = 20
 
 /** Files without a version are version 1. */
-export const CURRENT_SCHEMA_VERSION = 4
+export const CURRENT_SCHEMA_VERSION = 5
 
 /** Each entry brings a file from its version (the key) to the next one. */
 const MIGRATIONS: Record<
@@ -58,6 +59,16 @@ const MIGRATIONS: Record<
     }))
     return { ...project, scenes }
   },
+
+  // Version 5 describes what the channels of a fixture do, value by value, as
+  // the Open Fixture Library does. A channel without it keeps the usual
+  // behaviour of its type.
+  4: (project) => ({
+    ...project,
+    ...(Array.isArray(project.fixtures) && {
+      fixtures: project.fixtures.map(upgradeFixture),
+    }),
+  }),
 }
 
 /** What the conversion of an older file did, to show to the user. */

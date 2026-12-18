@@ -1,9 +1,5 @@
-import {
-  DMXFixture,
-  FixtureChannel,
-  FixtureChannelGroup,
-  RenderPoint,
-} from "./types"
+import { rangesOf } from "./fixture-channels"
+import type { ChannelType, DMXFixture, FixtureChannel } from "./types"
 
 // Transforme [0, 255, 0, 128...] en { "1": 255, "3": 128 }
 export const compressUniverse = (universe: Uint8Array) => {
@@ -30,24 +26,44 @@ export const decompressUniverse = (
   return universe
 }
 
-export const calculateNextChannel = (fixtures: DMXFixture[]): number => {
-  if (!fixtures || fixtures.length === 0) return 1
-
-  // On crée une liste de tous les canaux occupés
-  const occupied = new Set<number>()
-  fixtures.forEach((f) => {
-    for (let i = 0; i < f.channelCount; i++) {
-      occupied.add(f.startChannel + i)
+/**
+ * First address with room for `size` channels. Without any, the first one that
+ * is free: `overlappingFixtures` tells what is in the way.
+ */
+export const calculateNextChannel = (
+  fixtures: DMXFixture[],
+  size = 1,
+): number => {
+  const isFree = (channel: number) =>
+    fixtures.every(
+      (f) =>
+        channel < f.startChannel || channel >= f.startChannel + f.channelCount,
+    )
+  let firstFree: number | null = null
+  let run = 0
+  for (let channel = 1; channel <= 512; channel++) {
+    if (!isFree(channel)) {
+      run = 0
+      continue
     }
-  })
-
-  // On cherche le premier trou
-  for (let i = 1; i <= 512; i++) {
-    if (!occupied.has(i)) return i
+    firstFree ??= channel
+    run++
+    if (run === size) return channel - size + 1
   }
-
-  return 512
+  return firstFree ?? 512
 }
+
+/** Fixtures that would answer to the same channels. */
+export const overlappingFixtures = (
+  fixtures: DMXFixture[],
+  startChannel: number,
+  size: number,
+) =>
+  fixtures.filter(
+    (f) =>
+      startChannel < f.startChannel + f.channelCount &&
+      f.startChannel < startChannel + size,
+  )
 
 /** Last DMX channel to send. Without any patch, the whole universe. */
 export const highestPatchedChannel = (fixtures: DMXFixture[] = []): number => {
@@ -58,117 +74,59 @@ export const highestPatchedChannel = (fixtures: DMXFixture[] = []): number => {
   )
 }
 
-export const generateRenderPoints = (fixture: DMXFixture): RenderPoint[] => {
-  const points: RenderPoint[] = []
-
-  // Si pas de groupes (ex: Par White), on crée 1 source par défaut
-  if (!fixture.channels.some((c) => c.type === "group")) {
-    points.push({
-      id: `${fixture.id}-default`,
-      sourceId: fixture.id, // Réfère à la fixture entière
-      label: fixture.name,
-    })
-    return points
-  }
-
-  // Si groupes (ex: Barre LED)
-  fixture.channels.forEach((item) => {
-    if (item.type === "group") {
-      // On crée X instances pour ce groupe
-      for (let i = 0; i < item.instances; i++) {
-        points.push({
-          id: `${item.id}-${i}`,
-          sourceId: item.id, // Réfère au groupe DMX (pour la couleur)
-          label: `${item.label} (${i + 1})`,
-        })
-      }
-    }
-  })
-
-  return points
+/** A channel the light master dims, on the values that set a level. */
+export interface MasterChannel {
+  channel: number
+  zero: number
+  full: number
 }
 
-export const getSourceValues = (
-  fixture: DMXFixture,
-  sourceId: string,
-  universe: Uint8Array,
-) => {
-  // On cherche soit le groupe, soit la fixture elle-même
-  const source = fixture.channels.find(
-    (c) => (c.type === "group" && c.id === sourceId) || fixture.id === sourceId,
-  )
-
-  // Si c'est un groupe, on regarde ses sous-canaux
-  const subChannels: FixtureChannel[] =
-    source?.type === "group"
-      ? source.channels
-      : fixture.channels.filter((c) => c.type !== "group")
-
-  const values = mapChannelValues(subChannels, fixture.startChannel, universe)
-
-  // Extraction (exemple simplifié, à adapter selon tes données DMX réelles)
-  const r = values.red?.value ?? 0
-  const g = values.green?.value ?? 0
-  const b = values.blue?.value ?? 0
-
-  // Si on a du RGB, on convertit en Hex, sinon blanc
-  //const hasRGB = [r, g, b].every((c) => c !== undefined)
-
-  const intensity = values.intensity?.value ?? Math.max(r, g, b)
-  const strobe = values.strobe?.value ?? 0
-
-  return {
-    intensity,
-    color: `rgb(${r}, ${g}, ${b})`,
-    strobe,
-  }
-}
-
-export const mapChannelValues = (
-  channels: FixtureChannel[],
-  startChannel: number,
-  universe: Uint8Array,
-) =>
-  channels.reduce(
-    (acc, curr) => {
-      const addr = startChannel + curr.offset
-      return {
-        ...acc,
-        [curr.type]: {
-          addr,
-          value: universe[addr - 1],
+/**
+ * What to turn down to dim a fixture: its dimmers, otherwise its colours.
+ * Never both, or the light would go down twice.
+ */
+export const masterChannels = (fixture: DMXFixture): MasterChannel[] => {
+  const levels = (
+    channels: FixtureChannel[],
+    ...kinds: ("dimmer" | "emitter")[]
+  ): MasterChannel[] => {
+    // Cyan, magenta and yellow filters: less of them is more light.
+    const isFiltered = !channels.some(({ type }) => type === "red")
+    return channels.flatMap((channel) => {
+      if (isFiltered && FILTER_COLORS.has(channel.type)) return []
+      const ranges = rangesOf(channel).flatMap(({ effect, from, to }) =>
+        (effect?.kind === "dimmer" || effect?.kind === "emitter") &&
+        kinds.includes(effect.kind) &&
+        effect.level[0] !== effect.level[1]
+          ? [{ from, to, isInverted: effect.level[0] > effect.level[1] }]
+          : [],
+      )
+      if (ranges.length === 0) return []
+      const widest = ranges.reduce((a, b) =>
+        b.to - b.from > a.to - a.from ? b : a,
+      )
+      const { from, to, isInverted } = widest
+      return [
+        {
+          channel: fixture.startChannel + channel.offset,
+          zero: isInverted ? to : from,
+          full: isInverted ? from : to,
         },
-      }
+      ]
+    })
+  }
+
+  const own = fixture.channels.filter((item) => item.type !== "group")
+  const dimmers = levels(own, "dimmer")
+  if (dimmers.length > 0) return dimmers
+
+  const groups = fixture.channels.filter((item) => item.type === "group")
+  return [own, ...groups.map(({ channels }) => channels)].flatMap(
+    (channels) => {
+      const dimmers = levels(channels, "dimmer")
+      return dimmers.length > 0 ? dimmers : levels(channels, "emitter")
     },
-    {} as Partial<
-      Record<FixtureChannel["type"], { addr: number; value: number }>
-    >,
   )
-
-export const getFixtureIntensityChannels = (
-  fixture: DMXFixture,
-): FixtureChannel[] => {
-  // 1. Chercher d'abord un Master Intensity à la racine uniquement
-  const rootIntensity = fixture.channels.find(
-    (ch) => ch.type === "intensity",
-  ) as FixtureChannel | undefined
-
-  if (rootIntensity) return [rootIntensity]
-
-  // Sinon, on cherche récursivement dans les groupes (Intensités ou RGBW)
-  const colorTypes = ["intensity", "red", "green", "blue", "white"]
-
-  const collect = (
-    items: (FixtureChannel | FixtureChannelGroup)[],
-  ): FixtureChannel[] =>
-    items.reduce((acc, item) => {
-      if (item.type === "group") {
-        acc.push(...collect(item.channels))
-      } else if (colorTypes.includes(item.type)) {
-        acc.push(item)
-      }
-      return acc
-    }, [] as FixtureChannel[])
-
-  return collect(fixture.channels)
 }
+
+const FILTER_COLORS = new Set<ChannelType>(["cyan", "magenta", "yellow"])
