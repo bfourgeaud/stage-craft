@@ -1,3 +1,4 @@
+import { lampCount } from "@/lib/stage-light"
 import type {
   ChannelCondition,
   ChannelEffect,
@@ -79,6 +80,9 @@ export function convertOflFixture(
   }
 
   const { beamAngle, lampKelvin } = physical
+  // Spots on a bar, each with its own bracket.
+  const separateLamps =
+    fixture.categories.includes("Stand") && lampCount({ channels: items }) > 1
   return {
     name: fixture.name,
     manufacturer,
@@ -88,6 +92,7 @@ export function convertOflFixture(
     physical: {
       beamAngle: (beamAngle[0] + beamAngle[1]) / 2,
       ...(lampKelvin !== undefined && { lampKelvin }),
+      ...(separateLamps && { separateLamps }),
     },
     source: { library: "open-fixture-library", key, mode: mode.name },
   }

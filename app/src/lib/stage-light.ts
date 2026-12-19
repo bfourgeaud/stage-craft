@@ -37,14 +37,16 @@ export function nextStagePosition(
   return CENTER
 }
 
-/** The way a fixture faces, as a unit vector on the (16:9) screen. */
-export function facing(
-  fixture: Pick<DMXFixture, "stagePosition" | "aim">,
-): Point {
-  const position = positionOf(fixture)
-  const aim = aimOf(fixture)
-  const x = (aim.x - position.x) * (16 / 9)
-  const y = aim.y - position.y
+/** From a lamp to the point it is aimed at, in % of the stage. */
+export interface Ray {
+  from: Point
+  to: Point
+}
+
+/** The way a lamp faces, as a unit vector on the (16:9) screen. */
+export function facing({ from, to }: Ray): Point {
+  const x = (to.x - from.x) * (16 / 9)
+  const y = to.y - from.y
   const length = Math.hypot(x, y)
   // Straight down: towards the audience, to have a direction.
   return length < 0.5 ? { x: 0, y: 1 } : { x: x / length, y: y / length }
@@ -59,6 +61,8 @@ export interface LampLayout {
   lamps: Lamp[]
   /** Size of a lamp, in fixture icons. */
   size: number
+  /** How the row of lamps is turned, in degrees, clockwise. */
+  rotation: number
   /** Room the lamps take around the centre of the fixture. */
   halfWidth: number
   halfHeight: number
@@ -92,9 +96,13 @@ export function lampLayout(fixture: DMXFixture): LampLayout {
 
   // A bar lies across its light. It never turns more than a quarter, so that
   // its first lamp stays on the left.
-  const { x: faceX, y: faceY } = facing(fixture)
-  const flip = faceY < 0 ? -1 : 1
-  const [cos, sin] = [faceY * flip, -faceX * flip]
+  const face = facing({ from: positionOf(fixture), to: aimOf(fixture) })
+  const flip = face.y < 0 ? -1 : 1
+  const turn =
+    hasSeparateLamps(fixture) && fixture.rotation !== undefined
+      ? radians(fixture.rotation)
+      : Math.atan2(-face.x * flip, face.y * flip)
+  const [cos, sin] = [Math.cos(turn), Math.sin(turn)]
   const lamps = places.map(({ id, x, y }) => {
     const [left, top] = [(x - middle(xs)) * size, (y - middle(ys)) * size]
     return { id, x: left * cos - top * sin, y: left * sin + top * cos }
@@ -104,9 +112,76 @@ export function lampLayout(fixture: DMXFixture): LampLayout {
   return {
     lamps,
     size,
+    rotation: (turn * 180) / Math.PI,
     halfWidth: reach(lamps.map(({ x }) => x)),
     halfHeight: reach(lamps.map(({ y }) => y)),
   }
+}
+
+export const lampCount = (fixture: Pick<DMXFixture, "channels">) =>
+  fixture.channels.reduce(
+    (sum, item) => sum + (item.type === "group" ? item.instances : 0),
+    0,
+  ) || 1
+
+/** Several lamps, each aimed on its own. */
+export const hasSeparateLamps = (
+  fixture: Pick<DMXFixture, "channels" | "physical">,
+) => fixture.physical?.separateLamps === true && lampCount(fixture) > 1
+
+/**
+ * From each lamp to the point it is aimed at. The lamps of one solid block
+ * shine side by side.
+ * @param iconSize size of a fixture icon, in % of the width of the stage
+ */
+export function lampRays(
+  fixture: DMXFixture,
+  { lamps }: LampLayout,
+  iconSize: number,
+): Ray[] {
+  const position = positionOf(fixture)
+  const aim = aimOf(fixture)
+  const aims = hasSeparateLamps(fixture) ? fixture.lampAims : undefined
+  return lamps.map((lamp, i) => {
+    const x = lamp.x * iconSize
+    const y = (lamp.y * iconSize * 16) / 9
+    return {
+      from: { x: position.x + x, y: position.y + y },
+      to: aims?.[i] ?? { x: aim.x + x, y: aim.y + y },
+    }
+  })
+}
+
+/** Near a multiple of 45°, the bar takes it: most are straight. */
+const SNAP_DEGREES = 4
+
+/**
+ * Rotation of a bar whose end is brought to `point`.
+ * @param isFirstEnd the end held is that of the first lamp
+ */
+export function turnedTo(
+  position: Point,
+  point: Point,
+  isFirstEnd: boolean,
+): number {
+  const x = point.x - position.x
+  const y = ((point.y - position.y) * 9) / 16
+  const degrees = (Math.atan2(y, x) * 180) / Math.PI + (isFirstEnd ? 180 : 0)
+  const straight = Math.round(degrees / 45) * 45
+  const turned =
+    Math.abs(degrees - straight) <= SNAP_DEGREES
+      ? straight
+      : Math.round(degrees)
+  return (turned + 360) % 360
+}
+
+/** Every point a fixture is aimed at. */
+export function targetsOf(fixture: DMXFixture): Point[] {
+  if (!hasSeparateLamps(fixture)) return [aimOf(fixture)]
+  return Array.from(
+    { length: lampCount(fixture) },
+    (_, i) => fixture.lampAims?.[i] ?? aimOf(fixture),
+  )
 }
 
 /** Same order as the lamps of `fixtureState`. */
@@ -114,8 +189,9 @@ function lampPlaces(fixture: DMXFixture): Lamp[] {
   const groups = fixture.channels.filter((item) => item.type === "group")
   if (groups.length === 0) return [{ id: "lamp", x: 0, y: 0 }]
 
-  const total = groups.reduce((sum, { instances }) => sum + instances, 0)
-  if (total === 0) return [{ id: "lamp", x: 0, y: 0 }]
+  const total = lampCount(fixture)
+  if (groups.every(({ instances }) => instances === 0))
+    return [{ id: "lamp", x: 0, y: 0 }]
   return groups
     .flatMap((group) =>
       Array.from({ length: group.instances }, (_, i) => ({ group, i })),
@@ -177,19 +253,17 @@ export interface HeadPosition {
 }
 
 export function beamOf(
-  fixture: DMXFixture,
+  ray: Ray,
   lamp: Pick<LampState, "pan" | "tilt" | "panRpm" | "tiltRpm" | "beamAngle">,
   head: HeadPosition,
 ): Beam {
-  const home = facing(fixture)
+  const home = facing(ray)
   const turnsPan = lamp.pan !== null || lamp.panRpm !== 0
   const turnsTilt = lamp.tilt !== null || lamp.tiltRpm !== 0
 
-  const position = positionOf(fixture)
-  const aim = aimOf(fixture)
+  const { from, to } = ray
   const aimDistance =
-    (Math.hypot(aim.x - position.x, ((aim.y - position.y) * 9) / 16) / 100) *
-    STAGE_WIDTH
+    (Math.hypot(to.x - from.x, ((to.y - from.y) * 9) / 16) / 100) * STAGE_WIDTH
   // Degrees from straight down, in the direction the lamp faces.
   let angle = turnsTilt
     ? head.tilt

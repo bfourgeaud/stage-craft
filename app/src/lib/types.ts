@@ -33,6 +33,17 @@ export interface DMXFixture {
    * of the stage without it.
    */
   aim?: { x: number; y: number }
+  /**
+   * With `physical.separateLamps`: where each lamp points, in the order of the
+   * lamps. `null` for one that has not been aimed, which follows `aim`.
+   */
+  lampAims?: ({ x: number; y: number } | null)[]
+  /**
+   * With `physical.separateLamps`: how the bar that holds the lamps is turned,
+   * in degrees, clockwise. 0 has the first lamp on the left. Without it, the
+   * bar lies across its light.
+   */
+  rotation?: number
   physical?: FixturePhysical
   /** Where the definition comes from. Without it, made by hand. */
   source?: FixtureSource
@@ -43,6 +54,8 @@ export interface FixturePhysical {
   beamAngle?: number
   /** Colour temperature of a lamp without colour channels, in kelvin. */
   lampKelvin?: number
+  /** Each lamp has its own bracket, and is aimed on its own. */
+  separateLamps?: boolean
 }
 
 export interface FixtureSource {
@@ -54,7 +67,7 @@ export interface FixtureSource {
 
 export type FixtureDefinition = Omit<
   DMXFixture,
-  "id" | "startChannel" | "stagePosition" | "aim"
+  "id" | "startChannel" | "stagePosition" | "aim" | "lampAims" | "rotation"
 > & {
   isBuiltIn?: boolean
   manufacturer?: string

@@ -6,6 +6,7 @@ import {
   lightUpValues,
   rangesOf,
 } from "@/lib/fixture-channels"
+import { lampCount } from "@/lib/stage-light"
 import { useDMXStore } from "@/lib/stores/dmx-store"
 import { useProjectStore } from "@/lib/stores/project-store"
 import type { ChannelRange, DMXFixture, FixtureChannel } from "@/lib/types"
@@ -24,6 +25,8 @@ import {
   SelectValue,
 } from "../ui/select"
 import { Slider } from "../ui/slider"
+import { Label } from "../ui/label"
+import { Switch } from "../ui/switch"
 
 const CHANNEL_COLORS = Object.fromEntries(
   CHANNEL_TYPES.map(({ value, color }) => [value, color]),
@@ -39,7 +42,7 @@ export function FixtureControls({
   className?: string
 }) {
   const { universe, setChannel, setChannels } = useDMXStore()
-  const { removeFixture } = useProjectStore()
+  const { removeFixture, updateFixture } = useProjectStore()
 
   if (!fixture) return null
 
@@ -132,6 +135,26 @@ export function FixtureControls({
             Off
           </Button>
         </div>
+
+        {lampCount(fixture) > 1 && (
+          <div
+            className="flex items-center justify-between gap-2"
+            title="For spots on a bar, each with its own bracket. Off for a fixture made of one solid block."
+          >
+            <Label htmlFor="separate-lamps" className="text-xs">
+              Aim each lamp separately
+            </Label>
+            <Switch
+              id="separate-lamps"
+              checked={fixture.physical?.separateLamps ?? false}
+              onCheckedChange={(separateLamps) =>
+                updateFixture(fixture.id, {
+                  physical: { ...fixture.physical, separateLamps },
+                })
+              }
+            />
+          </div>
+        )}
       </div>
 
       {/* Channel sliders */}

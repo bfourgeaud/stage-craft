@@ -6,15 +6,19 @@ import { isMovingHead } from "@/lib/fixture-state"
 import { contentFrame, FULL_STAGE, type StageFrame } from "@/lib/stage-frame"
 import {
   aimOf,
+  facing,
   fixtureIconSize,
+  hasSeparateLamps,
   lampLayout,
+  lampRays,
   positionOf,
+  turnedTo,
   type Point,
 } from "@/lib/stage-light"
 import { useProjectStore } from "@/lib/stores/project-store"
 import type { DMXFixture } from "@/lib/types"
 import { cn } from "@/lib/utils"
-import { Crosshair, Lightbulb, Move } from "lucide-react"
+import { Crosshair, Lightbulb, Move, RotateCw } from "lucide-react"
 import React, { useEffect, useMemo, useRef, useState } from "react"
 
 interface StageOverviewProps {
@@ -27,9 +31,11 @@ interface StageOverviewProps {
 /** What is being dragged. The store only changes at the end of the drag. */
 interface Drag {
   fixtureId: string
-  property: "stagePosition" | "aim"
-  point: Point
+  changes: Partial<DMXFixture>
 }
+
+/** What a drag changes, from where the mouse is on the stage, in %. */
+type DragChange = (point: Point) => Partial<DMXFixture>
 
 /** The stage seen from above, lit by the values on the DMX line. */
 export function StageOverview({
@@ -51,7 +57,7 @@ export function StageOverview({
     () =>
       (savedFixtures ?? []).map((fixture) =>
         fixture.id === drag?.fixtureId
-          ? { ...fixture, [drag.property]: drag.point }
+          ? { ...fixture, ...drag.changes }
           : fixture,
       ),
     [savedFixtures, drag],
@@ -72,28 +78,28 @@ export function StageOverview({
   const startDrag = (
     e: React.MouseEvent,
     fixtureId: string,
-    property: Drag["property"],
+    change: DragChange,
   ) => {
     if (readOnly) return
     e.stopPropagation()
     e.preventDefault()
-    let point: Point | null = null
+    let changes: Partial<DMXFixture> | null = null
 
     const handleMouseMove = (move: MouseEvent) => {
       const rect = stageRef.current?.getBoundingClientRect()
       if (!rect) return
       const percent = (value: number) => Math.max(0, Math.min(100, value))
-      point = {
+      changes = change({
         x: percent(((move.clientX - rect.left) / rect.width) * 100),
         y: percent(((move.clientY - rect.top) / rect.height) * 100),
-      }
-      setDrag({ fixtureId, property, point })
+      })
+      setDrag({ fixtureId, changes })
     }
     const handleMouseUp = () => {
       window.removeEventListener("mousemove", handleMouseMove)
       window.removeEventListener("mouseup", handleMouseUp)
       // A plain click never moved: no write, so no undo step or dirty flag.
-      if (point) updateFixture(fixtureId, { [property]: point })
+      if (changes) updateFixture(fixtureId, changes)
       setDrag(null)
     }
     window.addEventListener("mousemove", handleMouseMove)
@@ -122,7 +128,9 @@ export function StageOverview({
             fixture={fixture}
             isSelected={selectedFixtureId === fixture.id}
             readOnly={readOnly}
-            onMouseDown={(e) => startDrag(e, fixture.id, "stagePosition")}
+            onMouseDown={(e) =>
+              startDrag(e, fixture.id, (stagePosition) => ({ stagePosition }))
+            }
             onClick={() => onFixtureSelect?.(fixture)}
           />
         ))}
@@ -144,12 +152,21 @@ export function StageOverview({
             program={programs[fixture.id]}
           />
         ))}
-        {selected && (
-          <AimHandle
-            fixture={selected}
-            onMouseDown={(e) => startDrag(e, selected.id, "aim")}
-          />
-        )}
+        {selected &&
+          (hasSeparateLamps(selected) ? (
+            width > 0 && (
+              <LampHandles
+                fixture={selected}
+                iconSize={(fixtureIconSize(width, zoom) / (width * zoom)) * 100}
+                onDrag={(e, change) => startDrag(e, selected.id, change)}
+              />
+            )
+          ) : (
+            <AimHandle
+              fixture={selected}
+              onMouseDown={(e) => startDrag(e, selected.id, (aim) => ({ aim }))}
+            />
+          ))}
       </StageLayer>
 
       {fixtures.length === 0 && (
@@ -169,9 +186,11 @@ export function StageOverview({
       {!readOnly && fixtures.length > 0 && (
         <div className="pointer-events-none absolute bottom-7 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/60 px-3 py-1.5 text-xs whitespace-nowrap text-white/60">
           <Move className="h-3 w-3" />
-          {selected
-            ? "Drag the target to aim the light"
-            : "Drag fixtures to place them, select one to aim it"}
+          {!selected
+            ? "Drag fixtures to place them, select one to aim it"
+            : hasSeparateLamps(selected)
+              ? "Drag a number to aim that lamp, the arrow to turn the bar"
+              : "Drag the target to aim the light"}
         </div>
       )}
       <span className="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 text-[10px] tracking-widest text-white/40 uppercase">
@@ -326,27 +345,131 @@ function AimHandle({
   return (
     <>
       <svg className="absolute inset-0 size-full">
-        <line
-          x1={`${position.x}%`}
-          y1={`${position.y}%`}
-          x2={`${aim.x}%`}
-          y2={`${aim.y}%`}
-          stroke="white"
-          strokeOpacity={0.5}
-          strokeDasharray="4 4"
-        />
+        <AimLine from={position} to={aim} />
       </svg>
-      <div
-        role="button"
-        aria-label={label}
-        title={label}
-        className="pointer-events-auto absolute flex size-8 -translate-x-1/2 -translate-y-1/2 cursor-grab items-center justify-center rounded-full border border-white/70 bg-black/60 active:cursor-grabbing"
-        style={{ left: `${aim.x}%`, top: `${aim.y}%` }}
-        onMouseDown={onMouseDown}
-        onClick={(e) => e.stopPropagation()}
-      >
+      <Handle at={aim} label={label} onMouseDown={onMouseDown}>
         <Crosshair className="size-4" />
-      </div>
+      </Handle>
     </>
+  )
+}
+
+/** One target for each lamp of a bar, and a handle to turn the bar. */
+function LampHandles({
+  fixture,
+  iconSize,
+  onDrag,
+}: {
+  fixture: DMXFixture
+  /** In % of the width of the stage. */
+  iconSize: number
+  onDrag: (e: React.MouseEvent, change: DragChange) => void
+}) {
+  const layout = lampLayout(fixture)
+  const position = positionOf(fixture)
+
+  const targets = lampRays(fixture, layout, iconSize).map((ray) => {
+    const { from, to } = ray
+    const distance = Math.hypot(to.x - from.x, ((to.y - from.y) * 9) / 16)
+    if (distance >= iconSize) return ray
+    // Straight down, the target would hide the lamp and the fixture could not
+    // be moved: it is shown next to it.
+    const { x, y } = facing(ray)
+    return {
+      from,
+      to: { x: from.x + x * iconSize, y: from.y + (y * iconSize * 16) / 9 },
+    }
+  })
+
+  const aimLamp = (index: number) => (point: Point) => ({
+    lampAims: layout.lamps.map((_, i) =>
+      i === index ? point : (fixture.lampAims?.[i] ?? null),
+    ),
+  })
+
+  // Past the end of the bar that is nearest to the middle of the stage.
+  const angle = (layout.rotation * Math.PI) / 180
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)]
+  const length =
+    Math.max(...layout.lamps.map(({ x, y }) => Math.abs(x * cos + y * sin))) +
+    layout.size / 2 +
+    0.8
+  const ends = [1, -1].map((side) => ({
+    side,
+    x: position.x + side * cos * length * iconSize,
+    y: position.y + (side * sin * length * iconSize * 16) / 9,
+  }))
+  const toCenter = ({ x, y }: Point) => Math.hypot(x - 50, y - 50)
+  const end = toCenter(ends[1]) < toCenter(ends[0]) ? ends[1] : ends[0]
+
+  return (
+    <>
+      <svg className="absolute inset-0 size-full">
+        {targets.map(({ from, to }, i) => (
+          <AimLine key={i} from={from} to={to} />
+        ))}
+      </svg>
+      <Handle
+        at={end}
+        label={`Drag to turn ${fixture.name}`}
+        onMouseDown={(e) =>
+          onDrag(e, (point) => ({
+            rotation: turnedTo(position, point, end.side < 0),
+          }))
+        }
+      >
+        <RotateCw className="size-3.5" />
+      </Handle>
+      {targets.map(({ to }, i) => (
+        <Handle
+          key={i}
+          at={to}
+          label={`Drag to aim lamp ${i + 1} of ${fixture.name}`}
+          onMouseDown={(e) => onDrag(e, aimLamp(i))}
+        >
+          <span className="text-xs font-semibold">{i + 1}</span>
+        </Handle>
+      ))}
+    </>
+  )
+}
+
+function AimLine({ from, to }: { from: Point; to: Point }) {
+  return (
+    <line
+      x1={`${from.x}%`}
+      y1={`${from.y}%`}
+      x2={`${to.x}%`}
+      y2={`${to.y}%`}
+      stroke="white"
+      strokeOpacity={0.5}
+      strokeDasharray="4 4"
+    />
+  )
+}
+
+function Handle({
+  at,
+  label,
+  onMouseDown,
+  children,
+}: {
+  at: Point
+  label: string
+  onMouseDown: (e: React.MouseEvent) => void
+  children: React.ReactNode
+}) {
+  return (
+    <div
+      role="button"
+      aria-label={label}
+      title={label}
+      className="pointer-events-auto absolute flex size-7 -translate-x-1/2 -translate-y-1/2 cursor-grab items-center justify-center rounded-full border border-white/70 bg-black/60 select-none active:cursor-grabbing"
+      style={{ left: `${at.x}%`, top: `${at.y}%` }}
+      onMouseDown={onMouseDown}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {children}
+    </div>
   )
 }
