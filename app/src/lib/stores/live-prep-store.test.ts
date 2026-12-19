@@ -1,3 +1,4 @@
+import { DEFAULT_STAGE } from "@/lib/stage-measure"
 import type { Project } from "@/lib/types"
 import { invoke } from "@tauri-apps/api/core"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -44,6 +45,8 @@ beforeEach(() => {
     description: "",
     createdAt: "",
     updatedAt: "",
+    stage: DEFAULT_STAGE,
+    setPieces: [],
     fixtures: [],
     presets: [],
     scenes: [

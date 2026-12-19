@@ -1,6 +1,7 @@
 import { upgradeFixture } from "@/lib/fixture-upgrade"
 import { toAbsoluteMediaPath, toRelativeMediaPath } from "@/lib/project-paths"
 import { projectSchema } from "@/lib/project-schema"
+import { MEASURED_FROM, measureFixture } from "@/lib/stage-measure"
 import {
   chainScenes,
   separateScenesSchema,
@@ -13,7 +14,7 @@ import type { z } from "zod"
 const MAX_LISTED_PROBLEMS = 20
 
 /** Files without a version are version 1. */
-export const CURRENT_SCHEMA_VERSION = 5
+export const CURRENT_SCHEMA_VERSION = 6
 
 /** Each entry brings a file from its version (the key) to the next one. */
 const MIGRATIONS: Record<
@@ -67,6 +68,16 @@ const MIGRATIONS: Record<
     ...project,
     ...(Array.isArray(project.fixtures) && {
       fixtures: project.fixtures.map(upgradeFixture),
+    }),
+  }),
+
+  // Version 6 measures the stage in metres. It was always drawn 10 m wide, in
+  // 16:9, with the places in % of it.
+  5: (project) => ({
+    ...project,
+    stage: MEASURED_FROM.stage,
+    ...(Array.isArray(project.fixtures) && {
+      fixtures: project.fixtures.map(measureFixture),
     }),
   }),
 }
@@ -228,6 +239,7 @@ const LOCATIONS: Record<string, { label: string; nameKey: string }> = {
   presets: { label: "Preset", nameKey: "label" },
   scenes: { label: "Scene", nameKey: "name" },
   mediaAssets: { label: "Media", nameKey: "name" },
+  setPieces: { label: "Set piece", nameKey: "name" },
 }
 
 /** "Scene "Act 1", cue 2, action 1: volume must be at most 1" */

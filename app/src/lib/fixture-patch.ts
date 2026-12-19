@@ -1,5 +1,10 @@
-import { nextStagePosition } from "@/lib/stage-light"
-import type { DMXFixture, FixtureDefinition } from "@/lib/types"
+import {
+  HANGING_HEIGHT,
+  middleOf,
+  nextStagePosition,
+  STAND_HEIGHT,
+} from "@/lib/stage-light"
+import type { DMXFixture, FixtureDefinition, StageArea } from "@/lib/types"
 import { z } from "zod"
 
 /** What is chosen for each fixture, whatever its model. */
@@ -19,6 +24,7 @@ export const withPatch = (
   definition: FixtureDefinition,
   { name, startChannel, beamAngle }: PatchValues,
   fixtures: DMXFixture[],
+  stage: StageArea,
 ): Omit<DMXFixture, "id"> => {
   const { layout, channels, channelCount, physical, source } = definition
   return {
@@ -29,6 +35,11 @@ export const withPatch = (
     channels,
     physical: { ...physical, beamAngle },
     ...(source && { source }),
-    stagePosition: nextStagePosition(fixtures),
+    stagePosition: {
+      ...nextStagePosition(fixtures, stage),
+      // Spots on a bar are usually on a stand.
+      z: physical?.separateLamps ? STAND_HEIGHT : HANGING_HEIGHT,
+    },
+    aim: middleOf(stage),
   }
 }

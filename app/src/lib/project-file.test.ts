@@ -1,4 +1,5 @@
 /// <reference types="node" />
+import { MEASURED_FROM, measureFixture } from "@/lib/stage-measure"
 import {
   CURRENT_SCHEMA_VERSION,
   ProjectFileError,
@@ -119,14 +120,19 @@ describe.each(FIXTURES)(
       expect(saved.schemaVersion).toBe(CURRENT_SCHEMA_VERSION)
     })
 
-    it("keeps everything but its scenes, now made of cues", () => {
+    it("keeps everything but its scenes and its places", () => {
       const { project } = parseProjectFile(text, OTHER_DRIVE)
       const saved = JSON.parse(serializeProject(project, OTHER_DRIVE))
-      // The only change allowed: older channel groups get the id they lacked.
-      const expected = withGroupIdsFrom(saved, structuredClone(raw))
+      // Older channel groups get the id they lacked.
+      const expected = withGroupIdsFrom(saved, structuredClone(raw)) as {
+        fixtures: unknown[]
+      }
       expect(saved).toEqual({
         ...expected,
         schemaVersion: CURRENT_SCHEMA_VERSION,
+        fixtures: expected.fixtures.map(measureFixture),
+        stage: MEASURED_FROM.stage,
+        setPieces: [],
         scenes: project.scenes,
       })
     })

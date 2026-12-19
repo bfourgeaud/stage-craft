@@ -1,55 +1,70 @@
 import type { LampState } from "@/lib/fixture-state"
-import type { DMXFixture } from "@/lib/types"
+import type { DMXFixture, Place, StageArea } from "@/lib/types"
 
-// The stage is seen from above, like a lighting plot: the audience is at the
-// bottom. The fixtures hang over it, and their light lands on the floor.
+// The stage is measured in metres (see `Place`) and drawn from above, like a
+// lighting plot: the audience is at the bottom.
 
-/** Width of the stage as drawn, and height of the fixtures, in metres. */
-const STAGE_WIDTH = 10
-const HANGING_HEIGHT = 4
-/** Past this angle from straight down, the light leaves the stage. */
-const MAX_FLOOR_ANGLE = 78
+/** Usual height of the lamps on a pipe, and on a stand, in metres. */
+export const HANGING_HEIGHT = 4
+export const STAND_HEIGHT = 2.4
 
+/** A direction or an offset seen from above. */
 export interface Point {
   x: number
   y: number
 }
 
-const CENTER: Point = { x: 50, y: 50 }
+/** A place whose height is known. */
+export type Place3 = Required<Place>
 
-export const positionOf = (fixture: Pick<DMXFixture, "stagePosition">) =>
-  fixture.stagePosition ?? CENTER
+const ORIGIN: Place3 = { x: 0, y: -3, z: 0 }
 
-export const aimOf = (fixture: Pick<DMXFixture, "aim">) => fixture.aim ?? CENTER
+export const positionOf = (
+  fixture: Pick<DMXFixture, "stagePosition">,
+): Place3 => ({ ...ORIGIN, z: HANGING_HEIGHT, ...fixture.stagePosition })
 
-/** A free place at the back of the stage for a new fixture. */
+export const aimOf = (fixture: Pick<DMXFixture, "aim">): Place3 => ({
+  ...ORIGIN,
+  ...fixture.aim,
+})
+
+export const middleOf = ({ depth }: StageArea): Place => ({
+  x: 0,
+  y: -depth / 2,
+})
+
+/** A free place for a new fixture, at the back of the stage if possible. */
 export function nextStagePosition(
   fixtures: Pick<DMXFixture, "stagePosition">[],
-): Point {
+  stage: StageArea,
+): Place {
   const taken = fixtures.map(positionOf)
-  for (const y of [12, 88, 30, 70]) {
-    for (const x of [50, 40, 60, 30, 70, 20, 80, 10, 90]) {
-      if (!taken.some((p) => Math.abs(p.x - x) < 5 && Math.abs(p.y - y) < 8)) {
+  for (const back of [0.1, 0.9, 0.3, 0.7]) {
+    for (const side of [0, -0.1, 0.1, -0.2, 0.2, -0.3, 0.3, -0.4, 0.4]) {
+      const x = side * stage.width
+      const y = (back - 1) * stage.depth
+      if (
+        !taken.some((p) => Math.abs(p.x - x) < 0.5 && Math.abs(p.y - y) < 0.5)
+      )
         return { x, y }
-      }
     }
   }
-  return CENTER
+  return middleOf(stage)
 }
 
-/** From a lamp to the point it is aimed at, in % of the stage. */
+/** From a lamp to the point it is aimed at. */
 export interface Ray {
-  from: Point
-  to: Point
+  from: Place3
+  to: Place3
 }
 
-/** The way a lamp faces, as a unit vector on the (16:9) screen. */
-export function facing({ from, to }: Ray): Point {
-  const x = (to.x - from.x) * (16 / 9)
+/** The way a lamp faces seen from above, as a unit vector. */
+export function facing({ from, to }: { from: Point; to: Point }): Point {
+  const x = to.x - from.x
   const y = to.y - from.y
   const length = Math.hypot(x, y)
   // Straight down: towards the audience, to have a direction.
-  return length < 0.5 ? { x: 0, y: 1 } : { x: x / length, y: y / length }
+  return length < 0.05 ? { x: 0, y: 1 } : { x: x / length, y: y / length }
 }
 
 export interface Lamp extends Point {
@@ -68,14 +83,13 @@ export interface LampLayout {
   halfHeight: number
 }
 
-/** The fixtures grow with the zoom, up to this factor. */
-const MAX_FIXTURE_GROWTH = 1.6
-
-/** Size of the icon of a fixture in a stage view `width` pixels wide. */
-export const fixtureIconSize = (width: number, zoom: number) => {
-  const scale = Math.min(zoom, MAX_FIXTURE_GROWTH)
-  return Math.max(18, Math.min(32 * scale, width * 0.032 * scale))
-}
+/**
+ * Size of the icon of a fixture, in pixels: larger than the real one, to be
+ * seen and caught with the mouse. Smaller in a small preview.
+ * @param scale pixels per metre
+ */
+export const fixtureIconSize = (scale: number) =>
+  Math.max(Math.min(18, 0.9 * scale), Math.min(48, 0.35 * scale))
 
 /** The longest row of lamps, in fixture icons. */
 const MAX_SPAN = 6
@@ -132,7 +146,7 @@ export const hasSeparateLamps = (
 /**
  * From each lamp to the point it is aimed at. The lamps of one solid block
  * shine side by side.
- * @param iconSize size of a fixture icon, in % of the width of the stage
+ * @param iconSize size of a fixture icon, in metres
  */
 export function lampRays(
   fixture: DMXFixture,
@@ -144,10 +158,11 @@ export function lampRays(
   const aims = hasSeparateLamps(fixture) ? fixture.lampAims : undefined
   return lamps.map((lamp, i) => {
     const x = lamp.x * iconSize
-    const y = (lamp.y * iconSize * 16) / 9
+    const y = lamp.y * iconSize
+    const own = aims?.[i]
     return {
-      from: { x: position.x + x, y: position.y + y },
-      to: aims?.[i] ?? { x: aim.x + x, y: aim.y + y },
+      from: { x: position.x + x, y: position.y + y, z: position.z },
+      to: own ? { z: 0, ...own } : { x: aim.x + x, y: aim.y + y, z: aim.z },
     }
   })
 }
@@ -165,7 +180,7 @@ export function turnedTo(
   isFirstEnd: boolean,
 ): number {
   const x = point.x - position.x
-  const y = ((point.y - position.y) * 9) / 16
+  const y = point.y - position.y
   const degrees = (Math.atan2(y, x) * 180) / Math.PI + (isFirstEnd ? 180 : 0)
   const straight = Math.round(degrees / 45) * 45
   const turned =
@@ -176,13 +191,25 @@ export function turnedTo(
 }
 
 /** Every point a fixture is aimed at. */
-export function targetsOf(fixture: DMXFixture): Point[] {
-  if (!hasSeparateLamps(fixture)) return [aimOf(fixture)]
-  return Array.from(
-    { length: lampCount(fixture) },
-    (_, i) => fixture.lampAims?.[i] ?? aimOf(fixture),
-  )
+export function targetsOf(fixture: DMXFixture): Place3[] {
+  const aim = aimOf(fixture)
+  if (!hasSeparateLamps(fixture)) return [aim]
+  return Array.from({ length: lampCount(fixture) }, (_, i) => {
+    const own = fixture.lampAims?.[i]
+    return own ? { z: 0, ...own } : aim
+  })
 }
+
+/** The changes that set every target of a fixture at the same height. */
+export const aimedAt = (
+  fixture: DMXFixture,
+  height: number,
+): Partial<DMXFixture> => ({
+  aim: { ...aimOf(fixture), z: height },
+  ...(fixture.lampAims && {
+    lampAims: fixture.lampAims.map((aim) => aim && { ...aim, z: height }),
+  }),
+})
 
 /** Same order as the lamps of `fixtureState`. */
 function lampPlaces(fixture: DMXFixture): Lamp[] {
@@ -226,25 +253,30 @@ function layoutPlace(
   }
 }
 
-/** The light of a lamp on the floor, in % of the width of the stage. */
-export interface Beam {
-  /** Unit vector from the lamp to the pool. */
-  direction: Point
-  /** `null` when the light does not land on the stage. */
-  pool: {
-    /** From the lamp to the centre of the pool. */
-    distance: number
-    /** Half-sizes along the direction, and across it. */
-    length: number
-    width: number
-  } | null
-  /** Length and half-width at the end of the beam seen in the air. */
-  reach: number
-  spread: number
+const radians = (degrees: number) => (degrees * Math.PI) / 180
+
+/** Distance from a lamp to its target, and its angle from straight down. */
+export function throwOf({ from, to }: Ray) {
+  const across = Math.hypot(to.x - from.x, to.y - from.y)
+  const down = from.z - to.z
+  return {
+    distance: Math.hypot(across, down),
+    angle: (Math.atan2(across, down) * 180) / Math.PI,
+  }
 }
 
-const radians = (degrees: number) => (degrees * Math.PI) / 180
-const toPercent = (metres: number) => (metres / STAGE_WIDTH) * 100
+export type Vector = [x: number, y: number, z: number]
+
+/** The cone of light of a lamp. */
+export interface Beam {
+  from: Place3
+  /** Unit vector along the middle of the beam, `z` up. */
+  axis: Vector
+  /** The way it goes seen from above, even straight down: unit vector. */
+  direction: Point
+  /** Half of its opening, in degrees. */
+  half: number
+}
 
 /** Pan and tilt as they are now, which may lag behind the DMX values. */
 export interface HeadPosition {
@@ -252,64 +284,78 @@ export interface HeadPosition {
   tilt: number
 }
 
+/** @param standing the head is up: turned over, it looks and turns the other way */
 export function beamOf(
   ray: Ray,
   lamp: Pick<LampState, "pan" | "tilt" | "panRpm" | "tiltRpm" | "beamAngle">,
   head: HeadPosition,
+  standing = false,
 ): Beam {
   const home = facing(ray)
   const turnsPan = lamp.pan !== null || lamp.panRpm !== 0
   const turnsTilt = lamp.tilt !== null || lamp.tiltRpm !== 0
 
-  const { from, to } = ray
-  const aimDistance =
-    (Math.hypot(to.x - from.x, ((to.y - from.y) * 9) / 16) / 100) * STAGE_WIDTH
-  // Degrees from straight down, in the direction the lamp faces.
-  let angle = turnsTilt
-    ? head.tilt
-    : (Math.atan2(aimDistance, HANGING_HEIGHT) * 180) / Math.PI
-  angle = ((((angle + 180) % 360) + 360) % 360) - 180
-
-  const pan = turnsPan ? radians(head.pan) : 0
-  const side = angle < 0 ? -1 : 1
+  const tilt = radians(turnsTilt ? head.tilt : throwOf(ray).angle)
+  const down = turnsTilt && standing ? -1 : 1
+  const pan = turnsPan ? radians(head.pan) * (standing ? -1 : 1) : 0
   const direction = {
-    x: (home.x * Math.cos(pan) - home.y * Math.sin(pan)) * side,
-    y: (home.x * Math.sin(pan) + home.y * Math.cos(pan)) * side,
+    x: home.x * Math.cos(pan) - home.y * Math.sin(pan),
+    y: home.x * Math.sin(pan) + home.y * Math.cos(pan),
   }
-  angle = Math.abs(angle)
+  const level = Math.sin(tilt)
+  const side = level < 0 ? -1 : 1
+  return {
+    from: ray.from,
+    axis: [direction.x * level, direction.y * level, -Math.cos(tilt) * down],
+    direction: { x: direction.x * side, y: direction.y * side },
+    half: Math.min(80, Math.max(1, lamp.beamAngle / 2)),
+  }
+}
 
-  const half = Math.min(80, Math.max(1, lamp.beamAngle / 2))
-  if (angle > MAX_FLOOR_ANGLE) {
-    // Nearly level, or up: only the beam itself is seen, shorter as it rises.
-    const level = Math.max(0, Math.sin(radians(angle)))
-    const reach = toPercent(8 * level)
-    return {
-      direction,
-      pool: null,
-      reach,
-      spread: reach * Math.tan(radians(Math.min(half, 40))),
+/** Two unit vectors across the beam: level, and the other one. */
+export function across({ axis, direction }: Beam): [Vector, Vector] {
+  const side: Vector = [-direction.y, direction.x, 0]
+  const [ax, ay, az] = axis
+  return [side, [-az * side[1], az * side[0], ax * side[1] - ay * side[0]]]
+}
+
+/** Light does not matter further than this, in metres. */
+const FAR = 40
+
+/**
+ * The edge of the beam on a level plane: its nominal opening, where the light
+ * is half as strong. Several lines when a part of it never meets the plane.
+ */
+export function outlineOf(beam: Beam, height: number): Point[][] {
+  const { from, axis } = beam
+  const [u, v] = across(beam)
+  const [cos, sin] = [
+    Math.cos(radians(beam.half)),
+    Math.sin(radians(beam.half)),
+  ]
+  const steps = 72
+  const points = Array.from({ length: steps }, (_, i): Point | null => {
+    const turn = (i / steps) * 2 * Math.PI
+    const [a, b] = [sin * Math.cos(turn), sin * Math.sin(turn)]
+    const ray = axis.map((value, c) => value * cos + u[c] * a + v[c] * b)
+    const length = (height - from.z) / ray[2]
+    if (!(length > 0)) return null
+    const point = { x: from.x + ray[0] * length, y: from.y + ray[1] * length }
+    return Math.hypot(point.x - from.x, point.y - from.y) > FAR ? null : point
+  })
+
+  const gap = points.indexOf(null)
+  if (gap === -1) return [[...points, points[0]] as Point[]]
+  // From a gap, so that no line is cut where the turn starts.
+  const lines: Point[][] = []
+  let line: Point[] = []
+  for (let i = 1; i <= steps; i++) {
+    const point = points[(gap + i) % steps]
+    if (point) line.push(point)
+    else {
+      if (line.length > 1) lines.push(line)
+      line = []
     }
   }
-
-  const floor = (degrees: number) =>
-    HANGING_HEIGHT * Math.tan(radians(Math.min(MAX_FLOOR_ANGLE + 4, degrees)))
-  const near = floor(angle - half)
-  const far = floor(angle + half)
-  const distance = (near + far) / 2
-  const length = (far - near) / 2
-  const width = Math.min(
-    length,
-    Math.hypot(distance, HANGING_HEIGHT) *
-      Math.tan(radians(Math.min(half, 60))),
-  )
-  return {
-    direction,
-    pool: {
-      distance: toPercent(distance),
-      length: toPercent(length),
-      width: toPercent(width),
-    },
-    reach: toPercent(distance),
-    spread: toPercent(width),
-  }
+  return lines
 }

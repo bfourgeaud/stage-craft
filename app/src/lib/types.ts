@@ -15,6 +15,59 @@ export interface FixtureLayout {
   columns?: number
 }
 
+/**
+ * A place in the theatre, in metres, as measured on the stage: from the middle
+ * of its front edge.
+ */
+export interface Place {
+  /** From the centre line, towards the right as seen by the audience. */
+  x: number
+  /** From the edge of the stage, towards the audience: negative on the stage. */
+  y: number
+  /** Above the floor of the stage (not that of the house), 0 without it. */
+  z?: number
+}
+
+/** Sizes of the stage and of what is shown around it, in metres. */
+export interface StageArea {
+  width: number
+  depth: number
+  /** Room on both sides of the stage and behind it. */
+  wings: number
+  /** Room in front of the stage, for the lights in the house. */
+  house: number
+}
+
+export const SET_PIECE_KINDS = [
+  "table",
+  "chair",
+  "stool",
+  "sofa",
+  "platform",
+  "flat",
+  "other",
+] as const
+export type SetPieceKind = (typeof SET_PIECE_KINDS)[number]
+
+/** Something on the stage that is not a light. Sizes are in metres. */
+export interface SetPiece {
+  id: string
+  name: string
+  kind: SetPieceKind
+  shape: "rectangle" | "round"
+  /** Its centre. */
+  x: number
+  y: number
+  width: number
+  depth: number
+  /** Its top, above the floor of the stage. */
+  height: number
+  /** In degrees, clockwise seen from above. */
+  rotation: number
+  /** Cannot be moved with the mouse. */
+  locked: boolean
+}
+
 export interface DMXFixture {
   id: string
   name: string
@@ -22,22 +75,23 @@ export interface DMXFixture {
   channelCount: number
   layout: FixtureLayout
   channels: (FixtureChannel | FixtureChannelGroup)[]
-  // Stage position (0-100 for percentage-based positioning)
-  stagePosition?: {
-    x: number
-    y: number
-  }
+  /** Where the fixture is. Its height is that of its lamps, 4 m without it. */
+  stagePosition?: Place
   /**
-   * Where the fixture points, in % of the stage like `stagePosition`. For a
-   * moving head: the direction it faces with pan and tilt centred. The centre
-   * of the stage without it.
+   * Where the fixture points. For a moving head: the direction it faces with
+   * pan and tilt centred. The centre of the stage without it.
    */
-  aim?: { x: number; y: number }
+  aim?: Place
+  /**
+   * For a moving head: it stands on its base, its head up. Otherwise it hangs,
+   * its head down.
+   */
+  standing?: boolean
   /**
    * With `physical.separateLamps`: where each lamp points, in the order of the
    * lamps. `null` for one that has not been aimed, which follows `aim`.
    */
-  lampAims?: ({ x: number; y: number } | null)[]
+  lampAims?: (Place | null)[]
   /**
    * With `physical.separateLamps`: how the bar that holds the lamps is turned,
    * in degrees, clockwise. 0 has the first lamp on the left. Without it, the
@@ -67,7 +121,13 @@ export interface FixtureSource {
 
 export type FixtureDefinition = Omit<
   DMXFixture,
-  "id" | "startChannel" | "stagePosition" | "aim" | "lampAims" | "rotation"
+  | "id"
+  | "startChannel"
+  | "stagePosition"
+  | "aim"
+  | "standing"
+  | "lampAims"
+  | "rotation"
 > & {
   isBuiltIn?: boolean
   manufacturer?: string
@@ -204,6 +264,8 @@ export interface Project {
   description: string
   createdAt: string
   updatedAt: string
+  stage: StageArea
+  setPieces: SetPiece[]
   fixtures: DMXFixture[]
   presets: DMXUniversePreset[]
   scenes: Scene[]

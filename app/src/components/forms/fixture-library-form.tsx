@@ -1,3 +1,5 @@
+import { DEFAULT_STAGE } from "@/lib/stage-measure"
+import { useProjectStore } from "@/lib/stores/project-store"
 import { calculateNextChannel } from "@/lib/dmx-utils"
 import { flatChannels } from "@/lib/fixture-channels"
 import {
@@ -144,7 +146,14 @@ export function FixtureLibraryForm({
       definition &&
       fitsInUniverse(values.startChannel, definition.channelCount)
     ) {
-      onAdd(withPatch(definition, values, fixtures))
+      onAdd(
+        withPatch(
+          definition,
+          values,
+          fixtures,
+          useProjectStore.getState().project?.stage ?? DEFAULT_STAGE,
+        ),
+      )
     }
   })
 

@@ -1,3 +1,4 @@
+import { DEFAULT_STAGE } from "@/lib/stage-measure"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }))
@@ -15,6 +16,8 @@ beforeEach(() => {
       description: "",
       createdAt: "",
       updatedAt: "",
+      stage: DEFAULT_STAGE,
+      setPieces: [],
       fixtures: [],
       presets: [],
       mediaAssets: [],

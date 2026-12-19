@@ -9,14 +9,19 @@ import {
   strobeLevel,
 } from "./lamp-motion"
 import {
+  aimedAt,
   aimOf,
   beamOf,
   facing,
   lampLayout,
   lampRays,
+  nextStagePosition,
+  outlineOf,
   positionOf,
   targetsOf,
+  throwOf,
   turnedTo,
+  type Point,
 } from "./stage-light"
 
 const fixture = (data: Partial<DMXFixture> = {}): DMXFixture => ({
@@ -48,56 +53,130 @@ const REST = { pan: 0, tilt: 0 }
 
 const rayOf = (f: DMXFixture) => ({ from: positionOf(f), to: aimOf(f) })
 
-/** Where the centre of the pool lands, in % of the stage. */
+/** Where the middle of the beam meets the floor. */
 const landing = (f: DMXFixture, state: LampState, head = REST) => {
-  const { pool, direction } = beamOf(rayOf(f), state, head)
-  if (!pool) return null
-  return {
-    x: (f.stagePosition?.x ?? 50) + direction.x * pool.distance,
-    y: (f.stagePosition?.y ?? 50) + (direction.y * pool.distance * 16) / 9,
-  }
+  const { from, axis } = beamOf(rayOf(f), state, head, f.standing)
+  if (axis[2] >= 0) return null
+  const length = from.z / -axis[2]
+  return { x: from.x + axis[0] * length, y: from.y + axis[1] * length }
 }
 
 describe("beamOf", () => {
   it("lights the point a fixture is aimed at", () => {
     const f = fixture({
-      stagePosition: { x: 20, y: 90 },
-      aim: { x: 45, y: 40 },
+      stagePosition: { x: -3, y: 2, z: 5 },
+      aim: { x: 1, y: -2 },
     })
-    const point = landing(f, lamp({ beamAngle: 4 }))
-    expect(point?.x).toBeCloseTo(45, 0)
-    expect(point?.y).toBeCloseTo(40, 0)
+    const point = landing(f, lamp())
+    expect(point?.x).toBeCloseTo(1)
+    expect(point?.y).toBeCloseTo(-2)
   })
 
-  it("makes a wider pool with a wider beam", () => {
-    const width = (beamAngle: number) =>
-      beamOf(rayOf(fixture()), lamp({ beamAngle }), REST).pool?.width ?? 0
-    expect(width(40)).toBeGreaterThan(1.9 * width(20))
+  it("lands further when it is aimed at a face", () => {
+    const f = fixture({
+      stagePosition: { x: 0, y: 3, z: 4.5 },
+      aim: { x: 0, y: -1, z: 1.5 },
+    })
+    // 4 m away and 3 m down to the face, then 1.5 m more to the floor.
+    expect(landing(f, lamp())?.y).toBeCloseTo(-3)
+    expect(throwOf(rayOf(f)).distance).toBeCloseTo(5)
   })
 
   it("turns with pan and goes further with tilt", () => {
-    const head = fixture({ stagePosition: { x: 50, y: 10 } })
-    const state = lamp({ pan: 0, tilt: 0, beamAngle: 4 })
-    const down = landing(head, state)
-    expect(down?.x).toBeCloseTo(50, 0)
-    expect(down?.y).toBeCloseTo(10, 0)
+    const head = fixture({ stagePosition: { x: 0, y: -5, z: 4 } })
+    const state = lamp({ pan: 0, tilt: 0 })
+    expect(landing(head, state)).toEqual({ x: 0, y: -5 })
 
-    const front = landing(head, state, { pan: 0, tilt: 30 })
-    expect(front?.y).toBeGreaterThan(40)
-    const turned = landing(head, state, { pan: 90, tilt: 30 })
-    expect(turned?.y).toBeCloseTo(10, 0)
-    expect(Math.abs((turned?.x ?? 50) - 50)).toBeGreaterThan(15)
+    const front = landing(head, state, { pan: 0, tilt: 45 })
+    expect(front?.y).toBeCloseTo(-1)
+    const turned = landing(head, state, { pan: 90, tilt: 45 })
+    expect(turned?.x).toBeCloseTo(-4)
+    expect(turned?.y).toBeCloseTo(-5)
     // The other side of straight down is the other way.
-    const back = landing(head, state, { pan: 180, tilt: -30 })
-    expect(back?.x).toBeCloseTo(front?.x ?? 0, 5)
-    expect(back?.y).toBeCloseTo(front?.y ?? 0, 5)
+    const back = landing(head, state, { pan: 180, tilt: -45 })
+    expect(back?.x).toBeCloseTo(0)
+    expect(back?.y).toBeCloseTo(-1)
   })
 
-  it("has no pool on the floor when the head looks up", () => {
-    const state = lamp({ pan: 0, tilt: 120 })
-    expect(
-      beamOf(rayOf(fixture()), state, { pan: 0, tilt: 120 }).pool,
-    ).toBeNull()
+  it("looks up from a head that stands, and turns the other way", () => {
+    const state = lamp({ pan: 0, tilt: 0 })
+    const axis = (standing: boolean, pan: number, tilt: number) =>
+      beamOf(rayOf(fixture()), state, { pan, tilt }, standing).axis
+    expect(axis(false, 0, 0)[2]).toBeCloseTo(-1)
+    expect(axis(true, 0, 0)[2]).toBeCloseTo(1)
+    expect(axis(true, 90, 30)[0]).toBeCloseTo(-axis(false, 90, 30)[0])
+  })
+})
+
+describe("outlineOf", () => {
+  const sizes = (lines: Point[][]) => {
+    const points = lines.flat()
+    const range = (values: number[]) => [
+      Math.min(...values),
+      Math.max(...values),
+    ]
+    return {
+      x: range(points.map(({ x }) => x)),
+      y: range(points.map(({ y }) => y)),
+    }
+  }
+
+  it("is a circle under the lamp", () => {
+    const f = fixture({
+      stagePosition: { x: 0, y: 0, z: 4 },
+      aim: { x: 0, y: 0 },
+    })
+    const radius = 4 * Math.tan((20 * Math.PI) / 180)
+    const { x, y } = sizes(
+      outlineOf(beamOf(rayOf(f), lamp({ beamAngle: 40 }), REST), 0),
+    )
+    expect(x[1]).toBeCloseTo(radius)
+    expect(x[0]).toBeCloseTo(-radius)
+    expect(y[1]).toBeCloseTo(radius)
+  })
+
+  it("stretches away from the lamp, as computed by hand", () => {
+    const f = fixture({
+      stagePosition: { x: 0, y: 0, z: 4 },
+      aim: { x: 0, y: -3 },
+    })
+    const { x, y } = sizes(
+      outlineOf(beamOf(rayOf(f), lamp({ beamAngle: 40 }), REST), 0),
+    )
+    // 36.87° ± 20°: from 1.21 m to 6.13 m.
+    expect(y[1]).toBeCloseTo(-1.21, 1)
+    expect(y[0]).toBeCloseTo(-6.13, 1)
+    expect(x[1]).toBeCloseTo(1.89, 1)
+  })
+
+  it("stays open when a part of the beam never lands", () => {
+    const f = fixture({
+      stagePosition: { x: 0, y: 0, z: 2 },
+      aim: { x: 0, y: -9 },
+    })
+    const beam = beamOf(rayOf(f), lamp({ beamAngle: 40 }), REST)
+    const lines = outlineOf(beam, 0)
+    expect(lines).toHaveLength(1)
+    expect(lines[0].length).toBeLessThan(72)
+    expect(lines[0].every(({ x, y }) => Number.isFinite(x + y))).toBe(true)
+    const up = { ...beam, axis: [0, 0, 1] as [number, number, number] }
+    expect(outlineOf(up, 0)).toEqual([])
+  })
+})
+
+describe("nextStagePosition", () => {
+  it("finds a free place on the stage, whatever its size", () => {
+    const stage = { width: 6, depth: 4, wings: 1, house: 2 }
+    const fixtures: DMXFixture[] = []
+    for (let i = 0; i < 8; i++) {
+      const stagePosition = nextStagePosition(fixtures, stage)
+      expect(Math.abs(stagePosition.x)).toBeLessThanOrEqual(3)
+      expect(stagePosition.y).toBeLessThanOrEqual(0)
+      expect(stagePosition.y).toBeGreaterThanOrEqual(-4)
+      fixtures.push(fixture({ stagePosition }))
+    }
+    const places = fixtures.map((f) => JSON.stringify(f.stagePosition))
+    expect(new Set(places).size).toBe(8)
   })
 })
 
@@ -111,12 +190,12 @@ describe("lampLayout", () => {
     })
 
   it("lies across the light, first lamp on the left", () => {
-    for (const y of [10, 90]) {
-      const { lamps } = lampLayout(bar({ stagePosition: { x: 50, y } }))
+    for (const y of [-6, 1]) {
+      const { lamps } = lampLayout(bar({ stagePosition: { x: 0, y } }))
       expect(lamps[0].x).toBeLessThan(lamps[3].x)
       expect(lamps[0].y).toBeCloseTo(lamps[3].y)
     }
-    const side = lampLayout(bar({ stagePosition: { x: 5, y: 50 } }))
+    const side = lampLayout(bar({ stagePosition: { x: -4, y: -3 } }))
     expect(side.lamps[0].x).toBeCloseTo(side.lamps[3].x)
     expect(side.halfHeight).toBeGreaterThan(side.halfWidth)
   })
@@ -138,21 +217,21 @@ describe("lamps aimed separately", () => {
       channels: [
         { id: "g", label: "g", type: "group", instances: 4, channels: [] },
       ],
-      stagePosition: { x: 50, y: 10 },
-      aim: { x: 50, y: 60 },
+      stagePosition: { x: 0, y: -5 },
+      aim: { x: 0, y: -1 },
       physical: { separateLamps },
       ...data,
     })
-  const rays = (f: DMXFixture) => lampRays(f, lampLayout(f), 3)
-  const lampAims = [{ x: 10, y: 40 }, null, null, { x: 90, y: 40 }]
+  const rays = (f: DMXFixture) => lampRays(f, lampLayout(f), 0.3)
+  const lampAims = [{ x: -4, y: -3 }, null, null, { x: 4, y: -3, z: 1.5 }]
 
   it("gives each lamp its own target", () => {
     const [first, second, , last] = rays(bar({ lampAims }))
-    expect(first.to).toEqual({ x: 10, y: 40 })
-    expect(last.to).toEqual({ x: 90, y: 40 })
+    expect(first.to).toEqual({ x: -4, y: -3, z: 0 })
+    expect(last.to).toEqual({ x: 4, y: -3, z: 1.5 })
     // Not aimed yet: straight ahead, like the fixture.
     expect(second.to.x - second.from.x).toBeCloseTo(0)
-    expect(second.to.y).toBeCloseTo(60)
+    expect(second.to.y).toBeCloseTo(-1)
     expect(facing(first).x).toBeLessThan(-0.5)
     expect(facing(last).x).toBeGreaterThan(0.5)
   })
@@ -160,8 +239,8 @@ describe("lamps aimed separately", () => {
   it("keeps the light of a solid block parallel", () => {
     for (const { from, to } of rays(bar({ lampAims, rotation: 90 }, false))) {
       expect(to.x - from.x).toBeCloseTo(0)
-      expect(to.y - from.y).toBeCloseTo(50)
-      expect(from.y).toBeCloseTo(10)
+      expect(to.y - from.y).toBeCloseTo(4)
+      expect(from.y).toBeCloseTo(-5)
     }
   })
 
@@ -171,22 +250,33 @@ describe("lamps aimed separately", () => {
     expect(rotation).toBeCloseTo(90)
     expect(lamps[0].x).toBeCloseTo(lamps[3].x)
     expect(lamps[0].y).toBeLessThan(lamps[3].y)
-    expect(rays(turned)[0].to).toEqual({ x: 10, y: 40 })
+    expect(rays(turned)[0].to).toEqual({ x: -4, y: -3, z: 0 })
   })
 
   it("follows the end of the bar that is held", () => {
-    const center = { x: 50, y: 50 }
-    expect(turnedTo(center, { x: 70, y: 50 }, false)).toBe(0)
-    expect(turnedTo(center, { x: 30, y: 50 }, true)).toBe(0)
-    expect(turnedTo(center, { x: 50, y: 80 }, false)).toBe(90)
-    expect(turnedTo(center, { x: 50, y: 20 }, false)).toBe(270)
+    const center = { x: 0, y: -3 }
+    expect(turnedTo(center, { x: 2, y: -3 }, false)).toBe(0)
+    expect(turnedTo(center, { x: -2, y: -3 }, true)).toBe(0)
+    expect(turnedTo(center, { x: 0, y: -1 }, false)).toBe(90)
+    expect(turnedTo(center, { x: 0, y: -5 }, false)).toBe(270)
     // Nearly straight is straight.
-    expect(turnedTo(center, { x: 70, y: 51 }, false)).toBe(0)
+    expect(turnedTo(center, { x: 2, y: -2.9 }, false)).toBe(0)
+  })
+
+  it("aims every lamp at the same height", () => {
+    const f = bar({ lampAims })
+    const raised = { ...f, ...aimedAt(f, 1.5) }
+    expect(targetsOf(raised).map(({ z }) => z)).toEqual([1.5, 1.5, 1.5, 1.5])
+    expect(targetsOf(raised)[0]).toMatchObject({ x: -4, y: -3 })
   })
 
   it("lists every target, to keep them in the view", () => {
-    expect(targetsOf(bar({ lampAims }))).toContainEqual({ x: 90, y: 40 })
-    expect(targetsOf(bar({ lampAims }, false))).toEqual([{ x: 50, y: 60 }])
+    expect(targetsOf(bar({ lampAims }))).toContainEqual({
+      x: 4,
+      y: -3,
+      z: 1.5,
+    })
+    expect(targetsOf(bar({ lampAims }, false))).toEqual([{ x: 0, y: -1, z: 0 }])
   })
 })
 

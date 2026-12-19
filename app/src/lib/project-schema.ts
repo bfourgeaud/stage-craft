@@ -1,9 +1,11 @@
 import {
   CHANNEL_TYPE_VALUES,
   EMITTER_COLORS,
+  SET_PIECE_KINDS,
   type FixtureDefinition,
   type Project,
 } from "@/lib/types"
+import { DEFAULT_STAGE } from "@/lib/stage-measure"
 import { v4 as uuid } from "uuid"
 import { z } from "zod"
 
@@ -120,13 +122,43 @@ const definitionFields = {
     .optional(),
 }
 
+const place = z.looseObject({
+  x: z.number(),
+  y: z.number(),
+  z: z.number().optional(),
+})
+
+const size = z.number().positive()
+
+const stageArea = z.looseObject({
+  width: size,
+  depth: size,
+  wings: z.number().min(0),
+  house: z.number().min(0),
+})
+
+const setPiece = z.looseObject({
+  id: z.string(),
+  name: z.string(),
+  kind: z.enum(SET_PIECE_KINDS),
+  shape: z.enum(["rectangle", "round"]),
+  x: z.number(),
+  y: z.number(),
+  width: size,
+  depth: size,
+  height: z.number().min(0),
+  rotation: z.number(),
+  locked: z.boolean(),
+})
+
 const fixture = z.looseObject({
   ...definitionFields,
   id: z.string(),
   startChannel: z.int().min(1).max(512),
-  stagePosition: point.optional(),
-  aim: point.optional(),
-  lampAims: z.array(point.nullable()).optional(),
+  stagePosition: place.optional(),
+  aim: place.optional(),
+  standing: z.boolean().optional(),
+  lampAims: z.array(place.nullable()).optional(),
   rotation: z.number().optional(),
 })
 
@@ -226,6 +258,8 @@ export const projectSchema: z.ZodType<Project> = z.looseObject({
   description: z.string().default(""),
   createdAt: timestamp,
   updatedAt: timestamp,
+  stage: stageArea.default(() => ({ ...DEFAULT_STAGE })),
+  setPieces: z.array(setPiece).default([]),
   fixtures: z.array(fixture).default([]),
   presets: z.array(preset).default([]),
   scenes: z.array(scene).default([]),

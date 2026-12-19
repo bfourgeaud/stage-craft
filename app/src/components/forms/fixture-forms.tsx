@@ -1,3 +1,4 @@
+import { DEFAULT_STAGE } from "@/lib/stage-measure"
 import { CHANNEL_TYPES } from "@/lib/constants"
 import { calculateNextChannel } from "@/lib/dmx-utils"
 import { DEFAULT_BEAM_ANGLE } from "@/lib/fixture-channels"
@@ -197,7 +198,14 @@ function FixtureCustomForm({
     }
     if (!fitsInUniverse(data.startChannel, definition.channelCount)) return
     if (savePreset) void addPreset(definition)
-    onAdd(withPatch(definition, data, fixtures))
+    onAdd(
+      withPatch(
+        definition,
+        data,
+        fixtures,
+        useProjectStore.getState().project?.stage ?? DEFAULT_STAGE,
+      ),
+    )
   }
 
   return (

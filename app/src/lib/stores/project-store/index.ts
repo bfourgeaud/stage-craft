@@ -8,6 +8,7 @@ import { createMediaSlice } from "./slices/media-slice"
 import { createPresetSlice } from "./slices/preset-slice"
 import { createSceneSlice } from "./slices/scene-slice"
 import { createCueSlice } from "./slices/cue-slice"
+import { createStageSlice } from "./slices/stage-slice"
 import { ProjectState } from "./types"
 
 export const useProjectStore = create<ProjectState>()(
@@ -19,6 +20,7 @@ export const useProjectStore = create<ProjectState>()(
       ...createSceneSlice(...a),
       ...createFixtureSlice(...a),
       ...createCueSlice(...a),
+      ...createStageSlice(...a),
     })),
     { limit: 100 },
   ),
