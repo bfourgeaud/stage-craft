@@ -1,4 +1,4 @@
-import { aimOf, positionOf } from "@/lib/stage-light"
+import { positionOf, targetsOf } from "@/lib/stage-light"
 import type { DMXFixture } from "@/lib/types"
 
 /** A square of the stage, in % of its width and height (so still 16:9). */
@@ -17,7 +17,7 @@ const MIN_FRAME_SIZE = 40
 /** The part of the stage where the fixtures and their light are, with a margin. */
 export function contentFrame(fixtures: DMXFixture[]): StageFrame {
   if (fixtures.length === 0) return FULL_STAGE
-  const points = fixtures.flatMap((f) => [positionOf(f), aimOf(f)])
+  const points = fixtures.flatMap((f) => [positionOf(f), ...targetsOf(f)])
   const xs = points.map(({ x }) => x)
   const ys = points.map(({ y }) => y)
   const [minX, maxX] = [Math.min(...xs), Math.max(...xs)]

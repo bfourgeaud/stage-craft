@@ -12,7 +12,7 @@ import {
   beamOf,
   fixtureIconSize,
   lampLayout,
-  positionOf,
+  lampRays,
 } from "@/lib/stage-light"
 import { StageRenderer, type DrawnLamp } from "@/lib/stage-render"
 import type { DMXFixture } from "@/lib/types"
@@ -137,25 +137,21 @@ export function StageLights({
       const zoom = 100 / frame.size
       const icon = fixtureIconSize(width, zoom)
       const lamps = states.flatMap(({ fixture, state }): DrawnLamp[] => {
-        const position = positionOf(fixture)
         const layout = lampLayout(fixture)
-        const center = {
-          x: ((position.x - frame.x) / frame.size) * width,
-          y: ((position.y - frame.y) / frame.size) * height,
-        }
+        const rays = lampRays(fixture, layout, (icon / (width * zoom)) * 100)
         return state.lamps.flatMap((lamp, i) => {
-          const place = layout.lamps[i]
+          const ray = rays[i]
           const motion = motions.get(fixture.id)?.[i]
-          if (!place || !motion) return []
+          if (!ray || !motion) return []
           return [
             {
               position: {
-                x: center.x + place.x * icon,
-                y: center.y + place.y * icon,
+                x: ((ray.from.x - frame.x) / frame.size) * width,
+                y: ((ray.from.y - frame.y) / frame.size) * height,
               },
               radius: (icon * layout.size) / 2,
               light: currentLight(lamp, motion, reducedMotion.matches),
-              beam: beamOf(fixture, lamp, motion),
+              beam: beamOf(ray, lamp, motion),
               frost: lamp.frost,
               gobo: lamp.gobo ? motion.gobo : null,
               prism: lamp.prism,

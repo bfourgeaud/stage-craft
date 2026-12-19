@@ -108,6 +108,7 @@ const definitionFields = {
     .looseObject({
       beamAngle: z.number().optional(),
       lampKelvin: z.number().optional(),
+      separateLamps: z.boolean().optional(),
     })
     .optional(),
   source: z
@@ -125,6 +126,8 @@ const fixture = z.looseObject({
   startChannel: z.int().min(1).max(512),
   stagePosition: point.optional(),
   aim: point.optional(),
+  lampAims: z.array(point.nullable()).optional(),
+  rotation: z.number().optional(),
 })
 
 /** A fixture of the library of the user, saved outside of the projects. */

@@ -8,7 +8,16 @@ import {
   startMotion,
   strobeLevel,
 } from "./lamp-motion"
-import { beamOf, facing, lampLayout } from "./stage-light"
+import {
+  aimOf,
+  beamOf,
+  facing,
+  lampLayout,
+  lampRays,
+  positionOf,
+  targetsOf,
+  turnedTo,
+} from "./stage-light"
 
 const fixture = (data: Partial<DMXFixture> = {}): DMXFixture => ({
   id: "fixture",
@@ -37,9 +46,11 @@ const lamp = (data: Partial<LampState> = {}): LampState => ({
 
 const REST = { pan: 0, tilt: 0 }
 
+const rayOf = (f: DMXFixture) => ({ from: positionOf(f), to: aimOf(f) })
+
 /** Where the centre of the pool lands, in % of the stage. */
 const landing = (f: DMXFixture, state: LampState, head = REST) => {
-  const { pool, direction } = beamOf(f, state, head)
+  const { pool, direction } = beamOf(rayOf(f), state, head)
   if (!pool) return null
   return {
     x: (f.stagePosition?.x ?? 50) + direction.x * pool.distance,
@@ -60,7 +71,7 @@ describe("beamOf", () => {
 
   it("makes a wider pool with a wider beam", () => {
     const width = (beamAngle: number) =>
-      beamOf(fixture(), lamp({ beamAngle }), REST).pool?.width ?? 0
+      beamOf(rayOf(fixture()), lamp({ beamAngle }), REST).pool?.width ?? 0
     expect(width(40)).toBeGreaterThan(1.9 * width(20))
   })
 
@@ -84,7 +95,9 @@ describe("beamOf", () => {
 
   it("has no pool on the floor when the head looks up", () => {
     const state = lamp({ pan: 0, tilt: 120 })
-    expect(beamOf(fixture(), state, { pan: 0, tilt: 120 }).pool).toBeNull()
+    expect(
+      beamOf(rayOf(fixture()), state, { pan: 0, tilt: 120 }).pool,
+    ).toBeNull()
   })
 })
 
@@ -115,7 +128,65 @@ describe("lampLayout", () => {
   })
 
   it("faces the audience without a direction", () => {
-    expect(facing({})).toEqual({ x: 0, y: 1 })
+    expect(facing(rayOf(fixture()))).toEqual({ x: 0, y: 1 })
+  })
+})
+
+describe("lamps aimed separately", () => {
+  const bar = (data: Partial<DMXFixture> = {}, separateLamps = true) =>
+    fixture({
+      channels: [
+        { id: "g", label: "g", type: "group", instances: 4, channels: [] },
+      ],
+      stagePosition: { x: 50, y: 10 },
+      aim: { x: 50, y: 60 },
+      physical: { separateLamps },
+      ...data,
+    })
+  const rays = (f: DMXFixture) => lampRays(f, lampLayout(f), 3)
+  const lampAims = [{ x: 10, y: 40 }, null, null, { x: 90, y: 40 }]
+
+  it("gives each lamp its own target", () => {
+    const [first, second, , last] = rays(bar({ lampAims }))
+    expect(first.to).toEqual({ x: 10, y: 40 })
+    expect(last.to).toEqual({ x: 90, y: 40 })
+    // Not aimed yet: straight ahead, like the fixture.
+    expect(second.to.x - second.from.x).toBeCloseTo(0)
+    expect(second.to.y).toBeCloseTo(60)
+    expect(facing(first).x).toBeLessThan(-0.5)
+    expect(facing(last).x).toBeGreaterThan(0.5)
+  })
+
+  it("keeps the light of a solid block parallel", () => {
+    for (const { from, to } of rays(bar({ lampAims, rotation: 90 }, false))) {
+      expect(to.x - from.x).toBeCloseTo(0)
+      expect(to.y - from.y).toBeCloseTo(50)
+      expect(from.y).toBeCloseTo(10)
+    }
+  })
+
+  it("turns the bar without moving the targets", () => {
+    const turned = bar({ lampAims, rotation: 90 })
+    const { lamps, rotation } = lampLayout(turned)
+    expect(rotation).toBeCloseTo(90)
+    expect(lamps[0].x).toBeCloseTo(lamps[3].x)
+    expect(lamps[0].y).toBeLessThan(lamps[3].y)
+    expect(rays(turned)[0].to).toEqual({ x: 10, y: 40 })
+  })
+
+  it("follows the end of the bar that is held", () => {
+    const center = { x: 50, y: 50 }
+    expect(turnedTo(center, { x: 70, y: 50 }, false)).toBe(0)
+    expect(turnedTo(center, { x: 30, y: 50 }, true)).toBe(0)
+    expect(turnedTo(center, { x: 50, y: 80 }, false)).toBe(90)
+    expect(turnedTo(center, { x: 50, y: 20 }, false)).toBe(270)
+    // Nearly straight is straight.
+    expect(turnedTo(center, { x: 70, y: 51 }, false)).toBe(0)
+  })
+
+  it("lists every target, to keep them in the view", () => {
+    expect(targetsOf(bar({ lampAims }))).toContainEqual({ x: 90, y: 40 })
+    expect(targetsOf(bar({ lampAims }, false))).toEqual([{ x: 50, y: 60 }])
   })
 })
 

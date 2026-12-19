@@ -1,6 +1,7 @@
 import { flatChannels } from "@/lib/fixture-channels"
 import { fixtureState } from "@/lib/fixture-state"
 import { fixtureDefinitionSchema } from "@/lib/project-schema"
+import { lampCount } from "@/lib/stage-light"
 import type { DMXFixture, FixtureDefinition } from "@/lib/types"
 import { readFileSync } from "node:fs"
 import { gunzipSync } from "node:zlib"
@@ -33,6 +34,22 @@ const patch = (definition: FixtureDefinition): DMXFixture => ({
   ...definition,
   id: "fixture",
   startChannel: 1,
+})
+
+describe("spots on a bar", () => {
+  it("are aimed separately, in all the modes", () => {
+    const key = "stairville/stage-tri-led"
+    for (const mode of ["RGB", "Split", "Individual", "Complete"]) {
+      const bar = patch(modeOf(key, mode))
+      expect(bar.physical?.separateLamps).toBe(true)
+      expect(lampCount(bar)).toBe(4)
+    }
+  })
+
+  it("are not mistaken for the pixels of an LED bar", () => {
+    const bar = modeOf("stairville/led-bar-240-8", "24-channel")
+    expect(bar.physical?.separateLamps).toBeUndefined()
+  })
 })
 
 describe("every fixture of the library", () => {
