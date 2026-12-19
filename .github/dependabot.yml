@@ -1,10 +1,11 @@
 # Weekly dependency updates. Minor and patch updates are grouped into one PR
 # per ecosystem so they don't flood the PR list; major updates get their own PR.
-# Every update PR goes through CI like any other PR.
+# Every update PR goes through CI and targets `preview`, like any other PR.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /app
+    target-branch: preview
     schedule:
       interval: weekly
     groups:
@@ -13,6 +14,7 @@ updates:
 
   - package-ecosystem: cargo
     directory: /app/src-tauri
+    target-branch: preview
     schedule:
       interval: weekly
     groups:
@@ -21,6 +23,7 @@ updates:
 
   - package-ecosystem: github-actions
     directory: /
+    target-branch: preview
     schedule:
       interval: weekly
     groups:

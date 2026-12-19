@@ -69,6 +69,16 @@ describe("the check at startup", () => {
     })
   })
 
+  it.each([
+    ["0.2.0", "stable"],
+    ["0.2.0-build.98", "prerelease"],
+    ["0.2.0-build.99.dev", "preview"],
+  ])("finds the channel of %s", async (version, channel) => {
+    app.version = version
+    await store().checkAtStartup()
+    expect(store().channel).toBe(channel)
+  })
+
   it("offers the update", async () => {
     await store().checkAtStartup()
     expect(store()).toMatchObject({ isOpen: true, available: UPDATE })

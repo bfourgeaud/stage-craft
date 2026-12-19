@@ -66,14 +66,16 @@ Pour le Rust seul : `cargo check` dans `src-tauri/`, et `cargo test` pour les te
 
 ### Intégration continue
 
-[.github/workflows/ci.yml](.github/workflows/ci.yml) tourne à chaque PR et à chaque push sur `main`, et ne lance que les jobs des briques modifiées. Une branche sans PR n'est pas vérifiée (ouvrir une PR en brouillon, ou lancer le workflow à la main). Pour qu'un changement passe la CI :
+**Branches** : toute PR vise **`preview`**, jamais `main`. `main` ne reçoit `preview` (par une PR avec merge commit) que sur une action ou une demande explicite de l'utilisateur, pour publier une pré-release ou une version stable.
+
+[.github/workflows/ci.yml](.github/workflows/ci.yml) tourne à chaque PR et à chaque push sur `main` ou `preview`, et ne lance que les jobs des briques modifiées. Une branche sans PR n'est pas vérifiée (ouvrir une PR en brouillon, ou lancer le workflow à la main). Pour qu'un changement passe la CI :
 
 - **App** : `pnpm check`, `pnpm lint`, `pnpm format:check`, `pnpm test`, `vite build`, `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` et `cargo test` (Linux et Windows). Lance `cargo fmt` avant de committer du Rust.
 - `dmx.rs` et `audio.rs` interdisent `unwrap` / `expect` (`#![deny(clippy::unwrap_used, clippy::expect_used)]`) : utiliser `lock_or_recover` pour les mutex et propager les erreurs. Une exception doit être justifiée par un `#[allow]` commenté.
 - **Firmware** : `arduino-cli compile` pour `arduino:avr:nano`, avec un plafond de 90 % de flash et 75 % de RAM pour `DMX_interface`.
 - **Hardware** : ERC et DRC KiCad 9 (les erreurs font échouer le job), plus export des Gerbers, du perçage, de la BOM et du schéma PDF en artefacts.
 - Le check à rendre obligatoire dans la protection de branche est `CI OK`.
-- **Release** : chaque push sur `main` qui touche l'app (et dont les checks app passent) publie l'installeur Windows NSIS en pré-release GitHub `app-v<version>-build.<n>` et le propose aux apps du canal pré-release. Tout ce qui est mergé dans `main` part donc chez les utilisateurs des pré-releases. Une version stable se publie à la main (Run workflow sur `main`, release `stable`). `VERSION` est la version **à venir** ; les numéros sont calculés par [release.mjs](scripts/release.mjs). Détails, dont la clé de signature : « Releases and automatic updates » dans [app/README.md](app/README.md).
+- **Release** : chaque push sur `main` qui touche l'app (et dont les checks app passent) publie l'installeur Windows NSIS en pré-release GitHub `app-v<version>-build.<n>` et le propose aux apps du canal pré-release. Tout ce qui est mergé dans `main` part donc chez les utilisateurs des pré-releases. De même, chaque push sur `preview` publie `app-v<version>-build.<n>.dev` pour le canal Developer. Une version stable se publie à la main (Run workflow sur `main`, release `stable`). `VERSION` est la version **à venir** ; les numéros sont calculés par [release.mjs](scripts/release.mjs). Détails, dont la clé de signature : « Releases and automatic updates » dans [app/README.md](app/README.md).
 
 ### Backend Rust — [src-tauri/src/](app/src-tauri/src/)
 
@@ -93,7 +95,7 @@ Pour le Rust seul : `cargo check` dans `src-tauri/`, et `cargo test` pour les te
 - [live_resume.rs](app/src-tauri/src/live_resume.rs) : position du live (`recovery/live.json` dans les données de l'app), écrite à chaque cue par un thread à part et effacée à la fin du live ou à la fermeture normale. Si elle est là au lancement, [live-resume.ts](app/src/lib/live-resume.ts) propose de reprendre : projet rouvert, interface DMX reconnectée, préparation, puis `playback_go_to`.
 - [project_file.rs](app/src-tauri/src/project_file.rs) : sauvegarde atomique des `.theatre` (fichier temporaire puis renommage), 5 versions dans `Backups/` à côté du projet, et copie de récupération (autosave, voir [recovery.ts](app/src/lib/recovery.ts)) proposée au lancement suivant après un crash.
 - [diagnostics.rs](app/src-tauri/src/diagnostics.rs) : hook de panique et rapports de crash (Rust et front, via `report_frontend_error`) dans le dossier de logs, commande `open_logs_folder`. Les messages Rust passent par la crate `log` (fichier de log horodaté), pas par `println!`.
-- [app_update.rs](app/src-tauri/src/app_update.rs) : mise à jour de l'app depuis GitHub, par canal (`stable` ou `prerelease`), signature vérifiée, **refusée pendant le live**. Recherche au démarrage et installation sur demande ([update-store.ts](app/src/lib/stores/update-store.ts), [update-dialog.tsx](app/src/components/blocks/update-dialog.tsx)). Les tags et les manifestes doivent rester les mêmes que dans `release.mjs` et `ci.yml`.
+- [app_update.rs](app/src-tauri/src/app_update.rs) : mise à jour de l'app depuis GitHub, par canal (`stable`, `prerelease` ou `preview`, affiché « Developer »), signature vérifiée, **refusée pendant le live**. Recherche au démarrage et installation sur demande ([update-store.ts](app/src/lib/stores/update-store.ts), [update-dialog.tsx](app/src/components/blocks/update-dialog.tsx)). Les tags et les manifestes doivent rester les mêmes que dans `release.mjs` et `ci.yml`.
 - [power.rs](app/src-tauri/src/power.rs) : empêche la veille, l'atténuation de l'écran et l'économiseur pendant le live (`set_keep_awake`).
 
 ### Frontend React — [src/](app/src/)
