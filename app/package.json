@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",
-    "@hookform/resolvers": "^5.2.2",
+    "@hookform/resolvers": "^7.0.6",
     "@tanstack/pacer": "^0.23.1",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "~2",
