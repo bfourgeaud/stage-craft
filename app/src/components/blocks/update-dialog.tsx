@@ -13,7 +13,7 @@ import { Progress } from "@/components/ui/progress"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { usePlaybackStore } from "@/lib/stores/playback-store"
 import {
-  isPrereleaseVersion,
+  channelOf,
   UpdateChannel,
   useUpdateStore,
 } from "@/lib/stores/update-store"
@@ -35,9 +35,17 @@ const CHANNELS: { value: UpdateChannel; label: string; help: string }[] = [
   {
     value: "prerelease",
     label: "Pre-release",
-    help: "The latest changes, as soon as they are made. Test them before a show.",
+    help: "The next version, nearly ready. Test it before a show.",
+  },
+  {
+    value: "preview",
+    label: "Developer",
+    help: "Work in progress, as soon as it is made. Not for a show.",
   },
 ]
+
+const labelOf = (channel: UpdateChannel) =>
+  CHANNELS.find(({ value }) => value === channel)?.label.toLowerCase()
 
 /** Opens the updates, and says when there is one. */
 export function UpdateButton() {
@@ -81,12 +89,15 @@ export function UpdateDialog() {
 
   const isWorking = phase === "downloading" || phase === "installing"
   const isChecking = phase === "checking"
-  // A stable version never replaces a newer pre-release.
-  const waitsForStable =
+  // An older version never replaces a newer one, which comes from a channel
+  // ahead of the one chosen.
+  const installed =
+    currentVersion === null ? channel : channelOf(currentVersion)
+  const isAhead =
     phase === "up-to-date" &&
-    channel === "stable" &&
-    currentVersion !== null &&
-    isPrereleaseVersion(currentVersion)
+    installed !== channel &&
+    installed !== "stable" &&
+    channel !== "preview"
 
   return (
     <Dialog open={isOpen} onOpenChange={setOpen}>
@@ -131,8 +142,8 @@ export function UpdateDialog() {
         {phase === "up-to-date" && (
           <p className="flex items-start gap-2 text-sm">
             <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-accent" />
-            {waitsForStable
-              ? "You have a pre-release, newer than the last stable version. The next stable version will be offered here."
+            {isAhead
+              ? `Your version is newer than the last ${labelOf(channel)} version. The next one will be offered here.`
               : "StageCraft is up to date."}
           </p>
         )}

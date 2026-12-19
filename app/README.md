@@ -134,10 +134,15 @@ The app looks for an update at startup, on the channel chosen in **Updates** (si
 | ----------- | --------------------------------------------------------- | ----------------------------------------------------------------------- |
 | Stable      | `0.2.0`                                                   | Hand: GitHub → Actions → CI → Run workflow on `main`, release: `stable` |
 | Pre-release | `0.2.0-build.98`, and the stable versions when they exist | Every push to `main` that changes the app                               |
+| Developer   | `0.2.0-build.99.dev`                                      | Every push to `preview` that changes the app                            |
+
+Every pull request targets `preview`. `main` only receives `preview` when a pre-release is wanted: open a pull request from `preview` to `main`, and merge it with a merge commit (a squash would make the next one conflict).
+
+The build number is shared by the two branches. So an app on a developer version can go back to the pre-release channel: it is offered the next build of `main`.
 
 [`VERSION`](../VERSION) is the version to come: the pre-releases lead to it. Once it is published as stable, the next pre-releases are numbered after it (`0.2.1-build.99`) and the next stable version needs `node scripts/version.mjs set <x.y.z>`. The CI computes these numbers in [`scripts/release.mjs`](../scripts/release.mjs).
 
-The app reads one manifest per channel (`stable.json`, `prerelease.json`) on the fixed GitHub release `updates`. The repository must be public: the files of a private one cannot be downloaded without a token.
+The app reads one manifest per channel (`stable.json`, `prerelease.json`, `preview.json`) on the fixed GitHub release `updates`. The repository must be public: the files of a private one cannot be downloaded without a token.
 
 **Signing key.** The app refuses an update that is not signed with the private key matching `plugins.updater.pubkey` in [`tauri.conf.json`](src-tauri/tauri.conf.json). The private key is only in the GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and in a backup out of the repository. If it is lost, the installed apps can never update again: each one must be reinstalled by hand. Without a key, the CI still publishes the installers, but they are not offered as updates.
 

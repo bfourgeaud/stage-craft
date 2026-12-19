@@ -1,8 +1,8 @@
 //! Update of the app from the GitHub releases, by channel.
 //!
 //! The release job of the CI publishes one manifest per channel on a fixed
-//! release (`updates`): `stable.json` and `prerelease.json`. The installer is
-//! only accepted if it is signed with the key whose public half is in
+//! release (`updates`): `stable.json`, `prerelease.json` and `preview.json`. The
+//! installer is only accepted if it is signed with the key whose public half is in
 //! `tauri.conf.json`, for the version that the manifest announces
 //! (`requireSignedVersion`).
 //!
@@ -35,6 +35,8 @@ pub enum Channel {
     Stable,
     /// Every build of `main`, and the stable versions.
     Prerelease,
+    /// Every build of `preview`, and nothing else.
+    Preview,
 }
 
 impl Channel {
@@ -42,6 +44,7 @@ impl Channel {
         match self {
             Channel::Stable => "stable.json",
             Channel::Prerelease => "prerelease.json",
+            Channel::Preview => "preview.json",
         }
     }
 
@@ -247,6 +250,10 @@ mod tests {
         assert_eq!(
             url("\"prerelease\""),
             "https://github.com/bfourgeaud/stage-craft/releases/download/updates/prerelease.json"
+        );
+        assert_eq!(
+            url("\"preview\""),
+            "https://github.com/bfourgeaud/stage-craft/releases/download/updates/preview.json"
         );
     }
 

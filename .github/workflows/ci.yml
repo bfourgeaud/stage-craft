@@ -1,4 +1,6 @@
-# Continuous integration: runs on every pull request and every push to `main`.
+# Continuous integration: runs on every pull request and every push to `main`
+# or `preview`. Pull requests target `preview`; `main` only receives it when a
+# pre-release is wanted.
 # A branch without a pull request is not checked: open a draft PR, or start the
 # workflow by hand.
 #
@@ -9,16 +11,17 @@
 # every job that ran passed, and when a job was skipped because its part
 # did not change.
 #
-# On a push to `main` that changes the app, the `release` job then builds the
-# Windows installer, publishes it as a GitHub pre-release and offers it to the
-# apps that follow the pre-release channel. A stable version is published by
-# hand: "Run workflow" on `main`, with "stable" as the release.
+# On a push to one of them that changes the app, the `release` job then builds
+# the Windows installer, publishes it as a GitHub pre-release and offers it to
+# the apps that follow the channel of the branch: pre-release for `main`,
+# developer for `preview`. A stable version is published by hand: "Run
+# workflow" on `main`, with "stable" as the release.
 
 name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, preview]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -33,9 +36,9 @@ permissions:
 
 concurrency:
   # A new push on the same branch / PR cancels the run still in progress,
-  # except on `main`, so that a release being published is never cut short.
+  # except on the branches that publish: a release is never cut short.
   group: ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/preview' }}
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -325,21 +328,22 @@ jobs:
   # ---------------------------------------------------------------------------
   # Release: signed Windows installer, and the update manifests of the channels
   # ---------------------------------------------------------------------------
-  # Runs on a push to `main` that changed the app (pre-release), or when asked
-  # for by hand, and only if all the app checks above passed (firmware and
-  # hardware results do not block it).
+  # Runs on a push to `main` (pre-release) or `preview` (developer) that changed
+  # the app, or when asked for by hand on `main`, and only if all the app checks
+  # above passed (firmware and hardware results do not block it).
   release:
     name: Release (Windows installer)
     needs: [changes, frontend, rust-fmt, rust]
     if: >-
-      github.ref == 'refs/heads/main' && (
-        (github.event_name == 'push' && needs.changes.outputs.app == 'true') ||
-        (github.event_name == 'workflow_dispatch' && inputs.release != 'none')
-      )
+      (github.event_name == 'push' && needs.changes.outputs.app == 'true') ||
+      (github.event_name == 'workflow_dispatch' && inputs.release != 'none' &&
+        github.ref == 'refs/heads/main')
     runs-on: windows-latest
-    # One at a time: each one reads the published versions, then changes them.
+    # One at a time on each branch: each one reads the published versions, then
+    # changes them. Not across branches: a waiting release is dropped when
+    # another one arrives, and `preview` must not drop one of `main`.
     concurrency:
-      group: release
+      group: release-${{ github.ref }}
       cancel-in-progress: false
     permissions:
       contents: write # create the tag and the release
@@ -347,7 +351,7 @@ jobs:
       run:
         shell: bash
     env:
-      CHANNEL: ${{ github.event_name == 'workflow_dispatch' && inputs.release || 'prerelease' }}
+      CHANNEL: ${{ github.ref == 'refs/heads/preview' && 'preview' || github.event_name == 'workflow_dispatch' && inputs.release || 'prerelease' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -412,7 +416,7 @@ jobs:
           releaseCommitish: ${{ github.sha }}
           generateReleaseNotes: true
           releaseBody: |
-            ${{ env.CHANNEL == 'stable' && 'Stable version.' || '**Pre-release**, built automatically from `main`. Test it before using it for a show.' }}
+            ${{ env.CHANNEL == 'stable' && 'Stable version.' || env.CHANNEL == 'preview' && '**Developer version**, built automatically from `preview`. Work in progress: not for a show.' || '**Pre-release**, built automatically from `main`. Test it before using it for a show.' }}
 
             First install: Windows SmartScreen warns, because the installer has
             no Windows certificate ("More info" → "Run anyway").

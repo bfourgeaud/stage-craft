@@ -11,7 +11,8 @@ import { create } from "zustand"
 import { Events } from "../constants"
 
 /** `Channel` in `app_update.rs`. */
-export type UpdateChannel = "stable" | "prerelease"
+const UPDATE_CHANNELS = ["stable", "prerelease", "preview"] as const
+export type UpdateChannel = (typeof UPDATE_CHANNELS)[number]
 
 /** `AvailableUpdate` in `app_update.rs`. */
 export interface AvailableUpdate {
@@ -58,10 +59,16 @@ const CHANNEL_KEY = "update_channel"
 
 const savedChannel = (): UpdateChannel | null => {
   const saved = localStorage.getItem(CHANNEL_KEY)
-  return saved === "stable" || saved === "prerelease" ? saved : null
+  return UPDATE_CHANNELS.find((channel) => channel === saved) ?? null
 }
 
-export const isPrereleaseVersion = (version: string) => version.includes("-")
+/** The channel a version was published on, from its number (`release.mjs`). */
+export const channelOf = (version: string): UpdateChannel =>
+  version.endsWith(".dev")
+    ? "preview"
+    : version.includes("-")
+      ? "prerelease"
+      : "stable"
 
 /** Whether the phase must not be interrupted by another check. */
 const isBusy = (phase: UpdatePhase) =>
@@ -88,9 +95,7 @@ export const useUpdateStore = create<UpdateState>()((set, get) => ({
       set({
         currentVersion,
         // Until a channel is chosen, follow the one this version comes from.
-        channel:
-          savedChannel() ??
-          (isPrereleaseVersion(currentVersion) ? "prerelease" : "stable"),
+        channel: savedChannel() ?? channelOf(currentVersion),
       })
     } catch (error) {
       console.warn("[Update] Version unknown:", error)
