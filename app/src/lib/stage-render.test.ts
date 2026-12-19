@@ -1,31 +1,63 @@
 import type { Light } from "@/lib/light-color"
 import { describe, expect, it } from "vitest"
-import { addLight, develop, footprintOf, type DrawnLamp } from "./stage-render"
+import type { Beam } from "./stage-light"
+import {
+  addLight,
+  develop,
+  footprintOf,
+  type DrawnLamp,
+  type LightPlane,
+} from "./stage-render"
 
-// A stage of 100 x 56 cells, one pixel and 1 % of the width each.
-const GRID = { columns: 100, rows: 56, cell: 1, unit: 1 }
+// A stage of 10 x 5.6 m, in cells of 10 cm.
+const GRID = { columns: 100, rows: 56, cell: 0.1, x: 0, y: 0 }
 
-/** A lamp at the top, its pool 25 cells below. */
-const lampAt = (x: number, data: Partial<DrawnLamp> = {}) => ({
-  position: { x, y: 5 },
+/** Unit vector to a point `across` further down the plan, `down` lower. */
+const towards = (across: number, down: number): Beam["axis"] => {
+  const length = Math.hypot(across, down)
+  return [0, across / length, -down / length]
+}
+
+/** A lamp 4 m over the cell (x, 5), aimed 2.5 m further: at (x, 30). */
+const lampAt = (
+  x: number,
+  data: Partial<Omit<DrawnLamp, "light">> = {},
+  beam: Partial<Beam> = {},
+) => ({
   radius: 2,
   beam: {
+    from: { x: x / 10, y: 0.5, z: 4 },
+    axis: towards(2.5, 4),
     direction: { x: 0, y: 1 },
-    pool: { distance: 25, length: 10, width: 10 },
-    reach: 25,
-    spread: 10,
+    half: 12,
+    ...beam,
   },
+  sharp: true,
   frost: 0,
   gobo: null,
   prism: false,
   ...data,
 })
 
+/** Where the light is the strongest along the middle of the beam, in cells. */
+const peakOf = (lamp: ReturnType<typeof lampAt>, plane: LightPlane) => {
+  const { left, top, columns, rows, levels } = footprintOf(lamp, GRID, plane)
+  const column = Math.round(lamp.beam.from.x * 10) - left
+  const line = Array.from(
+    { length: rows },
+    (_, i) => levels[i * columns + column],
+  )
+  return {
+    row: top + line.indexOf(Math.max(...line)),
+    level: Math.max(...line),
+  }
+}
+
 /** The screen colour at a point of the stage. */
 const render = (...lamps: [ReturnType<typeof lampAt>, Light][]) => {
   const field = new Float32Array(GRID.columns * GRID.rows * 3)
   for (const [lamp, light] of lamps) {
-    addLight(field, GRID.columns, footprintOf(lamp, GRID), light)
+    addLight(field, GRID.columns, footprintOf(lamp, GRID, "floor"), light)
   }
   const pixels = new Uint8ClampedArray(GRID.columns * GRID.rows * 4)
   develop(field, pixels)
@@ -66,15 +98,64 @@ describe("light on the stage", () => {
     expect(colorAt(50, 52)).toEqual([0, 0, 0])
   })
 
-  it("draws a lamp that points out of the stage", () => {
-    const lamp = lampAt(50)
-    const outside = {
-      ...lamp,
-      beam: { ...lamp.beam, direction: { x: 0, y: -1 } },
+  it("is the strongest on the side of the lamp", () => {
+    // 40° from 4 m, aimed 3 m further: about 2 m, not the 3.7 m of the centre
+    // of the ellipse.
+    const wide = { axis: towards(3, 4), half: 20 }
+    const { row } = peakOf(lampAt(50, { sharp: false }, wide), "floor")
+    expect(row).toBeGreaterThan(5 + 15)
+    expect(row).toBeLessThan(5 + 25)
+  })
+
+  it("is half as strong at the edge of the beam", () => {
+    const straight = { axis: towards(0, 4), half: 20 }
+    const { left, top, columns, levels } = footprintOf(
+      lampAt(50, { sharp: false }, straight),
+      { ...GRID, x: -0.05, y: -0.05 },
+      "floor",
+    )
+    const at = (x: number, y: number) =>
+      levels[(y - top) * columns + (x - left)]
+    const edge = Math.round(40 * Math.tan((20 * Math.PI) / 180))
+    // Half, and a little less from the distance and the angle: cos³.
+    expect(at(50 + edge, 5) / at(50, 5)).toBeCloseTo(0.5 * 0.83, 1)
+  })
+
+  it("reaches faces before the floor", () => {
+    expect(peakOf(lampAt(50), "faces").row).toBeLessThan(
+      peakOf(lampAt(50), "floor").row,
+    )
+  })
+
+  it("lights faces from the floor, not the floor itself", () => {
+    const up = lampAt(
+      50,
+      {},
+      {
+        from: { x: 5, y: 0.5, z: 0 },
+        axis: towards(2.5, -1.5),
+      },
+    )
+    const pool = (plane: LightPlane) => peakOf(up, plane).level
+    expect(pool("faces")).toBeGreaterThan(0.3)
+    expect(pool("floor")).toBeLessThan(0.25)
+  })
+
+  it("never gives a wrong number, wherever the lamp points", () => {
+    for (const plane of ["floor", "faces"] as const) {
+      for (const z of [0, 1.5, 4]) {
+        for (const axis of [
+          [0, 0, 1],
+          [0, 0, -1],
+          [0, 1, 0],
+          [0, -1, 0],
+        ] as Beam["axis"][]) {
+          const lamp = lampAt(50, {}, { from: { x: 5, y: 0.5, z }, axis })
+          const { levels } = footprintOf(lamp, GRID, plane)
+          expect(levels.every((l) => Number.isFinite(l) && l >= 0)).toBe(true)
+        }
+      }
     }
-    const { rows, levels } = footprintOf(outside, GRID)
-    expect(rows).toBeGreaterThan(0)
-    expect(levels.every(Number.isFinite)).toBe(true)
   })
 
   it("cuts a pattern in the pool with a gobo", () => {

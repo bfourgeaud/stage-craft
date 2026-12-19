@@ -1,3 +1,4 @@
+import { DEFAULT_STAGE } from "@/lib/stage-measure"
 import type { PlaybackSnapshot } from "@/lib/stores/playback-store"
 import type { Project } from "@/lib/types"
 import { invoke } from "@tauri-apps/api/core"
@@ -104,6 +105,8 @@ beforeEach(() => {
     description: "",
     createdAt: "",
     updatedAt: "",
+    stage: DEFAULT_STAGE,
+    setPieces: [],
     fixtures: [],
     presets: [{ id: "preset", label: "Full", universe: { 1: 255 } }],
     scenes: [

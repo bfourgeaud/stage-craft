@@ -12,6 +12,7 @@ import {
   Grid3X3,
   Lightbulb,
   Pencil,
+  Ruler,
   Save,
   Settings2,
   Theater,
@@ -22,6 +23,7 @@ import { DmxUniverseOverview } from "./dmx-universe"
 import { FixtureControls } from "./fixture-controls"
 import { AddPresetButton, LightPresets } from "./lightening-presets"
 import { StageOverview } from "./stage-overview"
+import { SetPieceControls, StageSetup } from "./stage-setup"
 
 export function FixtureConfig() {
   const { project } = useProjectStore()
@@ -29,6 +31,20 @@ export function FixtureConfig() {
   const [selectedFixtureId, setSelectedFixtureId] = useState<string | null>(
     null,
   )
+
+  const [selectedPieceId, setSelectedPieceId] = useState<string | null>(null)
+  const selectedPiece = project?.setPieces.find(
+    (piece) => piece.id === selectedPieceId,
+  )
+  // One selection at a time: the inspector shows either.
+  const selectFixture = (id: string | null) => {
+    setSelectedFixtureId(id)
+    setSelectedPieceId(null)
+  }
+  const selectPiece = (id: string | null) => {
+    setSelectedPieceId(id)
+    setSelectedFixtureId(null)
+  }
 
   const selectedFixture = useMemo(
     () => project?.fixtures.find((f) => f.id === selectedFixtureId) || null,
@@ -51,7 +67,7 @@ export function FixtureConfig() {
           defaultValue="fixtures"
           className={cn(
             "min-h-0",
-            selectedFixture ? "shrink-0 basis-2/5" : "flex-1",
+            selectedFixture || selectedPiece ? "shrink-0 basis-2/5" : "flex-1",
           )}
         >
           <div className="flex items-center justify-between border-b border-border p-3">
@@ -62,6 +78,10 @@ export function FixtureConfig() {
               <TabsTrigger value="presets">
                 <Settings2 className="size-4" />
                 Presets
+              </TabsTrigger>
+              <TabsTrigger value="stage">
+                <Ruler className="size-4" />
+                Stage
               </TabsTrigger>
             </TabsList>
           </div>
@@ -79,7 +99,7 @@ export function FixtureConfig() {
                     <div
                       key={fixture.id}
                       onClick={() =>
-                        setSelectedFixtureId(
+                        selectFixture(
                           selectedFixtureId === fixture.id ? null : fixture.id,
                         )
                       }
@@ -137,13 +157,27 @@ export function FixtureConfig() {
               Save current lights
             </AddPresetButton>
           </TabsContent>
+
+          <TabsContent value="stage" className="flex min-h-0 flex-col">
+            <StageSetup
+              selectedPieceId={selectedPiece?.id}
+              onPieceSelect={selectPiece}
+            />
+          </TabsContent>
         </Tabs>
 
         {/* Stays visible on both tabs: adjust the lights, then save a preset */}
         <FixtureControls
           fixture={selectedFixture}
-          onDelete={() => setSelectedFixtureId(null)}
+          onDelete={() => selectFixture(null)}
         />
+        {selectedPiece && (
+          <SetPieceControls
+            key={selectedPiece.id}
+            piece={selectedPiece}
+            onSelect={selectPiece}
+          />
+        )}
       </aside>
 
       {/* Main Content Area */}
@@ -175,12 +209,14 @@ export function FixtureConfig() {
 
           {/* Stage View */}
           <TabsContent value="stage" className="flex min-h-0 flex-col p-4">
-            <FitAspect ratio={16 / 9}>
+            <div className="min-h-0 flex-1">
               <StageOverview
                 selectedFixtureId={selectedFixture?.id}
-                onFixtureSelect={(f) => setSelectedFixtureId(f?.id ?? null)}
+                onFixtureSelect={({ id }) => selectFixture(id)}
+                selectedPieceId={selectedPiece?.id}
+                onPieceSelect={({ id }) => selectPiece(id)}
               />
-            </FitAspect>
+            </div>
           </TabsContent>
 
           {/* DMX Universe: 32 x 16 square cells */}
@@ -188,7 +224,7 @@ export function FixtureConfig() {
             <FitAspect ratio={2}>
               <DmxUniverseOverview
                 selectedFixture={selectedFixture}
-                setSelectedFixture={(f) => setSelectedFixtureId(f?.id ?? null)}
+                setSelectedFixture={(f) => selectFixture(f?.id ?? null)}
                 universe={universe}
                 fixtures={project?.fixtures ?? []}
               />

@@ -7,14 +7,22 @@ import {
   startMotion,
   type LampMotion,
 } from "@/lib/lamp-motion"
+import { fixtureHasEffect } from "@/lib/fixture-channels"
 import type { StageFrame } from "@/lib/stage-frame"
 import {
   beamOf,
   fixtureIconSize,
   lampLayout,
+  hasSeparateLamps,
   lampRays,
+  positionOf,
 } from "@/lib/stage-light"
-import { StageRenderer, type DrawnLamp } from "@/lib/stage-render"
+import {
+  StageRenderer,
+  type DrawnLamp,
+  type DrawnOutline,
+  type LightPlane,
+} from "@/lib/stage-render"
 import type { DMXFixture } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { useEffect, useRef } from "react"
@@ -28,7 +36,11 @@ export type RunningPrograms = Record<string, string>
 
 interface StageLightsProps {
   fixtures: DMXFixture[]
+  /** In the shape of the view. */
   frame: StageFrame
+  plane: LightPlane
+  /** The edge of its beams is drawn even when it is dark. */
+  selectedFixtureId?: string
   onProgramsChange?: (programs: RunningPrograms) => void
   className?: string
 }
@@ -40,14 +52,28 @@ interface StageLightsProps {
 export function StageLights({
   fixtures,
   frame,
+  plane,
+  selectedFixtureId,
   onProgramsChange,
   className,
 }: StageLightsProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const latest = useRef({ fixtures, frame, onProgramsChange })
+  const latest = useRef({
+    fixtures,
+    frame,
+    plane,
+    selectedFixtureId,
+    onProgramsChange,
+  })
   // Before the next frame is drawn, without restarting the loop.
   useEffect(() => {
-    latest.current = { fixtures, frame, onProgramsChange }
+    latest.current = {
+      fixtures,
+      frame,
+      plane,
+      selectedFixtureId,
+      onProgramsChange,
+    }
   })
 
   useEffect(() => {
@@ -71,7 +97,8 @@ export function StageLights({
       last = now
       reader.refresh(now)
 
-      const { fixtures, frame, onProgramsChange } = latest.current
+      const { fixtures, frame, plane, selectedFixtureId, onProgramsChange } =
+        latest.current
       const { values } = reader
       const ratio = Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO)
       const [width, height] = [canvas.clientWidth, canvas.clientHeight]
@@ -117,6 +144,8 @@ export function StageLights({
         fixtures,
         values,
         frame,
+        plane,
+        selectedFixtureId,
         width,
         height,
         ratio,
@@ -134,32 +163,55 @@ export function StageLights({
       }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
 
-      const zoom = 100 / frame.size
-      const icon = fixtureIconSize(width, zoom)
-      const lamps = states.flatMap(({ fixture, state }): DrawnLamp[] => {
+      const scale = width / frame.width
+      const icon = fixtureIconSize(scale)
+      const lamps: DrawnLamp[] = []
+      const outlines: DrawnOutline[] = []
+      for (const { fixture, state } of states) {
         const layout = lampLayout(fixture)
-        const rays = lampRays(fixture, layout, (icon / (width * zoom)) * 100)
-        return state.lamps.flatMap((lamp, i) => {
+        const rays = lampRays(fixture, layout, icon / scale)
+        const isSelected = fixture.id === selectedFixtureId
+        const sharp = fixtureHasEffect(fixture, "gobo", "iris")
+        const drawnLamps = state.lamps.flatMap((lamp, i): DrawnLamp[] => {
           const ray = rays[i]
           const motion = motions.get(fixture.id)?.[i]
           if (!ray || !motion) return []
           return [
             {
-              position: {
-                x: ((ray.from.x - frame.x) / frame.size) * width,
-                y: ((ray.from.y - frame.y) / frame.size) * height,
-              },
               radius: (icon * layout.size) / 2,
               light: currentLight(lamp, motion, reducedMotion.matches),
-              beam: beamOf(ray, lamp, motion),
+              beam: beamOf(ray, lamp, motion, fixture.standing),
+              sharp,
               frost: lamp.frost,
               gobo: lamp.gobo ? motion.gobo : null,
               prism: lamp.prism,
             },
           ]
         })
+        lamps.push(...drawnLamps)
+
+        if (hasSeparateLamps(fixture)) {
+          for (const { beam, light } of drawnLamps)
+            outlines.push({ beam, light, isSelected })
+        } else if (drawnLamps.length > 0) {
+          // The lamps of a solid block make one beam, from its middle.
+          const brightest = drawnLamps.reduce((best, lamp) =>
+            Math.max(...lamp.light) > Math.max(...best.light) ? lamp : best,
+          )
+          outlines.push({
+            beam: { ...brightest.beam, from: positionOf(fixture) },
+            light: brightest.light,
+            isSelected,
+          })
+        }
+      }
+      renderer.draw(ctx, lamps, outlines, {
+        width,
+        height,
+        frame,
+        scale,
+        plane,
       })
-      renderer.draw(ctx, lamps, width, height, width * zoom)
     }
 
     request = requestAnimationFrame(draw)

@@ -5,6 +5,7 @@ import {
   Project,
   Transition,
 } from "./types"
+import { DEFAULT_STAGE } from "./stage-measure"
 
 export const MEDIA_EXTENSIONS: Record<MediaAssetType, string[]> = {
   audio: ["mp3", "wav", "ogg", "aac", "flac", "m4a"],
@@ -120,6 +121,8 @@ export const DEFAULT_PROJECT: Omit<Project, "id"> = {
   scenes: [],
   presets: [],
   mediaAssets: [],
+  stage: DEFAULT_STAGE,
+  setPieces: [],
 }
 
 // Fixture Templates

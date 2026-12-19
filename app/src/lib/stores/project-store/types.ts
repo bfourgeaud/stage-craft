@@ -7,6 +7,7 @@ import { MediaSlice } from "./slices/media-slice"
 import { PresetSlice } from "./slices/preset-slice"
 import { SceneSlice } from "./slices/scene-slice"
 import { CueSlice } from "./slices/cue-slice"
+import { StageSlice } from "./slices/stage-slice"
 
 export type ProjectStateCreator<T> = StateCreator<
   ProjectState,
@@ -20,6 +21,7 @@ export type ProjectState = MediaSlice &
   PresetSlice &
   SceneSlice &
   FixtureSlice &
-  CueSlice
+  CueSlice &
+  StageSlice
 
 export type ProjectUpdater = (project: Draft<Project>) => void

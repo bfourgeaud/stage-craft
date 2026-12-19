@@ -160,7 +160,7 @@ const writeProjectFile = async (path: string, project: Project) => {
         severity: "info",
         source: "project",
         key: "project-original",
-        title: "Project converted to cues",
+        title: "Project saved in the new format",
         detail: `The original is kept as ${originalKept.split(/[\\/]/).pop()}`,
       })
     }

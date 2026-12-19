@@ -27,6 +27,7 @@ import {
 import { Slider } from "../ui/slider"
 import { Label } from "../ui/label"
 import { Switch } from "../ui/switch"
+import { FixturePlaceFields } from "../forms/place-fields"
 
 const CHANNEL_COLORS = Object.fromEntries(
   CHANNEL_TYPES.map(({ value, color }) => [value, color]),
@@ -159,6 +160,7 @@ export function FixtureControls({
 
       {/* Channel sliders */}
       <div className="flex custom-scrollbar min-h-0 flex-1 flex-col gap-1.5 overflow-auto px-3 pb-3">
+        <FixturePlaceFields key={fixture.id} fixture={fixture} />
         {fixture.channels.map((item, idx) =>
           item.type === "group" ? (
             item.channels.length > 0 && (
